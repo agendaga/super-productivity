@@ -27,7 +27,12 @@ import {
 } from '../../../features/tasks/store/task.reducer.util';
 import { Tag } from '../../../features/tag/tag.model';
 import { Project } from '../../../features/project/project.model';
-import { DEFAULT_TASK, Task, TaskState } from '../../../features/tasks/task.model';
+import {
+  DEFAULT_TASK,
+  Task,
+  TaskRelationship,
+  TaskState,
+} from '../../../features/tasks/task.model';
 import { calcTotalTimeSpent } from '../../../features/tasks/util/calc-total-time-spent';
 import { IN_PROGRESS_TAG, TODAY_TAG } from '../../../features/tag/tag.const';
 import { unique } from '../../../util/unique';
@@ -80,6 +85,19 @@ const withExclusiveDueFields = <T extends Partial<Task>>(fields: T): T => {
   return { ...fields, dueDay: undefined };
 };
 
+const sanitizeRelationshipsForWrite = (
+  state: RootState,
+  source: Task,
+  stored: readonly TaskRelationship[],
+  requested: unknown,
+): TaskRelationship[] =>
+  sanitizeTaskRelationships({
+    source,
+    stored,
+    requested,
+    getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
+  });
+
 const handleAddTask = (
   state: RootState,
   task: TaskWithTags,
@@ -116,12 +134,12 @@ const handleAddTask = (
     projectId: exclusiveTask.projectId || '',
     ...(task.relationships !== undefined
       ? {
-          relationships: sanitizeTaskRelationships({
-            source: task,
-            stored: [],
-            requested: task.relationships,
-            getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
-          }),
+          relationships: sanitizeRelationshipsForWrite(
+            state,
+            task,
+            [],
+            task.relationships,
+          ),
         }
       : {}),
   };
@@ -910,12 +928,12 @@ const handleUpdateTask = (
       ...cleanedTaskUpdate,
       changes: {
         ...cleanedTaskUpdate.changes,
-        relationships: sanitizeTaskRelationships({
-          source: currentTask,
-          stored: currentTask.relationships ?? [],
-          requested: cleanedTaskUpdate.changes.relationships,
-          getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
-        }),
+        relationships: sanitizeRelationshipsForWrite(
+          state,
+          currentTask,
+          currentTask.relationships ?? [],
+          cleanedTaskUpdate.changes.relationships,
+        ),
       },
     };
   }
