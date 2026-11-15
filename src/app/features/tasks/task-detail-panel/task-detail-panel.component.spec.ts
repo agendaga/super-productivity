@@ -313,9 +313,9 @@ describe('TaskDetailPanelComponent', () => {
 
   describe('linked tasks panel', () => {
     const linkedItem = (): HTMLElement =>
-      (
-        fixture.nativeElement.querySelector('task-linked-tasks') as HTMLElement
-      ).closest('task-detail-item') as HTMLElement;
+      (fixture.nativeElement.querySelector('task-linked-tasks') as HTMLElement).closest(
+        'task-detail-item',
+      ) as HTMLElement;
 
     it('sits directly below the subtask panel', () => {
       const subTaskGroup = linkedItem().previousElementSibling as HTMLElement;
