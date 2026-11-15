@@ -43,6 +43,10 @@ const PROJECT_ROW_PROVIDERS = [
     useValue: { moveToProject: () => Promise.resolve() },
   },
 ];
+import { TaskLinkedTasksComponent } from './task-linked-tasks/task-linked-tasks.component';
+import { T } from '../../../t.const';
+import { NavigateToTaskService } from '../../../core-ui/navigate-to-task/navigate-to-task.service';
+import { TaskArchiveOrchestratorService } from '../task-archive-orchestrator.service';
 
 const MOCK_TASK: TaskWithSubTasks = {
   ...(DEFAULT_TASK as TaskWithSubTasks),
@@ -59,6 +63,7 @@ describe('TaskDetailPanelComponent', () => {
   let mockClipboardImageService: jasmine.SpyObj<ClipboardImageService>;
   let mockAttachmentService: jasmine.SpyObj<TaskAttachmentService>;
   let mockTaskService: jasmine.SpyObj<TaskService>;
+  let mockArchiveOrchestrator: jasmine.SpyObj<TaskArchiveOrchestratorService>;
   let isXs: WritableSignal<boolean>;
   let currentNavigation: WritableSignal<Navigation | null>;
   let todayDateStr: WritableSignal<string>;
@@ -92,6 +97,13 @@ describe('TaskDetailPanelComponent', () => {
         taskDetailPanelTargetPanel$: of(null),
         selectedTaskId: jasmine.createSpy().and.returnValue(null),
       },
+    );
+    mockArchiveOrchestrator = jasmine.createSpyObj(
+      'TaskArchiveOrchestratorService',
+      ['getArchivedTasks'],
+    );
+    mockArchiveOrchestrator.getArchivedTasks.and.returnValue(
+      Promise.resolve([]),
     );
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
       isShowList: jasmine.createSpy().and.returnValue(true),
@@ -167,6 +179,8 @@ describe('TaskDetailPanelComponent', () => {
           provide: SnackService,
           useValue: jasmine.createSpyObj('SnackService', ['open']),
         },
+        { provide: NavigateToTaskService, useValue: { navigate: () => undefined } },
+        { provide: TaskArchiveOrchestratorService, useValue: mockArchiveOrchestrator },
       ],
     })
       .overrideComponent(TaskContextMenuComponent, {
@@ -174,6 +188,9 @@ describe('TaskDetailPanelComponent', () => {
       })
       // These specs only need to know whether the attachments panel renders.
       .overrideComponent(TaskAttachmentListComponent, {
+        set: { template: '', imports: [] },
+      })
+      .overrideComponent(TaskLinkedTasksComponent, {
         set: { template: '', imports: [] },
       })
       .compileComponents();
@@ -292,6 +309,29 @@ describe('TaskDetailPanelComponent', () => {
 
       expect(mockAttachmentService.addAttachment).not.toHaveBeenCalled();
     }));
+  });
+
+  describe('linked tasks panel', () => {
+    const linkedItem = (): HTMLElement =>
+      (
+        fixture.nativeElement.querySelector('task-linked-tasks') as HTMLElement
+      ).closest('task-detail-item') as HTMLElement;
+
+    it('sits directly below the subtask panel', () => {
+      const subTaskGroup = linkedItem().previousElementSibling as HTMLElement;
+
+      expect(subTaskGroup.tagName.toLowerCase()).toBe('div');
+      expect(subTaskGroup.querySelector('task-detail-item')).toBeTruthy();
+      expect(subTaskGroup.textContent).toContain(
+        T.F.TASK.ADDITIONAL_INFO.SUB_TASKS_EMPTY,
+      );
+    });
+
+    it('starts collapsed', () => {
+      const panel = linkedItem().querySelector('mat-expansion-panel') as HTMLElement;
+
+      expect(panel.classList).not.toContain('mat-expanded');
+    });
   });
 
   describe('mobile task actions', () => {
