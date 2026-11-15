@@ -37,6 +37,10 @@ import { isTodayWithOffset } from '../../../util/is-today.util';
 import { moveItemAfterAnchor } from '../../../features/work-context/store/work-context-meta.helper';
 import { canApplyConvertToSubTask } from '../../../features/tasks/util/can-convert-task-to-sub-task';
 import {
+  removeRelationshipsToTasks,
+  sanitizeTaskRelationships,
+} from '../../../features/tasks/task-relationship.util';
+import {
   ActionHandlerMap,
   createActionHandlerMetaReducer,
   addTaskToListAtAnchor,
@@ -110,6 +114,16 @@ const handleAddTask = (
     tagIds: taskTagIds,
     timeSpent: calcTotalTimeSpent(exclusiveTask.timeSpentOnDay || {}),
     projectId: exclusiveTask.projectId || '',
+    ...(task.relationships !== undefined
+      ? {
+          relationships: sanitizeTaskRelationships({
+            source: task,
+            stored: [],
+            requested: task.relationships,
+            getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
+          }),
+        }
+      : {}),
   };
   updatedState = {
     ...updatedState,
@@ -467,6 +481,14 @@ const handleDeleteTask = (
     ),
   };
 
+  updatedState = {
+    ...updatedState,
+    [TASK_FEATURE_NAME]: removeRelationshipsToTasks(updatedState[TASK_FEATURE_NAME], [
+      task.id,
+      ...(task.subTaskIds || []),
+    ]),
+  };
+
   // Remove the task from every project list, found in CURRENT STATE like the
   // tags below, not from the payload's projectId: the receiving client can
   // hold the task in another project. A bulk replay skips an LWW row of a
@@ -585,6 +607,7 @@ const handleDeleteTasks = (
     stateCalendarAutoImportDismissals,
     true,
   );
+  newTaskState = removeRelationshipsToTasks(newTaskState, allIds);
   updatedState = {
     ...updatedState,
     [TASK_FEATURE_NAME]: newTaskState,
@@ -879,6 +902,21 @@ const handleUpdateTask = (
     cleanedTaskUpdate = {
       ...cleanedTaskUpdate,
       changes: withExclusiveDueFields(cleanedTaskUpdate.changes),
+    };
+  }
+
+  if (cleanedTaskUpdate.changes.relationships !== undefined) {
+    cleanedTaskUpdate = {
+      ...cleanedTaskUpdate,
+      changes: {
+        ...cleanedTaskUpdate.changes,
+        relationships: sanitizeTaskRelationships({
+          source: currentTask,
+          stored: currentTask.relationships ?? [],
+          requested: cleanedTaskUpdate.changes.relationships,
+          getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
+        }),
+      },
     };
   }
 
