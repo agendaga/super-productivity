@@ -50,6 +50,8 @@ import { Router } from '@angular/router';
 import { TaskRepeatCfgService } from '../../task-repeat-cfg/task-repeat-cfg.service';
 import { DialogEditTaskAttachmentComponent } from '../task-attachment/dialog-edit-attachment/dialog-edit-task-attachment.component';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
+import { TaskLinkedTasksComponent } from './task-linked-tasks/task-linked-tasks.component';
+import { TaskLinkedTasksComponent } from './task-linked-tasks/task-linked-tasks.component';
 import { IssueData, IssueProviderJira } from '../../issue/issue.model';
 import { GITHUB_TYPE, ICAL_TYPE, JIRA_TYPE } from '../../issue/issue.const';
 import { HISTORY_STATE, IS_ELECTRON } from '../../../app.constants';
@@ -153,6 +155,8 @@ import { ProjectTitlePipe } from '../../../ui/pipes/project-title.pipe';
     PluginIndexComponent,
     TaskTitleComponent,
     TaskDetailItemComponent,
+    TaskLinkedTasksComponent,
+    TaskLinkedTasksComponent,
     MatIcon,
     MatIconButton,
     MatTooltip,
@@ -241,6 +245,7 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
   // other non-list views) that row does not exist, so the delegated request was
   // silently dropped (#8617).
   readonly isAddSubtaskInputVisible = signal(false);
+  readonly isLinkedTasksExpanded = signal(false);
 
   // Constants
   IS_TOUCH_PRIMARY = IS_TOUCH_PRIMARY;

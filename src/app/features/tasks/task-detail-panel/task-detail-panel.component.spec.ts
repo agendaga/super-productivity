@@ -19,6 +19,9 @@ import { MarkdownModule } from 'ngx-markdown';
 import { DEFAULT_TASK, TaskDetailTargetPanel, TaskWithSubTasks } from '../task.model';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
 import { TaskContextMenuComponent } from '../task-context-menu/task-context-menu.component';
+import { TaskLinkedTasksComponent } from './task-linked-tasks/task-linked-tasks.component';
+import { T } from '../../../t.const';
+import { NavigateToTaskService } from '../../../core-ui/navigate-to-task/navigate-to-task.service';
 import { Navigation, Router } from '@angular/router';
 import { AddSubtaskInputComponent } from '../add-subtask-input/add-subtask-input.component';
 import { TaskAttachmentListComponent } from '../task-attachment/task-attachment-list/task-attachment-list.component';
@@ -152,6 +155,7 @@ describe('TaskDetailPanelComponent', () => {
         { provide: DateTimeFormatService, useValue: mockDateTimeFormatService },
         { provide: Store, useValue: mockStore },
         { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
+        { provide: NavigateToTaskService, useValue: { navigate: () => undefined } },
         ...PROJECT_ROW_PROVIDERS,
         { provide: Router, useValue: { currentNavigation } },
         {
@@ -172,8 +176,10 @@ describe('TaskDetailPanelComponent', () => {
       .overrideComponent(TaskContextMenuComponent, {
         set: { template: '', imports: [] },
       })
-      // These specs only need to know whether the attachments panel renders.
       .overrideComponent(TaskAttachmentListComponent, {
+        set: { template: '', imports: [] },
+      })
+      .overrideComponent(TaskLinkedTasksComponent, {
         set: { template: '', imports: [] },
       })
       .compileComponents();
@@ -292,6 +298,28 @@ describe('TaskDetailPanelComponent', () => {
 
       expect(mockAttachmentService.addAttachment).not.toHaveBeenCalled();
     }));
+  });
+
+  describe('linked tasks panel', () => {
+    const linkedItem = (): HTMLElement =>
+      (
+        fixture.nativeElement.querySelector('task-linked-tasks') as HTMLElement
+      ).closest('task-detail-item') as HTMLElement;
+
+    it('sits directly below the subtask panel', () => {
+      const subTaskItem = linkedItem().previousElementSibling as HTMLElement;
+
+      expect(subTaskItem.tagName.toLowerCase()).toBe('task-detail-item');
+      expect(subTaskItem.textContent).toContain(
+        T.F.TASK.ADDITIONAL_INFO.SUB_TASKS_EMPTY,
+      );
+    });
+
+    it('starts collapsed', () => {
+      const panel = linkedItem().querySelector('mat-expansion-panel') as HTMLElement;
+
+      expect(panel.classList).not.toContain('mat-expanded');
+    });
   });
 
   describe('mobile task actions', () => {
