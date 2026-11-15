@@ -84,7 +84,6 @@ const withExclusiveDueFields = <T extends Partial<Task>>(fields: T): T => {
 };
 
 const sanitizeRelationshipsForWrite = (
-  state: RootState,
   source: Task,
   stored: readonly TaskRelationship[],
   requested: readonly TaskRelationship[],
@@ -93,7 +92,6 @@ const sanitizeRelationshipsForWrite = (
     source,
     stored,
     requested,
-    getTask: (id) => state[TASK_FEATURE_NAME].entities[id],
   });
 
 const handleAddTask = (
@@ -132,12 +130,7 @@ const handleAddTask = (
     projectId: exclusiveTask.projectId || '',
     ...(task.relationships !== undefined
       ? {
-          relationships: sanitizeRelationshipsForWrite(
-            state,
-            task,
-            [],
-            task.relationships,
-          ),
+          relationships: sanitizeRelationshipsForWrite(task, [], task.relationships),
         }
       : {}),
   };
@@ -918,7 +911,6 @@ const handleUpdateTask = (
       changes: {
         ...cleanedTaskUpdate.changes,
         relationships: sanitizeRelationshipsForWrite(
-          state,
           currentTask,
           currentTask.relationships ?? [],
           cleanedTaskUpdate.changes.relationships,
