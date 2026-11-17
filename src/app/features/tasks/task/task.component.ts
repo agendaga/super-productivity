@@ -263,6 +263,11 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
       !t.subTasks?.length
     );
   });
+  // Feature toggle: while off, no relationship UI renders anywhere (these
+  // rows, the card chip, the detail panel's Related tasks section).
+  isRelatedTasksEnabled = computed(
+    () => !!this._configService.appFeatures().isRelatedTasksEnabled,
+  );
   isSelected = computed(() => this._taskService.selectedTaskId() === this.task().id);
   // Part of the transient multi-selection (modifier click, Shift+Arrow, X,
   // Ctrl/Cmd+A, touch tap in selection mode).
