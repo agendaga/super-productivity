@@ -225,7 +225,9 @@ export const sanitizeTaskRelationships = ({
 
 /**
  * IDs the picker excludes for a new `type` relationship. Parent/subtask
- * exclusion is UX-only; replay admission must not depend on hierarchy state.
+ * targets are excluded as well, because relationships involving a subtask are
+ * hidden from display. This is a picker/UX rule only; replay admission
+ * (`isTaskRelationshipAllowed`) must stay hierarchy-independent.
  */
 export const getUnlinkableTaskIds = ({
   source,
@@ -240,9 +242,9 @@ export const getUnlinkableTaskIds = ({
 }): string[] =>
   candidates
     .filter((target) => {
-      const isParentOrSubtask =
+      const isExcludedByHierarchy =
+        !!target.parentId ||
         target.id === source.parentId ||
-        source.id === target.parentId ||
         !!source.subTaskIds?.includes(target.id) ||
         !!target.subTaskIds?.includes(source.id);
       const typesReadFromSource: TaskRelationshipType[] = [
@@ -254,7 +256,7 @@ export const getUnlinkableTaskIds = ({
           .map((r) => getInverseTaskRelationshipType(r.type)),
       ];
       return (
-        isParentOrSubtask ||
+        isExcludedByHierarchy ||
         !isTaskRelationshipAllowed(
           source,
           { targetTaskId: target.id, type },

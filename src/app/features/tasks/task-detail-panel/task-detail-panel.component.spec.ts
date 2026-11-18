@@ -106,6 +106,7 @@ describe('TaskDetailPanelComponent', () => {
     mockArchiveOrchestrator.getArchivedTasks.and.returnValue(
       Promise.resolve([]),
     );
+    mockTaskService.getByIdWithSubTaskData$.and.returnValue(of(undefined));
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
       isShowList: jasmine.createSpy().and.returnValue(true),
       isXs,
@@ -353,6 +354,16 @@ describe('TaskDetailPanelComponent', () => {
       const panel = relatedItem().querySelector('mat-expansion-panel') as HTMLElement;
 
       expect(panel.classList).not.toContain('mat-expanded');
+    });
+
+    it('is not shown for a subtask, whose relationships are hidden from display', () => {
+      componentRef.setInput('task', { ...MOCK_TASK, parentId: 'parent-task-id' });
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('task-related-tasks-panel')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain(
+        T.F.TASK.ADDITIONAL_INFO.RELATED_TASKS,
+      );
     });
   });
 
