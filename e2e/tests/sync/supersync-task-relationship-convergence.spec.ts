@@ -265,6 +265,7 @@ test.describe('@supersync task relationship convergence', () => {
         const clientA = await createSimulatedClient(browser, baseURL!, 'A', testRunId);
         clients.push(clientA);
         await clientA.sync.setupSuperSync(config);
+        await enableRelatedTasks(clientA.page);
         await clientA.workView.addTask(first);
         await clientA.workView.addTask(second);
         await clientA.workView.addTask(parent);
@@ -277,6 +278,7 @@ test.describe('@supersync task relationship convergence', () => {
         clients.push(clientB);
         await clientB.sync.setupSuperSync(config);
         await clientB.sync.syncAndWait();
+        await enableRelatedTasks(clientB.page);
         await Promise.all(
           [first, second, parent].map((title) => waitForTask(clientB.page, title)),
         );
