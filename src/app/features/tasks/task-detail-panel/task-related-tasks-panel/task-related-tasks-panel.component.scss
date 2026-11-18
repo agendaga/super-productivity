@@ -41,16 +41,7 @@
 }
 
 .related-tasks-panel__project-icon {
-  flex: 0 0 auto;
-  width: var(--font-size-xs);
-  height: var(--font-size-xs);
-  font-size: var(--font-size-xs);
-  color: var(--text-color-muted);
   margin-left: var(--s-quarter);
-}
-
-.related-tasks-panel__project-icon--emoji {
-  font-size: var(--font-size-sm);
 }
 
 .related-tasks-panel__remove {

@@ -1,6 +1,7 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { Task, TaskState } from './task.model';
 import {
+  createRelatedTaskId,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
@@ -65,5 +66,16 @@ describe('getCanonicalTaskRelationship', () => {
       holderTaskId: 'Z',
       relationship: { targetTaskId: 'a', type: 'blocks' },
     });
+  });
+});
+
+describe('createRelatedTaskId', () => {
+  it('generates an ID that sorts below the source, making the created task the holder', () => {
+    const sourceId = 'a-large-source-id';
+    for (let i = 0; i < 20; i++) {
+      const id = createRelatedTaskId(sourceId);
+      expect(id < sourceId).toBeTrue();
+      expect(getCanonicalTaskRelationship(sourceId, id, 'blocks').holderTaskId).toBe(id);
+    }
   });
 });

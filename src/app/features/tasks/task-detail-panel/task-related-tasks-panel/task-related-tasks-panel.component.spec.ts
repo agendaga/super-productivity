@@ -161,7 +161,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       rows().find((row) => (row.textContent ?? '').includes(title)) as HTMLElement;
 
     const icon = rowOf('Elsewhere').querySelector(
-      'mat-icon.related-tasks-panel__project-icon',
+      'task-relationship-project-icon.related-tasks-panel__project-icon',
     );
     expect(icon).not.toBeNull();
     expect(icon?.textContent).toContain('list_alt');
@@ -375,7 +375,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
     expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', { relationships: [] });
   });
 
-  it('removes a mirrored noncanonical record when cleaning up an existing duplicate', async () => {
+  it('cleans a concurrently duplicated fact with one removal click per stored copy', async () => {
     await setup(
       [
         createMockTask({ id: 'a', title: 'Lower', relationships: [rel('z', 'blocks')] }),
@@ -388,13 +388,24 @@ describe('TaskRelatedTasksPanelComponent', () => {
       'z',
     );
 
+    // First click: this task's list holds the mirrored copy, so it targets z.
     (
       fixture.nativeElement.querySelector('.related-tasks-panel__remove') as HTMLElement
     ).click();
 
+    expect(mockTaskService.update).toHaveBeenCalledOnceWith('z', { relationships: [] });
+
+    // The canonical copy on the holder ('a') still displays; its removal
+    // targets the holder. (In the live app the store re-derives the row
+    // between the clicks; the mock's static read makes the direct call the
+    // honest way to exercise the second removal.)
+    fixture.componentInstance.removeRelationship({
+      related: fixture.componentInstance.rows()[0].related,
+      isStoredHere: false,
+    });
+
     expect(mockTaskService.update).toHaveBeenCalledTimes(2);
     expect(mockTaskService.update).toHaveBeenCalledWith('a', { relationships: [] });
-    expect(mockTaskService.update).toHaveBeenCalledWith('z', { relationships: [] });
   });
 
   it('omits archived-style targets and leaves their stored relationship untouched', async () => {
@@ -411,32 +422,45 @@ describe('TaskRelatedTasksPanelComponent', () => {
   });
 
   describe('creating a task from the picker', () => {
-    it('creates a related task and stores the relationship on the lower-ID task', async () => {
+    it('creates a related task and links it in the same add op', async () => {
       await setup([createMockTask({ id: 'a', title: 'Source' })], 'a');
-      mockTaskService.add.and.returnValue('z');
 
       chooseType('blocks');
       picker().taskCreate.emit({ title: 'Blocker', projectId: 'p1' });
 
-      expect(mockTaskService.add).toHaveBeenCalledOnceWith('Blocker', false, {
-        projectId: 'p1',
-      });
-      expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
-        relationships: [rel('z', 'blocks')],
-      });
+      expect(mockTaskService.add).toHaveBeenCalledOnceWith(
+        'Blocker',
+        false,
+        jasmine.objectContaining({
+          projectId: 'p1',
+          // The created task holds the relationship: created-with-new stores
+          // the inverse reading ("source blocks new" = new "blocked by" source).
+          relationships: [rel('a', 'blocked by')],
+        }),
+      );
+      // The pre-generated ID sorts below the source's, so the created task is
+      // the canonical holder.
+      const additional = mockTaskService.add.calls.mostRecent().args[2] as {
+        id: string;
+      };
+      expect(additional.id < 'a').toBeTrue();
+      expect(mockTaskService.update).not.toHaveBeenCalled();
     });
 
-    it('stores the inverse label when the new lower-ID task holds the relationship', async () => {
+    it('stores the inverse reading on the created holder', async () => {
       await setup([createMockTask({ id: 'a', title: 'Source' })], 'a');
-      mockTaskService.add.and.returnValue('0');
 
       chooseType('blocks');
       picker().taskCreate.emit({ title: 'Peer', projectId: null });
 
-      expect(mockTaskService.add).toHaveBeenCalledOnceWith('Peer', false, {});
-      expect(mockTaskService.update).toHaveBeenCalledOnceWith('0', {
-        relationships: [rel('a', 'blocked by')],
-      });
+      expect(mockTaskService.add).toHaveBeenCalledOnceWith(
+        'Peer',
+        false,
+        jasmine.objectContaining({
+          relationships: [rel('a', 'blocked by')],
+        }),
+      );
+      expect(mockTaskService.update).not.toHaveBeenCalled();
     });
 
     it('offers the source task project as the picker default project', async () => {

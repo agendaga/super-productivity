@@ -9,15 +9,14 @@ import {
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
-import { MatTooltip } from '@angular/material/tooltip';
 import { Store } from '@ngrx/store';
 import { TranslatePipe } from '@ngx-translate/core';
 import { distinctUntilChanged, map, switchMap } from 'rxjs';
 import { T } from '../../../../t.const';
 import { NavigateToTaskService } from '../../../../core-ui/navigate-to-task/navigate-to-task.service';
-import { DEFAULT_PROJECT_ICON } from '../../../project/project.const';
 import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
+import { TaskRelationshipProjectIconComponent } from '../../task-relationship-project-icon/task-relationship-project-icon.component';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import {
   Task,
@@ -27,34 +26,16 @@ import {
 } from '../../task.model';
 import { TaskService } from '../../task.service';
 import {
+  createRelatedTaskId,
   getCanonicalTaskRelationship,
-  getInverseTaskRelationshipType,
+  getTaskRelationshipTypeLabelKey,
   getUnlinkableTaskIds,
   isSameRelationship,
   RelatedTask,
+  taskRelationshipDedupeKey,
 } from '../../task-relationship.util';
 import { selectAllTasks } from '../../store/task.selectors';
 import { selectRelatedTasks } from '../../store/task-relationship.selectors';
-import { isSingleEmoji } from '../../../../util/extract-first-emoji';
-
-const getTypeLabelKey = (type: TaskRelationshipType): string => {
-  switch (type) {
-    case 'related to':
-      return T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO;
-    case 'blocks':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKS;
-    case 'blocked by':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY;
-    case 'causes':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSES;
-    case 'caused by':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY;
-    default: {
-      const unreachable: never = type;
-      return unreachable;
-    }
-  }
-};
 
 @Component({
   selector: 'task-related-tasks-panel',
@@ -66,8 +47,8 @@ const getTypeLabelKey = (type: TaskRelationshipType): string => {
     MatButton,
     MatIconButton,
     MatIcon,
-    MatTooltip,
     SelectTaskComponent,
+    TaskRelationshipProjectIconComponent,
   ],
 })
 export class TaskRelatedTasksPanelComponent {
@@ -78,9 +59,8 @@ export class TaskRelatedTasksPanelComponent {
   readonly task = input.required<Task>();
 
   readonly T = T;
-  readonly defaultProjectIcon = DEFAULT_PROJECT_ICON;
   readonly linkableTypes = TASK_RELATIONSHIP_TYPES;
-  readonly typeLabelKeyOf = getTypeLabelKey;
+  readonly typeLabelKeyOf = getTaskRelationshipTypeLabelKey;
   readonly selectedType = signal<TaskRelationshipType>('related to');
   // Bumping the key re-creates the picker after a pick, which clears its typed text.
   private readonly _pickerRemountKey = signal(0);
@@ -130,12 +110,11 @@ export class TaskRelatedTasksPanelComponent {
           ? projectsById.get(related.task.projectId)
           : undefined;
       return {
-        key: `${related.task.id}\n${related.type}`,
+        key: taskRelationshipDedupeKey(related.task.id, related.type),
         related,
         isStoredHere,
-        typeLabelKey: getTypeLabelKey(related.type),
+        typeLabelKey: getTaskRelationshipTypeLabelKey(related.type),
         project,
-        isProjectIconEmoji: !!project?.icon && isSingleEmoji(project.icon),
       };
     });
   });
@@ -177,19 +156,20 @@ export class TaskRelatedTasksPanelComponent {
 
   onPickerCreate(request: { title: string; projectId: string | null }): void {
     const task = this.task();
-    const newTaskId = this._taskService.add(request.title, false, {
-      ...(request.projectId ? { projectId: request.projectId } : {}),
-    });
-    // The relationship owner cannot be known until add() assigns the new ID.
+    // Create-and-link is one op on one entity: the created task's ID is
+    // generated up front, biased to sort below this task's so the created task
+    // is the canonical holder, and the relationship rides on the add op
+    // ("source blocks new" stores as new "blocked by" source).
+    const newTaskId = createRelatedTaskId(task.id);
     const canonical = getCanonicalTaskRelationship(
       task.id,
       newTaskId,
       this.selectedType(),
     );
-    const holderId = canonical.holderTaskId;
-    const holderRelationships = holderId === newTaskId ? [] : (task.relationships ?? []);
-    this._taskService.update(holderId, {
-      relationships: [...holderRelationships, canonical.relationship],
+    this._taskService.add(request.title, false, {
+      id: newTaskId,
+      ...(request.projectId ? { projectId: request.projectId } : {}),
+      relationships: [canonical.relationship],
     });
     this._pickerRemountKey.update((key) => key + 1);
   }
@@ -199,31 +179,29 @@ export class TaskRelatedTasksPanelComponent {
   }
 
   removeRelationship(row: { related: RelatedTask; isStoredHere: boolean }): void {
-    const task = this.task();
-    const { related } = row;
+    // Facts live on the canonical (lower-ID) holder, and the row knows whether
+    // this task's list holds the stored copy, so removal is a single op on
+    // that end. A fact duplicated by a concurrent opposite-end create can
+    // leave a second copy in the other list; the next removal click cleans it.
     const canonical = getCanonicalTaskRelationship(
-      task.id,
-      related.task.id,
-      related.type,
+      this.task().id,
+      row.related.task.id,
+      row.related.type,
     );
-    const holder = canonical.holderTaskId === task.id ? task : related.task;
-    const other = holder.id === task.id ? related.task : task;
-    const holderRelationships = (holder.relationships ?? []).filter(
-      (relationship) => !isSameRelationship(relationship, canonical.relationship),
-    );
-    if (holderRelationships.length !== (holder.relationships ?? []).length) {
-      this._taskService.update(holder.id, { relationships: holderRelationships });
+    const end = row.isStoredHere
+      ? this.task()
+      : this._allTasks().find((candidate) => candidate.id === canonical.holderTaskId);
+    if (!end) {
+      throw new Error(`Task relationship holder not found: ${canonical.holderTaskId}`);
     }
-
-    const mirrored = {
-      targetTaskId: holder.id,
-      type: getInverseTaskRelationshipType(canonical.relationship.type),
-    };
-    const otherRelationships = (other.relationships ?? []).filter(
-      (relationship) => !isSameRelationship(relationship, mirrored),
+    const storedForm = row.isStoredHere
+      ? { targetTaskId: row.related.task.id, type: row.related.type }
+      : canonical.relationship;
+    const relationships = (end.relationships ?? []).filter(
+      (relationship) => !isSameRelationship(relationship, storedForm),
     );
-    if (otherRelationships.length !== (other.relationships ?? []).length) {
-      this._taskService.update(other.id, { relationships: otherRelationships });
+    if (relationships.length !== (end.relationships ?? []).length) {
+      this._taskService.update(end.id, { relationships });
     }
   }
 }

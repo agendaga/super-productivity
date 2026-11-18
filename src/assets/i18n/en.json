@@ -1869,7 +1869,6 @@
         "TOOLTIP_NOTE": "Note (Ctrl+2)"
       },
       "RELATED_TASKS": {
-        "ARCHIVED": "Archived",
         "EMPTY": "No related tasks yet.",
         "REMOVE": "Remove relationship",
         "TYPE_BLOCKED_BY": "blocked by",

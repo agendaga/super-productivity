@@ -51,15 +51,3 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.related-tasks__project-icon {
-  flex: 0 0 auto;
-  width: var(--font-size-xs);
-  height: var(--font-size-xs);
-  font-size: var(--font-size-xs);
-  color: var(--text-color-muted);
-}
-
-.related-tasks__project-icon--emoji {
-  font-size: var(--font-size-sm);
-}
