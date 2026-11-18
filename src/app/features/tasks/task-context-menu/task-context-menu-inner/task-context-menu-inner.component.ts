@@ -102,6 +102,7 @@ import { MenuTreeService } from '../../../menu-tree/menu-tree.service';
 import { SelectOptionRowComponent } from '../../../../ui/select-option-row/select-option-row.component';
 import { AddSubtaskInputService } from '../../add-subtask-input/add-subtask-input.service';
 import { NestedTaskService } from '../../nested-task.service';
+import { RelatedTasksSectionService } from '../../related-tasks-section.service';
 import { TaskDuplicateService } from '../../task-duplicate.service';
 import { IS_ELECTRON } from '../../../../app.constants';
 import { buildOpenTaskUrl } from '../../../../../../electron/shared-with-frontend/open-task-url';
@@ -198,6 +199,7 @@ export class TaskContextMenuInnerComponent implements OnInit, AfterViewInit, OnD
   private readonly _menuTreeService = inject(MenuTreeService);
   private readonly _addSubtaskInputService = inject(AddSubtaskInputService);
   private readonly _nestedTaskService = inject(NestedTaskService);
+  private readonly _relatedTasksSection = inject(RelatedTasksSectionService);
   private readonly _taskDuplicateService = inject(TaskDuplicateService);
   private readonly _taskMoveToProjectService = inject(TaskMoveToProjectService);
   private readonly _taskMultiSelectService = inject(TaskMultiSelectService);
@@ -225,6 +227,9 @@ export class TaskContextMenuInnerComponent implements OnInit, AfterViewInit, OnD
   );
   readonly isFocusModeEnabled = computed(
     () => this._globalConfigService.appFeatures().isFocusModeEnabled,
+  );
+  readonly isRelatedTasksEnabled = computed(
+    () => !!this._globalConfigService.appFeatures().isRelatedTasksEnabled,
   );
   readonly pluginTaskContextMenuEntries = computed(() =>
     this._pluginTaskContextMenuRegistry.entriesFor(this._pluginTaskContextMenuTarget()),
@@ -739,6 +744,19 @@ export class TaskContextMenuInnerComponent implements OnInit, AfterViewInit, OnD
 
   outdentTask(): void {
     this._nestedTaskService.outdent(this.task.id, this._elementRef.nativeElement);
+  }
+
+  /** Opens the detail panel with the Related tasks section expanded, like a
+   * related-task row click does. Menu item is hidden for subtask rows, where
+   * relationship UI is hidden. */
+  openRelatedTasks(): void {
+    if (this.task.parentId) {
+      return;
+    }
+    this._relatedTasksSection.requestOpen(this.task.id);
+    if (this._taskService.selectedTaskId() !== this.task.id) {
+      this._taskService.setSelectedId(this.task.id);
+    }
   }
 
   async duplicate(): Promise<void> {

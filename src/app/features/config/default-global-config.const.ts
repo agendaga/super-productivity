@@ -188,6 +188,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfigState = {
     taskAddSubTaskUnder: 'Alt+A',
     taskIndent: 'Alt+Shift+ArrowRight',
     taskOutdent: 'Alt+Shift+ArrowLeft',
+    taskOpenRelatedTasks: 'R',
     taskDuplicate: 'Ctrl+D',
     taskAddAttachment: 'L',
     taskDelete: 'Backspace',
