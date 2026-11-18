@@ -284,7 +284,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       expect(picker().isIncludeParentTasks()).toBeTrue();
     });
 
-    it('excludes the source task, its parent and its subtasks', async () => {
+    it('excludes the source task, its parent, its subtasks and any subtask', async () => {
       await setup(
         [
           createMockTask({ id: 'p', title: 'Parent', subTaskIds: ['a', 'c'] }),
@@ -296,7 +296,21 @@ describe('TaskRelatedTasksPanelComponent', () => {
         'a',
       );
 
-      expect(excluded()).toEqual(jasmine.arrayWithExactContents(['a', 'p', 's']));
+      expect(excluded()).toEqual(jasmine.arrayWithExactContents(['a', 'p', 's', 'c']));
+    });
+
+    it('excludes a subtask of an unrelated parent while offering that parent', async () => {
+      await setup(
+        [
+          createMockTask({ id: 'a', title: 'Source' }),
+          createMockTask({ id: 'u', title: 'Unrelated parent', subTaskIds: ['v'] }),
+          createMockTask({ id: 'v', title: 'Unrelated parent sub', parentId: 'u' }),
+        ],
+        'a',
+      );
+
+      expect(excluded()).toContain('v');
+      expect(excluded()).not.toContain('u');
     });
 
     it('excludes targets already related with the chosen type, stored on either side', async () => {

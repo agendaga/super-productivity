@@ -82,7 +82,7 @@
       </ng-container>
     </task-detail-item>
   }
-  @if (isRelatedTasksEnabled()) {
+  @if (isRelatedTasksEnabled() && !task().parentId) {
     <task-detail-item
       (collapseParent)="collapseParent()"
       (keyPress)="onItemKeyPress($event)"

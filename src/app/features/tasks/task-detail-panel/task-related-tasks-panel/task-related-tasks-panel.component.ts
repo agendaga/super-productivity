@@ -181,8 +181,10 @@ export class TaskRelatedTasksPanelComponent {
   removeRelationship(row: { related: RelatedTask; isStoredHere: boolean }): void {
     // Facts live on the canonical (lower-ID) holder, and the row knows whether
     // this task's list holds the stored copy, so removal is a single op on
-    // that end. A fact duplicated by a concurrent opposite-end create can
-    // leave a second copy in the other list; the next removal click cleans it.
+    // that end. Data from before this canonicalization may hold a copy only on
+    // the non-holder end; that copy is removed by clicking the row from that
+    // end. Clicking from the holder finds nothing stored to remove and
+    // dispatches nothing — removal never writes to the other task.
     const canonical = getCanonicalTaskRelationship(
       this.task().id,
       row.related.task.id,
