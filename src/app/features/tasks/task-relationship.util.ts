@@ -1,4 +1,6 @@
+import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
+import { T } from '../../t.const';
 
 export interface RelatedTask {
   task: Task;
@@ -20,7 +22,7 @@ export const getRelatedTasksByTaskId = (
       seen = new Set();
       seenByTaskId.set(taskId, seen);
     }
-    const key = `${relatedTask.id}\n${type}`;
+    const key = taskRelationshipDedupeKey(relatedTask.id, type);
     if (seen.has(key)) return;
     seen.add(key);
 
@@ -84,6 +86,12 @@ export const getInverseTaskRelationshipType = (
 export const isSameRelationship = (a: TaskRelationship, b: TaskRelationship): boolean =>
   a.targetTaskId === b.targetTaskId && a.type === b.type;
 
+/** The dedupe key identifying one displayed relationship for a task. */
+export const taskRelationshipDedupeKey = (
+  relatedTaskId: string,
+  type: TaskRelationshipType,
+): string => `${relatedTaskId}\n${type}`;
+
 /**
  * Returns the single stored representation for a relationship read from
  * `sourceTaskId`. IDs use JavaScript's deterministic code-unit ordering.
@@ -106,6 +114,45 @@ export const getCanonicalTaskRelationship = (
       type: getInverseTaskRelationshipType(type),
     },
   };
+};
+
+/**
+ * Generates the ID for a task created together with a relationship, biased to
+ * sort below `sourceTaskId` so the created task is the canonical relationship
+ * holder (`getCanonicalTaskRelationship`). That lets create-and-link ride on
+ * the created task's add op — one op, one entity ("source blocks new" stores
+ * as new "blocked by" source). IDs are opaque; only their deterministic
+ * code-unit ordering matters.
+ */
+export const createRelatedTaskId = (sourceTaskId: string): string => {
+  let id = nanoid();
+  while (id >= sourceTaskId) {
+    id = nanoid();
+  }
+  return id;
+};
+
+/**
+ * The translation key for a relationship type's label, read from the viewing
+ * task's perspective.
+ */
+export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): string => {
+  switch (type) {
+    case 'related to':
+      return T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO;
+    case 'blocks':
+      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKS;
+    case 'blocked by':
+      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY;
+    case 'causes':
+      return T.F.TASK.RELATED_TASKS.TYPE_CAUSES;
+    case 'caused by':
+      return T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY;
+    default: {
+      const unreachable: never = type;
+      return unreachable;
+    }
+  }
 };
 
 /**
@@ -226,7 +273,7 @@ export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTa
   const seen = new Set<string>();
   const add = (task: Task, type: TaskRelationshipType): void => {
     if (task.id === taskId) return;
-    const key = `${task.id}\n${type}`;
+    const key = taskRelationshipDedupeKey(task.id, type);
     if (seen.has(key)) return;
     seen.add(key);
     result.push({ task, type });

@@ -30,7 +30,6 @@ import { Project } from '../../../features/project/project.model';
 import {
   DEFAULT_TASK,
   Task,
-  TaskRelationship,
   TaskState,
   TaskWithSubTasks,
 } from '../../../features/tasks/task.model';
@@ -83,17 +82,6 @@ const withExclusiveDueFields = <T extends Partial<Task>>(fields: T): T => {
   return { ...fields, dueDay: undefined };
 };
 
-const sanitizeRelationshipsForWrite = (
-  source: Task,
-  stored: readonly TaskRelationship[],
-  requested: readonly TaskRelationship[],
-): TaskRelationship[] =>
-  sanitizeTaskRelationships({
-    source,
-    stored,
-    requested,
-  });
-
 const handleAddTask = (
   state: RootState,
   task: TaskWithTags,
@@ -130,7 +118,11 @@ const handleAddTask = (
     projectId: exclusiveTask.projectId || '',
     ...(task.relationships !== undefined
       ? {
-          relationships: sanitizeRelationshipsForWrite(task, [], task.relationships),
+          relationships: sanitizeTaskRelationships({
+            source: task,
+            stored: [],
+            requested: task.relationships,
+          }),
         }
       : {}),
   };
@@ -910,11 +902,11 @@ const handleUpdateTask = (
       ...cleanedTaskUpdate,
       changes: {
         ...cleanedTaskUpdate.changes,
-        relationships: sanitizeRelationshipsForWrite(
-          currentTask,
-          currentTask.relationships ?? [],
-          cleanedTaskUpdate.changes.relationships,
-        ),
+        relationships: sanitizeTaskRelationships({
+          source: currentTask,
+          stored: currentTask.relationships ?? [],
+          requested: cleanedTaskUpdate.changes.relationships,
+        }),
       },
     };
   }

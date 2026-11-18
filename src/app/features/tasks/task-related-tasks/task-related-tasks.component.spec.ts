@@ -86,7 +86,7 @@ describe('TaskRelatedTasksComponent', () => {
     );
     expect(rows[1].querySelector('.related-tasks__project-icon')).toBeNull();
     const projectIcon = fixture.debugElement.query(
-      By.css('.related-tasks__project-icon'),
+      By.css('.related-tasks__project-icon mat-icon'),
     );
     expect(projectIcon.injector.get(MatTooltip).message).toBe('Other project');
     expect(

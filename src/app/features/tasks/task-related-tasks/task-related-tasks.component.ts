@@ -5,47 +5,27 @@ import {
   inject,
   input,
 } from '@angular/core';
-import { MatIcon } from '@angular/material/icon';
-import { MatTooltip } from '@angular/material/tooltip';
 import { TranslatePipe } from '@ngx-translate/core';
-import { DEFAULT_PROJECT_ICON } from '../../project/project.const';
 import { Project } from '../../project/project.model';
-import { T } from '../../../t.const';
-import { isSingleEmoji } from '../../../util/extract-first-emoji';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { TaskRelationshipDisplayService } from '../task-relationship-display.service';
+import { TaskRelationshipProjectIconComponent } from '../task-relationship-project-icon/task-relationship-project-icon.component';
 import { TaskService } from '../task.service';
 import { TaskRelationshipType } from '../task.model';
-import { RelatedTask } from '../task-relationship.util';
+import { getTaskRelationshipTypeLabelKey, RelatedTask } from '../task-relationship.util';
 
 interface RelatedTaskRow {
   task: RelatedTask['task'];
   types: TaskRelationshipType[];
   project?: Project;
-  isProjectIconEmoji: boolean;
 }
-
-const getTypeLabelKey = (type: TaskRelationshipType): string => {
-  switch (type) {
-    case 'related to':
-      return T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO;
-    case 'blocks':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKS;
-    case 'blocked by':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY;
-    case 'causes':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSES;
-    case 'caused by':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY;
-  }
-};
 
 @Component({
   selector: 'task-related-tasks',
   templateUrl: './task-related-tasks.component.html',
   styleUrl: './task-related-tasks.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MatIcon, MatTooltip, TranslatePipe],
+  imports: [TaskRelationshipProjectIconComponent, TranslatePipe],
 })
 export class TaskRelatedTasksComponent {
   private readonly _relationshipDisplay = inject(TaskRelationshipDisplayService);
@@ -54,7 +34,6 @@ export class TaskRelatedTasksComponent {
 
   readonly taskId = input.required<string>();
   readonly projectId = input.required<string>();
-  readonly defaultProjectIcon = DEFAULT_PROJECT_ICON;
 
   readonly rows = computed(() => {
     const relatedTasks = this._relationshipDisplay.relatedTasksForTask(this.taskId())();
@@ -74,7 +53,6 @@ export class TaskRelatedTasksComponent {
           task: related.task,
           types: [],
           project,
-          isProjectIconEmoji: !!project?.icon && isSingleEmoji(project.icon),
         };
         grouped.set(related.task.id, row);
       }
@@ -85,7 +63,7 @@ export class TaskRelatedTasksComponent {
 
     return Array.from(grouped.values()).map((row) => ({
       ...row,
-      typeLabelKeys: row.types.map(getTypeLabelKey),
+      typeLabelKeys: row.types.map(getTaskRelationshipTypeLabelKey),
     }));
   });
 
