@@ -1,0 +1,9 @@
+@if (project(); as project) {
+  <mat-icon
+    [class.relationship-project-icon--emoji]="isEmoji()"
+    [style.color]="isEmoji() ? null : project.theme?.primary"
+    [matTooltip]="project.title"
+    matTooltipTouchGestures="off"
+    >{{ project.icon || defaultProjectIcon }}</mat-icon
+  >
+}

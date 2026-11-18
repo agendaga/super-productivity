@@ -1,0 +1,15 @@
+:host {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+mat-icon {
+  width: var(--font-size-xs);
+  height: var(--font-size-xs);
+  font-size: var(--font-size-xs);
+  color: var(--text-color-muted);
+}
+
+mat-icon.relationship-project-icon--emoji {
+  font-size: var(--font-size-sm);
+}
