@@ -79,8 +79,7 @@
 
           @if (isRelatedTasksEnabled()) {
             <task-related-tasks
-              [taskId]="t.id"
-              [projectId]="t.projectId"
+              [task]="t"
             ></task-related-tasks>
           }
         </div>
