@@ -12,15 +12,11 @@
             (click)="openRelatedTask(row.related)"
           >
             <span class="related-tasks-panel__title">{{ row.related.task.title }}</span>
-            @if (row.project; as project) {
-              <mat-icon
+            @if (row.project) {
+              <task-relationship-project-icon
                 class="related-tasks-panel__project-icon"
-                [class.related-tasks-panel__project-icon--emoji]="row.isProjectIconEmoji"
-                [style.color]="row.isProjectIconEmoji ? null : project.theme?.primary"
-                [matTooltip]="project.title"
-                matTooltipTouchGestures="off"
-                >{{ project.icon || defaultProjectIcon }}</mat-icon
-              >
+                [project]="row.project"
+              />
             }
           </button>
           <button
