@@ -1325,14 +1325,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
    * No-op for subtask rows, where relationship UI is hidden.
    */
   openRelatedTasks(): void {
-    if (this.task().parentId) {
-      return;
-    }
-    const taskId = this.task().id;
-    this._relatedTasksSection.requestOpen(taskId);
-    if (this._taskService.selectedTaskId() !== taskId) {
-      this._taskService.setSelectedId(taskId);
-    }
+    this._relatedTasksSection.openFor(this.task());
   }
 
   toggleSubTaskMode(): void {

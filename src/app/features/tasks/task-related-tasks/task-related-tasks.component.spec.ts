@@ -7,7 +7,6 @@ import { createMockTask } from '../../../root-store/meta/task-shared-meta-reduce
 import { Project } from '../../project/project.model';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { TaskRelationshipDisplayService } from '../task-relationship-display.service';
-import { TaskService } from '../task.service';
 import { RelatedTask } from '../task-relationship.util';
 import { T } from '../../../t.const';
 import { TaskRelatedTasksComponent } from './task-related-tasks.component';
@@ -16,16 +15,13 @@ describe('TaskRelatedTasksComponent', () => {
   let fixture: ComponentFixture<TaskRelatedTasksComponent>;
   let related: ReturnType<typeof signal<readonly RelatedTask[]>>;
   let projects: WritableSignal<Project[]>;
-  let requestOpen: jasmine.Spy;
-  let selectedTaskId: ReturnType<typeof signal<string | null>>;
-  let setSelectedId: jasmine.Spy;
+  let openFor: jasmine.Spy;
+  const sourceTask = createMockTask({ id: 'source', projectId: 'current-project' });
 
   beforeEach(async () => {
     related = signal<readonly RelatedTask[]>([]);
     projects = signal<Project[]>([]);
-    requestOpen = jasmine.createSpy('requestOpen');
-    selectedTaskId = signal<string | null>(null);
-    setSelectedId = jasmine.createSpy('setSelectedId');
+    openFor = jasmine.createSpy('openFor');
     const relationshipDisplay = {
       projects,
       relatedTasksForTask: () => related,
@@ -35,17 +31,12 @@ describe('TaskRelatedTasksComponent', () => {
       imports: [TaskRelatedTasksComponent, TranslateModule.forRoot()],
       providers: [
         { provide: TaskRelationshipDisplayService, useValue: relationshipDisplay },
-        { provide: RelatedTasksSectionService, useValue: { requestOpen } },
-        {
-          provide: TaskService,
-          useValue: { selectedTaskId, setSelectedId },
-        },
+        { provide: RelatedTasksSectionService, useValue: { openFor } },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TaskRelatedTasksComponent);
-    fixture.componentRef.setInput('taskId', 'source');
-    fixture.componentRef.setInput('projectId', 'current-project');
+    fixture.componentRef.setInput('task', sourceTask);
   });
 
   it('renders compact one-line rows with the project icon only for other projects', () => {
@@ -108,7 +99,7 @@ describe('TaskRelatedTasksComponent', () => {
     );
   });
 
-  it('selects this task and requests the related tasks section', () => {
+  it('opens the source task details at the related tasks section', () => {
     related.set([
       {
         task: createMockTask({
@@ -125,26 +116,7 @@ describe('TaskRelatedTasksComponent', () => {
       fixture.nativeElement.querySelector('.related-tasks__open') as HTMLButtonElement
     ).click();
 
-    expect(requestOpen).toHaveBeenCalledOnceWith('source');
-    expect(setSelectedId).toHaveBeenCalledOnceWith('source');
-  });
-
-  it('requests the section without re-selecting the already-selected task', () => {
-    selectedTaskId.set('source');
-    related.set([
-      {
-        task: createMockTask({ id: 'target', title: 'Target task' }),
-        type: 'related to',
-      },
-    ]);
-
-    fixture.detectChanges();
-    (
-      fixture.nativeElement.querySelector('.related-tasks__open') as HTMLButtonElement
-    ).click();
-
-    expect(requestOpen).toHaveBeenCalledOnceWith('source');
-    expect(setSelectedId).not.toHaveBeenCalled();
+    expect(openFor).toHaveBeenCalledOnceWith(sourceTask);
   });
 
   it('shows every related task without a row limit', () => {

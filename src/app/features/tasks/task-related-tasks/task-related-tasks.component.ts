@@ -10,8 +10,7 @@ import { Project } from '../../project/project.model';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { TaskRelationshipDisplayService } from '../task-relationship-display.service';
 import { TaskRelationshipProjectIconComponent } from '../task-relationship-project-icon/task-relationship-project-icon.component';
-import { TaskService } from '../task.service';
-import { TaskRelationshipType } from '../task.model';
+import { Task, TaskRelationshipType } from '../task.model';
 import { getTaskRelationshipTypeLabelKey, RelatedTask } from '../task-relationship.util';
 
 interface RelatedTaskRow {
@@ -30,13 +29,12 @@ interface RelatedTaskRow {
 export class TaskRelatedTasksComponent {
   private readonly _relationshipDisplay = inject(TaskRelationshipDisplayService);
   private readonly _relatedTasksSection = inject(RelatedTasksSectionService);
-  private readonly _taskService = inject(TaskService);
 
-  readonly taskId = input.required<string>();
-  readonly projectId = input.required<string>();
+  readonly task = input.required<Task>();
 
   readonly rows = computed(() => {
-    const relatedTasks = this._relationshipDisplay.relatedTasksForTask(this.taskId())();
+    const task = this.task();
+    const relatedTasks = this._relationshipDisplay.relatedTasksForTask(task.id)();
     const projectsById = new Map(
       this._relationshipDisplay.projects().map((project) => [project.id, project]),
     );
@@ -46,7 +44,7 @@ export class TaskRelatedTasksComponent {
       let row = grouped.get(related.task.id);
       if (!row) {
         const project =
-          related.task.projectId !== this.projectId()
+          related.task.projectId !== task.projectId
             ? projectsById.get(related.task.projectId)
             : undefined;
         row = {
@@ -75,9 +73,6 @@ export class TaskRelatedTasksComponent {
    */
   openRelatedTasksSection(ev: MouseEvent): void {
     ev.stopPropagation();
-    this._relatedTasksSection.requestOpen(this.taskId());
-    if (this._taskService.selectedTaskId() !== this.taskId()) {
-      this._taskService.setSelectedId(this.taskId());
-    }
+    this._relatedTasksSection.openFor(this.task());
   }
 }
