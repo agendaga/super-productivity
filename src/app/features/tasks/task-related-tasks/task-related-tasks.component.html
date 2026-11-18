@@ -8,20 +8,23 @@
           (click)="openRelatedTasksSection($event)"
         >
           <span class="related-tasks__labels">
-            @for (typeLabelKey of row.typeLabelKeys; track typeLabelKey; let last = $last) {
-              {{ typeLabelKey | translate }}@if (!last) {, }
+            @for (
+              typeLabelKey of row.typeLabelKeys;
+              track typeLabelKey;
+              let last = $last
+            ) {
+              {{ typeLabelKey | translate }}
+              @if (!last) {
+                ,
+              }
             }
           </span>
           <span class="related-tasks__title">{{ row.task.title }}</span>
-          @if (row.project; as project) {
-            <mat-icon
+          @if (row.project) {
+            <task-relationship-project-icon
               class="related-tasks__project-icon"
-              [class.related-tasks__project-icon--emoji]="row.isProjectIconEmoji"
-              [style.color]="row.isProjectIconEmoji ? null : project.theme?.primary"
-              [matTooltip]="project.title"
-              matTooltipTouchGestures="off"
-              >{{ project.icon || defaultProjectIcon }}</mat-icon
-            >
+              [project]="row.project"
+            />
           }
         </button>
       </li>
