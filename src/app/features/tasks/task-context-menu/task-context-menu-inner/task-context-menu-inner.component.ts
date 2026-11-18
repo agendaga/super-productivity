@@ -750,13 +750,7 @@ export class TaskContextMenuInnerComponent implements OnInit, AfterViewInit, OnD
    * related-task row click does. Menu item is hidden for subtask rows, where
    * relationship UI is hidden. */
   openRelatedTasks(): void {
-    if (this.task.parentId) {
-      return;
-    }
-    this._relatedTasksSection.requestOpen(this.task.id);
-    if (this._taskService.selectedTaskId() !== this.task.id) {
-      this._taskService.setSelectedId(this.task.id);
-    }
+    this._relatedTasksSection.openFor(this.task);
   }
 
   async duplicate(): Promise<void> {
