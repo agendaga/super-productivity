@@ -4,7 +4,7 @@ This document tracks significant architectural decisions and patterns in the Sup
 
 It is also the **index** of accepted decisions: a decision recorded somewhere else — because it is long enough to stand alone, or because it is enforced as a contributor rule — must still be listed under [Decisions Recorded Elsewhere](#decisions-recorded-elsewhere).
 
-**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning)
+**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo)
 
 ## Active Patterns & Decisions
 
@@ -603,6 +603,54 @@ The server prunes after conflict detection, before storage.
   problem)
 - SuperSync becomes the only supported backend, removing the "file providers need
   the clock path regardless" constraint
+
+---
+
+### 11. Task Relationship Deletes Keep Links for Undo
+
+**Status**: ✅ Active (recorded 2026-11-18)
+
+**Decision**: Deleting a task does **not** remove the relationship entries other
+tasks hold about it. The read side
+(`getRelatedTasksByTaskId`) hides entries whose target no longer exists;
+undoing the delete restores the task and every link reappears intact. Dangling
+entries are tolerated in stored lists; the read side is authoritative for
+display.
+
+**Rationale**:
+
+- **Undo stays single-entity.** `restoreDeletedTask` restores only the deleted
+  task's own entities and context, so links that were never removed light up
+  again with zero extra payload or machinery — the delete and the undo are each
+  one entity's op.
+- **Strip-and-restore was implemented here first and reverted.** Removing
+  pointing-at entries in the delete meta-reducer (as originally specified in the
+  relationships ticket) broke undo: the stripped entries lived on *other* tasks
+  and nothing recorded them for the restore. Doing it right means extending the
+  synced undo payload with per-task stripped entries and re-proving convergence.
+- **The cleanup would not even be a guarantee.** A concurrent device whose
+  full-list snapshot predates the strip can resurrect a dangling entry anyway
+  (relationship lists are last-writer-wins), so the read-side dangle filter is
+  required regardless.
+- **No deterministic later cleanup point exists.** A task-list write's payload
+  carries the stale full list, so healing dangling entries on write cannot work;
+  the delete op is the only replay-deterministic moment for the cleanup.
+- **Accepted cost**: permanently deleted tasks leave invisible dangling IDs in
+  other tasks' lists until a future, explicitly-triggered deterministic sweep op
+  (tracked as a follow-up issue); the lists carry slightly stale data on the wire.
+
+**Key Files**:
+
+- [`task-relationship.util.ts`](src/app/features/tasks/task-relationship.util.ts) — read-side merge + dangle filter
+- [`undo-task-delete.meta-reducer.ts`](src/app/root-store/meta/undo-task-delete.meta-reducer.ts) and
+  [`task-shared-crud.reducer.ts`](src/app/root-store/meta/task-shared-meta-reducers/task-shared-crud.reducer.ts) — delete capture + restore
+- [`e2e/tests/task-detail/task-relationship-delete.spec.ts`](e2e/tests/task-detail/task-relationship-delete.spec.ts) — hide on delete, restore on undo
+
+**When to Update This Pattern**:
+
+- A deterministic sweep/compaction op for dangling entries is built (then the
+  cost line above changes)
+- The delete flow changes shape (e.g. delete becomes a declared multi-entity op)
 
 ---
 
