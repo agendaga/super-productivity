@@ -80,6 +80,10 @@ export const getInverseTaskRelationshipType = (
       return 'caused by';
     case 'caused by':
       return 'causes';
+    default: {
+      const unreachable: never = type;
+      return unreachable;
+    }
   }
 };
 
