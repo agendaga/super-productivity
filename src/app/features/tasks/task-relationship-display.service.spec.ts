@@ -1,86 +1,80 @@
-import { TestBed } from '@angular/core/testing';
 import { signal, WritableSignal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { Store } from '@ngrx/store';
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
-import { Project } from '../project/project.model';
-import { selectAllProjects } from '../project/store/project.selectors';
-import { TaskState } from './task.model';
+import { Task, TaskState } from './task.model';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
 
-const stateOf = (tasks: ReturnType<typeof createMockTask>[]): TaskState => ({
-  ids: tasks.map((task) => task.id),
-  entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
-});
+const stateOf = (tasks: Task[]): TaskState =>
+  ({
+    ids: tasks.map((task) => task.id),
+    entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
+    currentTaskId: null,
+    selectedTaskId: null,
+    lastCurrentTaskId: null,
+    isDataLoaded: true,
+  }) as TaskState;
 
 describe('TaskRelationshipDisplayService', () => {
   let taskState: WritableSignal<TaskState>;
-  let projects: WritableSignal<Project[]>;
-  let service: TaskRelationshipDisplayService;
 
-  beforeEach(() => {
-    taskState = signal(
-      stateOf([
-        createMockTask({
-          id: 'a',
-          relationships: [{ targetTaskId: 'b', type: 'blocks' }],
-        }),
-        createMockTask({ id: 'b', title: 'Target' }),
-      ]),
-    );
-    projects = signal([]);
-
+  const setup = (tasks: Task[]): TaskRelationshipDisplayService => {
+    taskState = signal(stateOf(tasks));
+    const storeMock = {
+      selectSignal: (selector: unknown) =>
+        selector === selectTaskFeatureState ? taskState : signal([]),
+      select: () => signal([]),
+    };
     TestBed.configureTestingModule({
-      providers: [
-        TaskRelationshipDisplayService,
-        {
-          provide: Store,
-          useValue: {
-            selectSignal: (selector: unknown) => {
-              if (selector === selectAllProjects) return projects;
-              if (selector === selectTaskFeatureState) return taskState;
-              throw new Error('Unexpected selector');
-            },
-          },
-        },
-      ],
+      providers: [{ provide: Store, useValue: storeMock }],
     });
+    return TestBed.inject(TaskRelationshipDisplayService);
+  };
 
-    service = TestBed.inject(TaskRelationshipDisplayService);
-  });
+  it('prunes the signal of a task that leaves the task state', () => {
+    const a = createMockTask({ id: 'a' });
+    // Stored on the higher-ID end: the read side merges it for both ends.
+    const b = createMockTask({
+      id: 'b',
+      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+    });
+    const service = setup([a, b]);
 
-  it('updates both endpoint views when a relationship or related task changes', () => {
-    const sourceLinks = service.relatedTasksForTask('a');
-    const targetLinks = service.relatedTasksForTask('b');
+    const aSignal = service.relatedTasksForTask('a');
+    const bSignal = service.relatedTasksForTask('b');
+    TestBed.flushEffects();
+    expect(service.relatedTasksForTask('b')).toBe(bSignal);
+    expect(bSignal().length).toBe(1);
 
-    expect(sourceLinks().map(({ task, type }) => [task.id, type])).toEqual([
-      ['b', 'blocks'],
-    ]);
-    expect(targetLinks().map(({ task, type }) => [task.id, type])).toEqual([
-      ['a', 'blocked by'],
-    ]);
-
-    taskState.set(
-      stateOf([
-        createMockTask({
-          id: 'a',
-          title: 'Updated source',
-          relationships: [{ targetTaskId: 'b', type: 'causes' }],
-        }),
-        createMockTask({ id: 'b', title: 'Updated target' }),
-      ]),
-    );
+    // b is deleted: its signal is pruned (a re-request re-creates it), and a's
+    // signal flips to empty.
+    taskState.set(stateOf([a]));
     TestBed.flushEffects();
 
-    expect(sourceLinks().map(({ task, type }) => [task.title, type])).toEqual([
-      ['Updated target', 'causes'],
-    ]);
-    expect(targetLinks().map(({ task, type }) => [task.title, type])).toEqual([
-      ['Updated source', 'caused by'],
-    ]);
+    expect(aSignal()).toEqual([]);
+    const bAgain = service.relatedTasksForTask('b');
+    expect(bAgain).not.toBe(bSignal);
+    expect(bAgain()).toEqual([]);
+  });
+
+  it('updates a held signal when the task state changes', () => {
+    const a = createMockTask({ id: 'a' });
+    const b = createMockTask({ id: 'b' });
+    const service = setup([a, b]);
+
+    const aSignal = service.relatedTasksForTask('a');
+    TestBed.flushEffects();
+    expect(aSignal()).toEqual([]);
+
+    const bWithLink = createMockTask({
+      id: 'b',
+      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+    });
+    taskState.set(stateOf([a, bWithLink]));
+    TestBed.flushEffects();
+
+    expect(aSignal().length).toBe(1);
+    expect(aSignal()[0].type).toBe('blocks');
   });
 });
