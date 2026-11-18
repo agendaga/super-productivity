@@ -1,4 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
+import { Task } from './task.model';
+import { TaskService } from './task.service';
 
 export interface RelatedTasksSectionRequest {
   taskId: string;
@@ -21,9 +23,28 @@ const REQUEST_TTL_MS = 5000;
  */
 @Injectable({ providedIn: 'root' })
 export class RelatedTasksSectionService {
+  private readonly _taskService = inject(TaskService);
   private readonly _request = signal<RelatedTasksSectionRequest | null>(null);
 
   readonly request = this._request.asReadonly();
+
+  /**
+   * Opens the detail panel for `task` with its "Related tasks" section
+   * expanded and scrolled into view — the one path behind the `R` shortcut,
+   * the context menu entry and a related-task row click. A subtask is a
+   * no-op, because relationship UI is hidden for subtasks. The task is only
+   * selected when it is not selected yet: re-selecting the selected task
+   * toggles the panel closed.
+   */
+  openFor(task: Task): void {
+    if (task.parentId) {
+      return;
+    }
+    this.requestOpen(task.id);
+    if (this._taskService.selectedTaskId() !== task.id) {
+      this._taskService.setSelectedId(task.id);
+    }
+  }
 
   requestOpen(taskId: string): void {
     this._request.set({ taskId, issuedAt: Date.now() });
