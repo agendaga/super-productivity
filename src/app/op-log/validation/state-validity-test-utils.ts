@@ -42,6 +42,7 @@ import { TIME_TRACKING_FEATURE_KEY } from '../../features/time-tracking/store/ti
 import { appStateFeatureKey } from '../../root-store/app-state/app-state.reducer';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { initialSectionState } from '../../features/section/store/section.reducer';
+import { initialTaskRelationshipTypeState } from '../../features/task-relationship-type/store/task-relationship-type.reducer';
 
 /**
  * Creates a minimal valid AppDataComplete state.
@@ -89,6 +90,7 @@ export const createValidAppData = (
       todayOrder: [],
     },
     section: initialSectionState,
+    taskRelationshipType: initialTaskRelationshipTypeState,
     menuTree: {
       ...menuTreeInitialState,
       projectTree: [{ k: MenuTreeKind.PROJECT, id: 'INBOX' } as MenuTreeProjectNode],
@@ -348,6 +350,7 @@ export const rootStateToAppData = (
     boards: state[BOARDS_FEATURE_NAME],
     timeTracking: state[TIME_TRACKING_FEATURE_KEY],
     section: additionalData.section || initialSectionState,
+    taskRelationshipType: initialTaskRelationshipTypeState,
     // These are either from additional data or defaults
     simpleCounter: additionalData.simpleCounter || initialSimpleCounterState,
     taskRepeatCfg: additionalData.taskRepeatCfg || initialTaskRepeatCfgState,

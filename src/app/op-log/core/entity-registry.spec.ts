@@ -30,6 +30,7 @@ describe('entity-registry', () => {
     'METRIC',
     'BOARD',
     'SECTION',
+    'TASK_RELATIONSHIP_TYPE',
     'REMINDER',
     'PLUGIN_USER_DATA',
     'PLUGIN_METADATA',
@@ -49,6 +50,7 @@ describe('entity-registry', () => {
     'METRIC',
     'ISSUE_PROVIDER',
     'SECTION',
+    'TASK_RELATIONSHIP_TYPE',
   ];
 
   const SINGLETON_ENTITIES: EntityType[] = [
@@ -455,8 +457,8 @@ describe('entity-registry', () => {
       ];
 
       // Update this count when adding new entity types to EntityType union
-      // Current: 18 regular + 3 special = 21 total
-      expect(ALL_TESTED.length).toBe(21);
+      // Current: 19 regular + 3 special = 22 total
+      expect(ALL_TESTED.length).toBe(22);
 
       // Verify no duplicates
       const uniqueTypes = new Set(ALL_TESTED);

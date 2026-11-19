@@ -26,6 +26,7 @@ import { ActionType } from '../../core/action-types.enum';
  * - W = WorkContextMeta
  * - U = Plugin
  * - H = Task Shared (multi-entity actions)
+ * - V = TaskRelationshipType (V for vocabulary)
  *
  * WARNING: NEVER change or reassign existing codes. They are persisted in IndexedDB
  * and used for sync. Changing a code will corrupt stored operations and break
@@ -200,6 +201,11 @@ export const ACTION_TYPE_TO_CODE: Record<ActionType, string> = {
   [ActionType.PLUGIN_DELETE_USER_DATA]: 'UD',
   [ActionType.PLUGIN_UPSERT_METADATA]: 'UM',
   [ActionType.PLUGIN_DELETE_METADATA]: 'UDM',
+
+  // TaskRelationshipType actions (V)
+  [ActionType.RELATIONSHIP_TYPE_ADD]: 'VA',
+  [ActionType.RELATIONSHIP_TYPE_UPDATE]: 'VU',
+  [ActionType.RELATIONSHIP_TYPE_DELETE]: 'VD',
 
   // WorkContextMeta actions (W)
   [ActionType.WORK_CONTEXT_MOVE_UP]: 'WMU',

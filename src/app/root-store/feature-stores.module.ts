@@ -44,6 +44,10 @@ import {
   SECTION_FEATURE_NAME,
   sectionReducer,
 } from '../features/section/store/section.reducer';
+import {
+  TASK_RELATIONSHIP_TYPE_FEATURE_NAME,
+  taskRelationshipTypeReducer,
+} from '../features/task-relationship-type/store/task-relationship-type.reducer';
 import { TAG_FEATURE_NAME, tagReducer } from '../features/tag/store/tag.reducer';
 import { TagEffects } from '../features/tag/store/tag.effects';
 import {
@@ -147,6 +151,11 @@ import { ReducerFailureSnackEffects } from './meta/reducer-failure-snack.effects
     EffectsModule.forFeature([SimpleCounterEffects]),
 
     StoreModule.forFeature(SECTION_FEATURE_NAME, sectionReducer),
+
+    StoreModule.forFeature(
+      TASK_RELATIONSHIP_TYPE_FEATURE_NAME,
+      taskRelationshipTypeReducer,
+    ),
 
     StoreModule.forFeature(TAG_FEATURE_NAME, tagReducer),
     EffectsModule.forFeature([TagEffects]),

@@ -147,6 +147,11 @@ export enum ActionType {
   SECTION_ADD_TASK = '[Section] Add Task to Section',
   SECTION_REMOVE_TASK = '[Section] Remove Task from Section',
 
+  // TaskRelationshipType actions (V)
+  RELATIONSHIP_TYPE_ADD = '[RelationshipType] Add RelationshipType',
+  RELATIONSHIP_TYPE_UPDATE = '[RelationshipType] Update RelationshipType',
+  RELATIONSHIP_TYPE_DELETE = '[RelationshipType] Delete RelationshipType',
+
   // SimpleCounter actions (S)
   COUNTER_ADD = '[SimpleCounter] Add SimpleCounter',
   COUNTER_UPDATE = '[SimpleCounter] Update SimpleCounter',
