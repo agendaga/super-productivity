@@ -4,7 +4,7 @@ This document tracks significant architectural decisions and patterns in the Sup
 
 It is also the **index** of accepted decisions: a decision recorded somewhere else — because it is long enough to stand alone, or because it is enforced as a contributor rule — must still be listed under [Decisions Recorded Elsewhere](#decisions-recorded-elsewhere).
 
-**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo)
+**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo) · [12. Extensible Task Relationship Types with Deterministic Conflict Resolution](#12-extensible-task-relationship-types-with-deterministic-conflict-resolution)
 
 ## Active Patterns & Decisions
 
@@ -651,6 +651,59 @@ display.
 - A deterministic sweep/compaction op for dangling entries is built (then the
   cost line above changes)
 - The delete flow changes shape (e.g. delete becomes a declared multi-entity op)
+
+### 12. Extensible Task Relationship Types with Deterministic Conflict Resolution
+
+**Status**: 🚧 Draft (design accepted in [#13](https://github.com/agendaga/super-productivity/issues/13); implementation pending)
+
+**Decision**: Task relationship types are user-managed, stable-identity
+definitions shared across projects, devices, and backups. Existing types are
+defaults, not privileged built-ins; users may rename or delete them. Types may
+be symmetric (one label) or directed (forward and inverse labels);
+directionality is immutable while a type has relationships. Labels are unique
+case-insensitively across all types. Custom labels display verbatim regardless
+of locale; default labels may remain translated until edited. Relationship
+types are descriptive only and do not trigger workflow behavior.
+
+Concurrent edits follow causal order rather than device wall clocks. Distinct
+offline additions with non-colliding labels both survive. If two types collide
+on any label, their relationships are merged into the causally newer type's
+complete definition and the other type is removed; a true concurrent tie uses
+a deterministic tie-break. Concurrent edits to one type likewise resolve to
+the causally newer complete definition, with deterministic tie resolution. A
+confirmed deletion removes the type and all relationships using it, and wins
+over an offline relationship addition so the deleted type or link cannot be
+resurrected by sync.
+
+**Rationale**:
+
+- Stable identity separates a type's meaning from its editable labels, so
+  renaming does not require changing every relationship that refers to it.
+- One shared vocabulary fits relationships that can cross project boundaries and ensures definitions travel with backups and synced data.
+- Case-insensitive label uniqueness avoids ambiguous choices in the
+  relationship picker. When offline additions violate that rule on reconnect,
+  merging into one complete definition preserves the relationships without
+  silently retaining duplicate labels.
+- Causal ordering is meaningful across devices; wall-clock ordering is not
+  reliable for offline edits. A deterministic tie-break ensures all replicas
+  converge when operations are concurrent.
+- Deleting a type in use is intentionally destructive only after
+  confirmation. Delete-wins prevents an offline relationship from
+  reintroducing a reference to a type the user removed.
+- Relationship types describe facts, not policies. Blocking, scheduling, or other automatic behavior needs a separate design.
+
+**Implementation**:
+
+- Pending implementation in [#13](https://github.com/agendaga/super-productivity/issues/13). Pre-release test builds need not remain compatible; after release, persisted data must follow the repository's normal compatibility rules.
+- Sync implementation must be replay-deterministic and converge for concurrent additions, same-type edits, label collisions, and delete-vs-add. Cover these cases on the real sync path and follow the one-intent/one-op and multi-entity conflict rules in the contributor sync model.
+
+**Documentation**: [Custom task relationship types issue #13](https://github.com/agendaga/super-productivity/issues/13)
+
+**When to Update This Pattern**:
+
+- The relationship-type identity, label collision, edit, or deletion conflict policy changes
+- A future relationship behavior is proposed that makes types more than descriptive vocabulary
+- Implementation reveals that one of these accepted sync semantics cannot be supported safely
 
 ---
 

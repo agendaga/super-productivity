@@ -7,17 +7,17 @@ A link from one task to another task, expressing how the two relate. It is separ
 _Avoid_: dependency (too narrow; not every relationship is a dependency), subtask link
 
 **Relationship type**:
-The meaning of a task relationship: `related to`, `blocks`, or `causes`. The set is fixed by the product.
+The user-managed meaning of a task relationship, expressed by one label for a symmetric relationship or a pair of labels for a directed relationship.
 _Avoid_: link kind, category
 
 **Relationship label**:
-The wording used to describe a relationship from one task's perspective. A directed relationship has an inverse label when read from the other task.
+The wording used to describe a relationship from one task's perspective. A directed relationship has an inverse label when read from the other task. Custom labels are user-defined and appear as written; default labels may be translated.
 
 **Source task**:
-For a directed relationship, the task that blocks or causes the other task.
+For a directed relationship, the task from which the relationship is expressed using its forward label.
 
 **Target task**:
-For a directed relationship, the task that is blocked or caused by the source task.
+For a directed relationship, the task whose perspective uses the inverse label.
 
 **Inverse label**:
 The relationship label from the other task's perspective, for example `blocks` read from the target is `blocked by`. Either label can be chosen when creating the relationship; both describe the same fact, which is never counted twice.
