@@ -177,8 +177,18 @@ describe('PlannerTaskComponent', () => {
   describe('relationships count chip', () => {
     it('shows the derived relationship count on cards with relationships', () => {
       relatedTasksStub.set([
-        { task: makeTask({ id: 'x' }), type: 'related to' },
-        { task: makeTask({ id: 'y' }), type: 'blocks' },
+        {
+          task: makeTask({ id: 'x' }),
+          typeId: 'related-to',
+          isReversed: false,
+          label: { text: 'related to' },
+        },
+        {
+          task: makeTask({ id: 'y' }),
+          typeId: 'blocks',
+          isReversed: false,
+          label: { text: 'blocks' },
+        },
       ]);
       const { fixture } = create(makeTask());
       const chip = fixture.nativeElement.querySelector('.relationship-count');

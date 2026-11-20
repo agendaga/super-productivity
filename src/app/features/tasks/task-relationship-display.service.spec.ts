@@ -5,6 +5,8 @@ import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/
 import { Task, TaskState } from './task.model';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAllProjects } from '../project/store/project.selectors';
+import { selectTaskRelationshipTypeEntities } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { initialTaskRelationshipTypeState } from '../task-relationship-type/store/task-relationship-type.reducer';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
 
 const stateOf = (tasks: Task[]): TaskState => ({
@@ -27,6 +29,9 @@ describe('TaskRelationshipDisplayService', () => {
       selectSignal: (selector: unknown) => {
         if (selector === selectTaskFeatureState) return taskState;
         if (selector === selectAllProjects) return signal([]);
+        if (selector === selectTaskRelationshipTypeEntities) {
+          return signal(initialTaskRelationshipTypeState.entities);
+        }
         throw new Error('Unexpected selector in TaskRelationshipDisplayService');
       },
     };
@@ -41,7 +46,7 @@ describe('TaskRelationshipDisplayService', () => {
     // Stored on the higher-ID end: the read side merges it for both ends.
     const b = createMockTask({
       id: 'b',
-      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+      relationships: [{ targetTaskId: 'a', typeId: 'blocks', reversed: true }],
     });
     const service = setup([a, b]);
 
@@ -73,12 +78,13 @@ describe('TaskRelationshipDisplayService', () => {
 
     const bWithLink = createMockTask({
       id: 'b',
-      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+      relationships: [{ targetTaskId: 'a', typeId: 'blocks', reversed: true }],
     });
     taskState.set(stateOf([a, bWithLink]));
     TestBed.flushEffects();
 
     expect(aSignal().length).toBe(1);
-    expect(aSignal()[0].type).toBe('blocks');
+    expect(aSignal()[0].typeId).toBe('blocks');
+    expect(aSignal()[0].isReversed).toBe(false);
   });
 });

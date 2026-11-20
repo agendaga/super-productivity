@@ -13,6 +13,8 @@ import { selectRelatedTasks } from '../../store/task-relationship.selectors';
 import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
+import { selectAllTaskRelationshipTypes } from '../../../task-relationship-type/store/task-relationship-type.reducer';
+import { initialTaskRelationshipTypeState } from '../../../task-relationship-type/store/task-relationship-type.reducer';
 import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel.component';
 import { T } from '../../../../t.const';
 
@@ -28,9 +30,16 @@ class SelectTaskStubComponent {
   readonly defaultProjectId = input<string | null>(null);
 }
 
-const rel = (targetTaskId: string, type: TaskRelationship['type']): TaskRelationship => ({
+const TYPES = initialTaskRelationshipTypeState.entities;
+
+const rel = (
+  targetTaskId: string,
+  typeId: string,
+  reversed?: boolean,
+): TaskRelationship => ({
   targetTaskId,
-  type,
+  typeId,
+  ...(reversed ? { reversed: true } : {}),
 });
 
 const stateOf = (tasks: Task[]): TaskState => ({
@@ -60,7 +69,15 @@ describe('TaskRelatedTasksPanelComponent', () => {
           ? of(projects)
           : selector === selectAllTasks
             ? of(tasks)
-            : of(selectRelatedTasks.projector(taskState, props ?? { taskId: sourceId })),
+            : selector === selectAllTaskRelationshipTypes
+              ? of(initialTaskRelationshipTypeState.ids.map((id) => TYPES[id]!))
+              : of(
+                  selectRelatedTasks.projector(
+                    taskState,
+                    TYPES,
+                    props ?? { taskId: sourceId },
+                  ),
+                ),
       dispatch: () => undefined,
     };
     mockTaskService = jasmine.createSpyObj('TaskService', [
@@ -180,7 +197,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       'a',
     );
 
-    chooseType('causes');
+    chooseType('causes:f');
     picker().taskChange.emit(createMockTask({ id: 'b', title: 'Target' }));
 
     expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
@@ -199,18 +216,18 @@ describe('TaskRelatedTasksPanelComponent', () => {
 
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     expect(Array.from(select.options).map((option) => option.value)).toEqual([
-      'related to',
-      'blocks',
-      'blocked by',
-      'causes',
-      'caused by',
+      'blocks:f',
+      'blocks:r',
+      'causes:f',
+      'causes:r',
+      'related-to:f',
     ]);
 
-    chooseType('blocked by');
+    chooseType('blocks:r');
     picker().taskChange.emit(createMockTask({ id: 'b', title: 'Target' }));
 
     expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
-      relationships: [rel('b', 'blocked by')],
+      relationships: [rel('b', 'blocks', true)],
     });
   });
 
@@ -247,11 +264,11 @@ describe('TaskRelatedTasksPanelComponent', () => {
       'z',
     );
 
-    chooseType('blocks');
+    chooseType('blocks:f');
     picker().taskChange.emit(createMockTask({ id: 'a', title: 'Lower' }));
 
     expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
-      relationships: [rel('z', 'blocked by')],
+      relationships: [rel('z', 'blocks', true)],
     });
   });
 
@@ -325,14 +342,14 @@ describe('TaskRelatedTasksPanelComponent', () => {
           createMockTask({
             id: 'c',
             title: 'Mirrored',
-            relationships: [rel('a', 'blocked by')],
+            relationships: [rel('a', 'blocks', true)],
           }),
           createMockTask({ id: 'd', title: 'Free' }),
         ],
         'a',
       );
 
-      chooseType('blocks');
+      chooseType('blocks:f');
 
       expect(excluded()).toEqual(jasmine.arrayWithExactContents(['a', 'b', 'c']));
     });
@@ -343,7 +360,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
           createMockTask({
             id: 'a',
             title: 'Source',
-            relationships: [rel('b', 'related to')],
+            relationships: [rel('b', 'related-to')],
           }),
           createMockTask({ id: 'b', title: 'Target' }),
         ],
@@ -351,7 +368,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       );
       expect(excluded()).toContain('b');
 
-      chooseType('blocks');
+      chooseType('blocks:f');
 
       expect(excluded()).not.toContain('b');
     });
@@ -396,7 +413,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
         createMockTask({
           id: 'z',
           title: 'Higher',
-          relationships: [rel('a', 'blocked by')],
+          relationships: [rel('a', 'blocks', true)],
         }),
       ],
       'z',
@@ -413,9 +430,12 @@ describe('TaskRelatedTasksPanelComponent', () => {
     // targets the holder. (In the live app the store re-derives the row
     // between the clicks; the mock's static read makes the direct call the
     // honest way to exercise the second removal.)
+    const row = fixture.componentInstance.rows()[0];
     fixture.componentInstance.removeRelationship({
-      related: fixture.componentInstance.rows()[0].related,
+      related: row.related,
       isStoredHere: false,
+      typeId: row.typeId,
+      isReversed: row.isReversed,
     });
 
     expect(mockTaskService.update).toHaveBeenCalledTimes(2);
@@ -439,7 +459,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
     it('creates a related task and links it in the same add op', async () => {
       await setup([createMockTask({ id: 'a', title: 'Source' })], 'a');
 
-      chooseType('blocks');
+      chooseType('blocks:f');
       picker().taskCreate.emit({ title: 'Blocker', projectId: 'p1' });
 
       expect(mockTaskService.add).toHaveBeenCalledOnceWith(
@@ -449,7 +469,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
           projectId: 'p1',
           // The created task holds the relationship: created-with-new stores
           // the inverse reading ("source blocks new" = new "blocked by" source).
-          relationships: [rel('a', 'blocked by')],
+          relationships: [rel('a', 'blocks', true)],
         }),
       );
       // The pre-generated ID sorts below the source's, so the created task is
@@ -464,14 +484,14 @@ describe('TaskRelatedTasksPanelComponent', () => {
     it('stores the inverse reading on the created holder', async () => {
       await setup([createMockTask({ id: 'a', title: 'Source' })], 'a');
 
-      chooseType('blocks');
+      chooseType('blocks:f');
       picker().taskCreate.emit({ title: 'Peer', projectId: null });
 
       expect(mockTaskService.add).toHaveBeenCalledOnceWith(
         'Peer',
         false,
         jasmine.objectContaining({
-          relationships: [rel('a', 'blocked by')],
+          relationships: [rel('a', 'blocks', true)],
         }),
       );
       expect(mockTaskService.update).not.toHaveBeenCalled();

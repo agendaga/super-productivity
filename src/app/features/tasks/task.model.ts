@@ -82,22 +82,18 @@ export interface IssueFieldsForTask {
 export type TaskPriority = 1 | 2 | 3;
 
 /**
- * Relationship type as stored on one end: `blocks`/`causes`/`related to` are the
- * forward readings, `blocked by`/`caused by` the inverse readings used when the
- * same relationship is read from the other endpoint (see GLOSSARY.md).
+ * One relationship fact, stored on the endpoint with the lower task id (see
+ * task-relationship.util.ts). `typeId` points at a `TaskRelationshipType`
+ * entity, so renaming or relabelling a type does not touch task data.
+ *
+ * `reversed` is read from the holder's perspective: absent means the holder
+ * reads the type's forward label toward `targetTaskId`, `true` means the
+ * inverse label. Symmetric types never store it.
  */
-export const TASK_RELATIONSHIP_TYPES = [
-  'related to',
-  'blocks',
-  'blocked by',
-  'causes',
-  'caused by',
-] as const;
-export type TaskRelationshipType = (typeof TASK_RELATIONSHIP_TYPES)[number];
-
 export interface TaskRelationship {
   targetTaskId: string;
-  type: TaskRelationshipType;
+  typeId: string;
+  reversed?: boolean;
 }
 
 // Extend the plugin Task type with app-specific fields

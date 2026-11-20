@@ -18,7 +18,7 @@ const getTaskByTitle = (page: Page, title: string): Locator =>
 
 type StoredTask = {
   id: string;
-  relationships: { targetTaskId: string; type: string }[];
+  relationships: { targetTaskId: string; typeId: string; reversed?: boolean }[];
 };
 
 /**
@@ -32,7 +32,7 @@ const getStoredTaskByTitle = (page: Page, title: string): Promise<StoredTask | n
     type TaskLike = {
       id: string;
       title?: string;
-      relationships?: { targetTaskId: string; type: string }[];
+      relationships?: { targetTaskId: string; typeId: string; reversed?: boolean }[];
     };
     type StoreState = { tasks?: { entities?: Record<string, TaskLike | undefined> } };
     type StoreLike = {
@@ -89,7 +89,7 @@ test.describe('Task relationships: deleting a related task', () => {
     expect(source).not.toBeNull();
     const holder = source!.id < target!.id ? source! : target!;
     const other = holder.id === source!.id ? target! : source!;
-    const canonicalRelationship = [{ targetTaskId: other.id, type: 'related to' }];
+    const canonicalRelationship = [{ targetTaskId: other.id, typeId: 'related-to' }];
     expect(holder.relationships).toEqual(canonicalRelationship);
     expect(other.relationships).toEqual([]);
 
@@ -136,7 +136,7 @@ test.describe('Task relationships: deleting a related task', () => {
         ? targetAfterRestore!
         : sourceAfterRestore!;
     expect(restoredHolder.relationships).toEqual([
-      { targetTaskId: restoredOther.id, type: 'related to' },
+      { targetTaskId: restoredOther.id, typeId: 'related-to' },
     ]);
     expect(restoredOther.relationships).toEqual([]);
   });

@@ -9,9 +9,17 @@ import {
 import { Store } from '@ngrx/store';
 import { selectAllProjects } from '../project/store/project.selectors';
 import { selectTaskFeatureState } from './store/task.selectors';
-import { RelatedTask, getRelatedTasksByTaskId } from './task-relationship.util';
+import {
+  RelatedTask,
+  getRelatedTasksByTaskId,
+  TaskRelationshipLabel,
+} from './task-relationship.util';
+import { selectTaskRelationshipTypeEntities } from '../task-relationship-type/store/task-relationship-type.reducer';
 
 const EMPTY_RELATIONS: RelatedTask[] = [];
+
+const isSameLabel = (a: TaskRelationshipLabel, b: TaskRelationshipLabel): boolean =>
+  a.key === b.key && a.text === b.text;
 
 const areSameRelations = (
   a: readonly RelatedTask[],
@@ -20,17 +28,24 @@ const areSameRelations = (
   a.length === b.length &&
   a.every(
     (related, index) =>
-      related.task === b[index]?.task && related.type === b[index]?.type,
+      related.task === b[index]?.task &&
+      related.typeId === b[index]?.typeId &&
+      related.isReversed === b[index]?.isReversed &&
+      isSameLabel(related.label, b[index].label),
   );
 
 @Injectable({ providedIn: 'root' })
 export class TaskRelationshipDisplayService {
   private readonly _store = inject(Store);
   private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
+  private readonly _types = this._store.selectSignal(selectTaskRelationshipTypeEntities);
 
   readonly projects = this._store.selectSignal(selectAllProjects);
 
-  private _relatedTasksByTaskId = getRelatedTasksByTaskId(this._taskState());
+  private _relatedTasksByTaskId = getRelatedTasksByTaskId(
+    this._taskState(),
+    this._types(),
+  );
   private readonly _taskRelationsById = new Map<
     string,
     WritableSignal<readonly RelatedTask[]>
@@ -39,7 +54,8 @@ export class TaskRelationshipDisplayService {
   constructor() {
     effect(() => {
       const taskState = this._taskState();
-      this._relatedTasksByTaskId = getRelatedTasksByTaskId(taskState);
+      const types = this._types();
+      this._relatedTasksByTaskId = getRelatedTasksByTaskId(taskState, types);
       this._taskRelationsById.forEach((taskRelations, taskId) => {
         if (!taskState.entities[taskId]) {
           // Prune the signal of a task that left the task state (deleted):

@@ -8,12 +8,12 @@
           (click)="openRelatedTasksSection($event)"
         >
           <span class="related-tasks__labels">
-            @for (
-              typeLabelKey of row.typeLabelKeys;
-              track typeLabelKey;
-              let last = $last
-            ) {
-              {{ typeLabelKey | translate }}
+            @for (label of row.labels; track $index; let last = $last) {
+              @if (label.key) {
+                {{ label.key | translate }}
+              } @else {
+                {{ label.text }}
+              }
               @if (!last) {
                 ,
               }

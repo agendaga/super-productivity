@@ -3,9 +3,13 @@
     <ul class="related-tasks-panel__list">
       @for (row of rows(); track row.key) {
         <li class="related-tasks-panel__item">
-          <span class="related-tasks-panel__type">{{
-            row.typeLabelKey | translate
-          }}</span>
+          <span class="related-tasks-panel__type">
+            @if (row.label.key) {
+              {{ row.label.key | translate }}
+            } @else {
+              {{ row.label.text }}
+            }
+          </span>
           <button
             class="related-tasks-panel__open"
             mat-button
@@ -36,25 +40,36 @@
     </p>
   }
 
-  <div class="related-tasks-panel__add">
-    <select
-      class="related-tasks-panel__type-select"
-      [attr.aria-label]="T.F.TASK.RELATED_TASKS.TYPE_LABEL | translate"
-      (change)="onTypeChange($event)"
-      (keydown)="$event.stopPropagation()"
-    >
-      @for (type of linkableTypes; track type) {
-        <option [value]="type">{{ typeLabelKeyOf(type) | translate }}</option>
+  @if (options().length) {
+    <div class="related-tasks-panel__add">
+      <select
+        class="related-tasks-panel__type-select"
+        [attr.aria-label]="T.F.TASK.RELATED_TASKS.TYPE_LABEL | translate"
+        (change)="onTypeChange($event)"
+        (keydown)="$event.stopPropagation()"
+      >
+        @for (option of options(); track option.key) {
+          <option
+            [value]="option.key"
+            [selected]="option.key === selectedTypeKey()"
+          >
+            @if (option.label.key) {
+              {{ option.label.key | translate }}
+            } @else {
+              {{ option.label.text }}
+            }
+          </option>
+        }
+      </select>
+      @for (remountKey of pickerRemountKeys(); track remountKey) {
+        <select-task
+          (taskChange)="onPickerChange($event)"
+          (taskCreate)="onPickerCreate($event)"
+          [isIncludeParentTasks]="true"
+          [excludedTaskIds]="excludedTaskIds()"
+          [defaultProjectId]="sourceProjectId()"
+        ></select-task>
       }
-    </select>
-    @for (remountKey of pickerRemountKeys(); track remountKey) {
-      <select-task
-        (taskChange)="onPickerChange($event)"
-        (taskCreate)="onPickerCreate($event)"
-        [isIncludeParentTasks]="true"
-        [excludedTaskIds]="excludedTaskIds()"
-        [defaultProjectId]="sourceProjectId()"
-      ></select-task>
-    }
-  </div>
+    </div>
+  }
 </div>

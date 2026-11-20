@@ -13,10 +13,10 @@ import {
 import {
   DEFAULT_TASK_RELATIONSHIP_TYPES,
   LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL,
+  LegacyTaskRelationshipLabel,
 } from '../task-relationship-type.const';
 import { AppDataCompleteLegacy } from '../../../imex/sync/sync.model';
 import { OpType } from '../../../op-log/core/operation.types';
-import { TaskRelationshipType as TaskRelationshipLabel } from '../../tasks/task.model';
 
 const createType = (
   id: string,
@@ -234,7 +234,7 @@ describe('taskRelationshipTypeReducer', () => {
   });
 
   describe('default vocabulary covers the pre-type-id labels', () => {
-    const LEGACY_LABELS: TaskRelationshipLabel[] = [
+    const LEGACY_LABELS: LegacyTaskRelationshipLabel[] = [
       'related to',
       'blocks',
       'blocked by',

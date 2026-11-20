@@ -1,5 +1,15 @@
-import type { TaskRelationshipType as TaskRelationshipLabel } from '../tasks/task.model';
 import { TaskRelationshipType } from './task-relationship-type.model';
+
+/**
+ * The five label literals the pre-type-id stored shape used in
+ * `TaskRelationship.type`. Kept only to read old data and old ops.
+ */
+export type LegacyTaskRelationshipLabel =
+  | 'related to'
+  | 'blocks'
+  | 'blocked by'
+  | 'causes'
+  | 'caused by';
 
 /**
  * The vocabulary every install starts with. These are ordinary rows, not
@@ -25,7 +35,7 @@ export const DEFAULT_TASK_RELATIONSHIP_TYPES: readonly TaskRelationshipType[] = 
  * knows which default row a legacy label belongs to.
  */
 export const LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL: Readonly<
-  Record<TaskRelationshipLabel, string>
+  Record<LegacyTaskRelationshipLabel, string>
 > = {
   // These keys are stored data literals, not identifiers.
   // eslint-disable-next-line @typescript-eslint/naming-convention

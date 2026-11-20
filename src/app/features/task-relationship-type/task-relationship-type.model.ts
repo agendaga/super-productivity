@@ -14,10 +14,6 @@ import { EntityState } from '@ngrx/entity';
  * Field names avoid `type` and `meta`: the operation envelope shadows those keys
  * (`ENVELOPE_SHADOWED_KEYS`), which is why `SimpleCounter.type` cannot survive
  * an LWW recreate.
- *
- * NOTE: the temporary label-literal union named `TaskRelationshipType` in
- * `features/tasks/task.model.ts` is unrelated to this entity and is retired when
- * task relationships store type ids (#15).
  */
 export interface TaskRelationshipType {
   id: string;

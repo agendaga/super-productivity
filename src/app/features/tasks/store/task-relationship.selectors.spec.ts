@@ -1,6 +1,9 @@
 import { TaskState, Task, TaskRelationship } from '../task.model';
 import { createMockTask } from '../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { selectRelatedTasks } from './task-relationship.selectors';
+import { initialTaskRelationshipTypeState } from '../../task-relationship-type/store/task-relationship-type.reducer';
+
+const TYPES = initialTaskRelationshipTypeState.entities;
 
 const stateOf = (tasks: Task[]): TaskState => ({
   ids: tasks.map((t) => t.id),
@@ -17,73 +20,86 @@ const task = (
   extra: Partial<Task> = {},
 ): Task => createMockTask({ id, relationships, ...extra });
 
-const rel = (targetTaskId: string, type: TaskRelationship['type']): TaskRelationship => ({
+const rel = (
+  targetTaskId: string,
+  typeId: string,
+  reversed?: boolean,
+): TaskRelationship => ({
   targetTaskId,
-  type,
+  typeId,
+  ...(reversed ? { reversed: true } : {}),
 });
 
+const read = (state: TaskState, taskId: string): [string, string, boolean][] =>
+  selectRelatedTasks
+    .projector(state, TYPES, { taskId })
+    .map((related) => [related.task.id, related.typeId, related.isReversed]);
+
 describe('selectRelatedTasks', () => {
-  it('reads an outgoing relationship with its own label', () => {
+  it('reads an outgoing relationship with the forward label', () => {
     const state = stateOf([task('a', [rel('b', 'blocks')]), task('b')]);
 
-    const result = selectRelatedTasks.projector(state, { taskId: 'a' });
-
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocks']]);
+    expect(read(state, 'a')).toEqual([['b', 'blocks', false]]);
   });
 
   it('reads an incoming relationship with the inverse label', () => {
     const state = stateOf([task('a'), task('b', [rel('a', 'blocks')])]);
 
-    const result = selectRelatedTasks.projector(state, { taskId: 'a' });
-
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocked by']]);
+    expect(read(state, 'a')).toEqual([['b', 'blocks', true]]);
   });
 
   it('reads a canonical relationship from either endpoint with inverse labels', () => {
-    const state = stateOf([task('a', [rel('z', 'blocked by')]), task('z')]);
+    const state = stateOf([task('a', [rel('z', 'blocks', true)]), task('z')]);
 
-    expect(
-      selectRelatedTasks
-        .projector(state, { taskId: 'a' })
-        .map((l) => [l.task.id, l.type]),
-    ).toEqual([['z', 'blocked by']]);
-    expect(
-      selectRelatedTasks
-        .projector(state, { taskId: 'z' })
-        .map((l) => [l.task.id, l.type]),
-    ).toEqual([['a', 'blocks']]);
+    expect(read(state, 'a')).toEqual([['z', 'blocks', true]]);
+    expect(read(state, 'z')).toEqual([['a', 'blocks', false]]);
+  });
+
+  it('keeps the two directions of a directed type apart', () => {
+    const state = stateOf([
+      task('a', [rel('z', 'blocks'), rel('y', 'blocks', true)]),
+      task('z'),
+      task('y'),
+    ]);
+
+    expect(read(state, 'a')).toEqual([
+      ['z', 'blocks', false],
+      ['y', 'blocks', true],
+    ]);
+  });
+
+  it('has one reading for a symmetric type from both ends', () => {
+    const state = stateOf([task('a', [rel('z', 'related-to')]), task('z')]);
+
+    expect(read(state, 'a')).toEqual([['z', 'related-to', false]]);
+    expect(read(state, 'z')).toEqual([['a', 'related-to', false]]);
   });
 
   it('merges relationships stored on both ends, each read from the given task', () => {
     const state = stateOf([
       task('a', [rel('b', 'causes')]),
       task('b', [rel('a', 'blocks')]),
-      task('c', [rel('a', 'related to')]),
+      task('c', [rel('a', 'related-to')]),
     ]);
 
-    const fromA = selectRelatedTasks.projector(state, { taskId: 'a' });
-    const fromB = selectRelatedTasks.projector(state, { taskId: 'b' });
-
-    expect(fromA.map((l) => [l.task.id, l.type])).toEqual([
-      ['b', 'causes'],
-      ['b', 'blocked by'],
-      ['c', 'related to'],
+    expect(read(state, 'a')).toEqual([
+      ['b', 'causes', false],
+      ['b', 'blocks', true],
+      ['c', 'related-to', false],
     ]);
-    expect(fromB.map((l) => [l.task.id, l.type])).toEqual([
-      ['a', 'blocks'],
-      ['a', 'caused by'],
+    expect(read(state, 'b')).toEqual([
+      ['a', 'blocks', false],
+      ['a', 'causes', true],
     ]);
   });
 
   it('shows the same fact once when both ends store it', () => {
     const state = stateOf([
       task('a', [rel('b', 'blocks')]),
-      task('b', [rel('a', 'blocked by')]),
+      task('b', [rel('a', 'blocks', true)]),
     ]);
 
-    const result = selectRelatedTasks.projector(state, { taskId: 'a' });
-
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocks']]);
+    expect(read(state, 'a')).toEqual([['b', 'blocks', false]]);
   });
 
   it('filters dangling target ids', () => {
@@ -92,16 +108,22 @@ describe('selectRelatedTasks', () => {
       task('b'),
     ]);
 
-    const result = selectRelatedTasks.projector(state, { taskId: 'a' });
+    expect(read(state, 'a')).toEqual([['b', 'causes', false]]);
+  });
 
-    expect(result.map((l) => l.task.id)).toEqual(['b']);
+  it('hides relationships whose type id no longer exists without deleting them', () => {
+    const source = task('a', [rel('b', 'deleted-type')]);
+    const state = stateOf([source, task('b')]);
+
+    expect(read(state, 'a')).toEqual([]);
+    expect(source.relationships).toEqual([rel('b', 'deleted-type')]);
   });
 
   it('omits archived-style targets without changing the stored relationship', () => {
     const source = task('a', [rel('old', 'blocks')]);
     const state = stateOf([source]);
 
-    expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
     expect(source.relationships).toEqual([rel('old', 'blocks')]);
   });
 
@@ -112,8 +134,8 @@ describe('selectRelatedTasks', () => {
       task('parent', undefined, { subTaskIds: ['b'] }),
     ]);
 
-    expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
-    expect(selectRelatedTasks.projector(state, { taskId: 'b' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'b' })).toEqual([]);
     expect(state.entities.a?.relationships).toEqual([rel('b', 'blocks')]);
   });
 
@@ -124,21 +146,34 @@ describe('selectRelatedTasks', () => {
       task('parent', undefined, { subTaskIds: [] }),
     ]);
 
-    expect(
-      selectRelatedTasks
-        .projector(promotedState, { taskId: 'a' })
-        .map((l) => [l.task.id, l.type]),
-    ).toEqual([['b', 'blocks']]);
-    expect(
-      selectRelatedTasks
-        .projector(promotedState, { taskId: 'b' })
-        .map((l) => [l.task.id, l.type]),
-    ).toEqual([['a', 'blocked by']]);
+    expect(read(promotedState, 'a')).toEqual([['b', 'blocks', false]]);
+    expect(read(promotedState, 'b')).toEqual([['a', 'blocks', true]]);
+  });
+
+  it('resolves default labels through translation keys and custom ones verbatim', () => {
+    const state = stateOf([
+      task('a', [rel('b', 'blocks'), rel('c', 'my-type')]),
+      task('b'),
+      task('c'),
+    ]);
+    const types = {
+      ...TYPES,
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      'my-type': { id: 'my-type', forwardLabel: 'depends on', modified: 1 },
+    };
+
+    const labels = selectRelatedTasks
+      .projector(state, types, { taskId: 'a' })
+      .map((related) => related.label);
+
+    expect(labels[0].key).toBeTruthy();
+    expect(labels[0].text).toBeUndefined();
+    expect(labels[1]).toEqual({ text: 'depends on' });
   });
 
   it('returns nothing for a task that is not in the state', () => {
     const state = stateOf([task('b', [rel('a', 'blocks')])]);
 
-    expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
   });
 });

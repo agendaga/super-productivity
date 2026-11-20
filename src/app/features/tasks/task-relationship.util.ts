@@ -1,37 +1,185 @@
 import { nanoid } from 'nanoid';
-import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
+import { Task, TaskRelationship, TaskState } from './task.model';
+import { TaskRelationshipType } from '../task-relationship-type/task-relationship-type.model';
+import {
+  DEFAULT_TASK_RELATIONSHIP_TYPES,
+  LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL,
+  LegacyTaskRelationshipLabel,
+} from '../task-relationship-type/task-relationship-type.const';
 import { T } from '../../t.const';
+
+/** Type definitions by id, as stored in the relationship type entity. */
+export type TaskRelationshipTypeLookup = Readonly<
+  Record<string, TaskRelationshipType | undefined>
+>;
+
+/**
+ * A label ready to render: a translation key while the type still carries one
+ * of the seeded default labels, otherwise the stored literal.
+ */
+export interface TaskRelationshipLabel {
+  key?: string;
+  text?: string;
+}
 
 export interface RelatedTask {
   task: Task;
-  /** The relationship read from the task it was asked for (inverse label applied). */
-  type: TaskRelationshipType;
+  typeId: string;
+  /** True when the task this list was asked for reads the type's inverse label. */
+  isReversed: boolean;
+  label: TaskRelationshipLabel;
 }
+
+/** One pickable type reading in the relationship picker. */
+export interface TaskRelationshipPickerOption {
+  /** Stable key for the `<select>`: one per type reading. */
+  key: string;
+  typeId: string;
+  /** True when picking this option means the source reads the inverse label. */
+  isReversed: boolean;
+  label: TaskRelationshipLabel;
+}
+
+/**
+ * The translation keys of the seeded default labels. Only labels a user has not
+ * edited are translated: a renamed default, like any custom type, renders its
+ * stored label verbatim.
+ */
+const DEFAULT_LABEL_KEYS: Readonly<
+  Record<string, { forward: string; inverse?: string }>
+> = {
+  // These keys are the seeded default type ids.
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  'related-to': { forward: T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO },
+  blocks: {
+    forward: T.F.TASK.RELATED_TASKS.TYPE_BLOCKS,
+    inverse: T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY,
+  },
+  causes: {
+    forward: T.F.TASK.RELATED_TASKS.TYPE_CAUSES,
+    inverse: T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY,
+  },
+};
+
+const DEFAULT_TYPES_BY_ID = new Map(
+  DEFAULT_TASK_RELATIONSHIP_TYPES.map((type) => [type.id, type]),
+);
+
+const LEGACY_INVERSE_LABELS: ReadonlySet<string> = new Set(['blocked by', 'caused by']);
+
+export const getTaskRelationshipLabel = (
+  type: TaskRelationshipType,
+  isReversed: boolean,
+): TaskRelationshipLabel => {
+  const isInverse = isReversed && !!type.inverseLabel;
+  const label = isInverse ? (type.inverseLabel as string) : type.forwardLabel;
+
+  const defaultType = DEFAULT_TYPES_BY_ID.get(type.id);
+  const keys = DEFAULT_LABEL_KEYS[type.id];
+  const defaultLabel = isInverse ? defaultType?.inverseLabel : defaultType?.forwardLabel;
+  const key = isInverse ? keys?.inverse : keys?.forward;
+  if (key && defaultLabel === label) {
+    return { key };
+  }
+  return { text: label };
+};
+
+export const buildTaskRelationshipPickerOptions = (
+  types: readonly TaskRelationshipType[],
+): TaskRelationshipPickerOption[] =>
+  [...types]
+    .sort((a, b) => a.modified - b.modified || a.id.localeCompare(b.id))
+    .flatMap((type) => {
+      const forward: TaskRelationshipPickerOption = {
+        key: `${type.id}:f`,
+        typeId: type.id,
+        isReversed: false,
+        label: getTaskRelationshipLabel(type, false),
+      };
+      if (!type.inverseLabel) return [forward];
+      return [
+        forward,
+        {
+          key: `${type.id}:r`,
+          typeId: type.id,
+          isReversed: true,
+          label: getTaskRelationshipLabel(type, true),
+        },
+      ];
+    });
+
+/** Whether the task holding `relationship` reads the type's inverse label. */
+export const getHolderRelationshipReading = (
+  relationship: TaskRelationship,
+  isDirected: boolean,
+): boolean => isDirected && relationship.reversed === true;
+
+/** Flips a reading for the other endpoint; a symmetric type has only one. */
+export const getOtherEndpointReading = (
+  isDirected: boolean,
+  isReversed: boolean,
+): boolean => (isDirected ? !isReversed : false);
+
+/**
+ * Whether a relationship reads the type's inverse label from `viewer`.
+ * `reversed` is stored relative to the task holding the copy, so the endpoint
+ * reading the same copy gets the opposite reading.
+ */
+const readsInverse = (
+  viewerHoldsCopy: boolean,
+  relationship: TaskRelationship,
+  isDirected: boolean,
+): boolean => {
+  const holderReading = getHolderRelationshipReading(relationship, isDirected);
+  return viewerHoldsCopy
+    ? holderReading
+    : getOtherEndpointReading(isDirected, holderReading);
+};
 
 export const getRelatedTasksByTaskId = (
   taskState: TaskState,
+  types: TaskRelationshipTypeLookup,
 ): Map<string, RelatedTask[]> => {
   const relatedTasksByTaskId = new Map<string, RelatedTask[]>();
   const seenByTaskId = new Map<string, Set<string>>();
 
-  const add = (taskId: string, relatedTask: Task, type: TaskRelationshipType): void => {
-    if (taskId === relatedTask.id) return;
+  const add = (
+    viewerTaskId: string,
+    relatedTask: Task,
+    relationship: TaskRelationship,
+    viewerHoldsCopy: boolean,
+  ): void => {
+    if (viewerTaskId === relatedTask.id) return;
+    const type = types[relationship.typeId];
+    // Unknown type ids (deleted type, or a type from a newer client) are not
+    // displayed, but the stored relationship is kept.
+    if (!type) return;
 
-    let seen = seenByTaskId.get(taskId);
+    const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
+    let seen = seenByTaskId.get(viewerTaskId);
     if (!seen) {
       seen = new Set();
-      seenByTaskId.set(taskId, seen);
+      seenByTaskId.set(viewerTaskId, seen);
     }
-    const key = taskRelationshipDedupeKey(relatedTask.id, type);
+    const key = taskRelationshipDedupeKey(
+      relatedTask.id,
+      relationship.typeId,
+      isReversed,
+    );
     if (seen.has(key)) return;
     seen.add(key);
 
-    let relatedTasks = relatedTasksByTaskId.get(taskId);
+    let relatedTasks = relatedTasksByTaskId.get(viewerTaskId);
     if (!relatedTasks) {
       relatedTasks = [];
-      relatedTasksByTaskId.set(taskId, relatedTasks);
+      relatedTasksByTaskId.set(viewerTaskId, relatedTasks);
     }
-    relatedTasks.push({ task: relatedTask, type });
+    relatedTasks.push({
+      task: relatedTask,
+      typeId: relationship.typeId,
+      isReversed,
+      label: getTaskRelationshipLabel(type, isReversed),
+    });
   };
 
   for (const id of taskState.ids) {
@@ -41,7 +189,7 @@ export const getRelatedTasksByTaskId = (
     for (const relationship of holder.relationships ?? []) {
       const target = taskState.entities[relationship.targetTaskId];
       if (target && !target.parentId) {
-        add(holder.id, target, relationship.type);
+        add(holder.id, target, relationship, true);
       }
     }
   }
@@ -53,7 +201,7 @@ export const getRelatedTasksByTaskId = (
     for (const relationship of holder.relationships ?? []) {
       const target = taskState.entities[relationship.targetTaskId];
       if (target && !target.parentId) {
-        add(target.id, holder, getInverseTaskRelationshipType(relationship.type));
+        add(target.id, holder, relationship, false);
       }
     }
   }
@@ -66,57 +214,46 @@ type TaskRelationshipEndpoint = Pick<Task, 'id'> & {
   subTaskIds?: readonly string[];
 };
 
-export const getInverseTaskRelationshipType = (
-  type: TaskRelationshipType,
-): TaskRelationshipType => {
-  switch (type) {
-    case 'related to':
-      return 'related to';
-    case 'blocks':
-      return 'blocked by';
-    case 'blocked by':
-      return 'blocks';
-    case 'causes':
-      return 'caused by';
-    case 'caused by':
-      return 'causes';
-    default: {
-      const unreachable: never = type;
-      return unreachable;
-    }
-  }
-};
-
+/** Two stored relationships describe the same fact for the same holder. */
 export const isSameRelationship = (a: TaskRelationship, b: TaskRelationship): boolean =>
-  a.targetTaskId === b.targetTaskId && a.type === b.type;
+  a.targetTaskId === b.targetTaskId &&
+  a.typeId === b.typeId &&
+  !!a.reversed === !!b.reversed;
 
 /** The dedupe key identifying one displayed relationship for a task. */
 export const taskRelationshipDedupeKey = (
   relatedTaskId: string,
-  type: TaskRelationshipType,
-): string => `${relatedTaskId}\n${type}`;
+  typeId: string,
+  isReversed: boolean,
+): string => `${relatedTaskId}\n${typeId}\n${isReversed ? 'r' : 'f'}`;
 
 /**
  * Returns the single stored representation for a relationship read from
- * `sourceTaskId`. IDs use JavaScript's deterministic code-unit ordering.
+ * `sourceTaskId` (`sourceReadsInverse` is the source's reading). IDs use
+ * JavaScript's deterministic code-unit ordering, and `reversed` is stored
+ * relative to that holder. Symmetric types never store a direction.
  */
 export const getCanonicalTaskRelationship = (
   sourceTaskId: string,
   targetTaskId: string,
   type: TaskRelationshipType,
+  sourceReadsInverse: boolean,
 ): { holderTaskId: string; relationship: TaskRelationship } => {
-  if (sourceTaskId < targetTaskId) {
-    return {
-      holderTaskId: sourceTaskId,
-      relationship: { targetTaskId, type },
-    };
+  const isDirected = !!type.inverseLabel;
+  const sourceIsHolder = sourceTaskId < targetTaskId;
+  const holderReadsInverse =
+    isDirected && (sourceIsHolder ? sourceReadsInverse : !sourceReadsInverse);
+
+  const relationship: TaskRelationship = {
+    targetTaskId: sourceIsHolder ? targetTaskId : sourceTaskId,
+    typeId: type.id,
+  };
+  if (holderReadsInverse) {
+    relationship.reversed = true;
   }
   return {
-    holderTaskId: targetTaskId,
-    relationship: {
-      targetTaskId: sourceTaskId,
-      type: getInverseTaskRelationshipType(type),
-    },
+    holderTaskId: sourceIsHolder ? sourceTaskId : targetTaskId,
+    relationship,
   };
 };
 
@@ -124,9 +261,8 @@ export const getCanonicalTaskRelationship = (
  * Generates the ID for a task created together with a relationship, biased to
  * sort below `sourceTaskId` so the created task is the canonical relationship
  * holder (`getCanonicalTaskRelationship`). That lets create-and-link ride on
- * the created task's add op — one op, one entity ("source blocks new" stores
- * as new "blocked by" source). IDs are opaque; only their deterministic
- * code-unit ordering matters.
+ * the created task's add op — one op, one entity. IDs are opaque; only their
+ * deterministic code-unit ordering matters.
  */
 export const createRelatedTaskId = (sourceTaskId: string): string => {
   let id = nanoid();
@@ -137,47 +273,73 @@ export const createRelatedTaskId = (sourceTaskId: string): string => {
 };
 
 /**
- * The translation key for a relationship type's label, read from the viewing
- * task's perspective.
+ * The pre-type-id stored shape. It keeps the relationship type as one of the
+ * five label literals, interpreted from the holder's perspective.
  */
-export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): string => {
-  switch (type) {
-    case 'related to':
-      return T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO;
-    case 'blocks':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKS;
-    case 'blocked by':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY;
-    case 'causes':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSES;
-    case 'caused by':
-      return T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY;
-    default: {
-      const unreachable: never = type;
-      return unreachable;
-    }
+interface LegacyTaskRelationship {
+  targetTaskId: string;
+  type: string;
+}
+
+type StoredTaskRelationshipInput = TaskRelationship | LegacyTaskRelationship;
+
+const toStoredRelationship = ({
+  targetTaskId,
+  typeId,
+  reversed,
+}: {
+  targetTaskId: string;
+  typeId: string;
+  reversed: boolean;
+}): TaskRelationship => {
+  const relationship: TaskRelationship = { targetTaskId, typeId };
+  if (reversed) {
+    relationship.reversed = true;
   }
+  return relationship;
 };
 
 /**
- * The deterministic validity rule for a relationship. Duplicate checking is
- * scoped to the requested list on its canonical holder, not mutable target
- * state, so replay order cannot affect admission.
+ * Reads a stored relationship into the current shape once, at the ingest
+ * boundary. Older ops (and local data from pre-release builds) still carry a
+ * label literal in `type`; relationships are unreleased, so this is the only
+ * place that has to know that shape.
  */
-const isTaskRelationshipAllowed = (
-  source: TaskRelationshipEndpoint,
-  candidate: TaskRelationship,
-  typesReadFromSource: readonly TaskRelationshipType[],
-): boolean => {
-  if (candidate.targetTaskId === source.id) return false;
-  return !typesReadFromSource.includes(candidate.type);
+export const normalizeTaskRelationship = (
+  relationship: StoredTaskRelationshipInput,
+): TaskRelationship | null => {
+  const targetTaskId = relationship.targetTaskId;
+  if (typeof targetTaskId !== 'string' || !targetTaskId) return null;
+
+  if ('typeId' in relationship) {
+    if (typeof relationship.typeId !== 'string' || !relationship.typeId) return null;
+    return toStoredRelationship({
+      targetTaskId,
+      typeId: relationship.typeId,
+      reversed: relationship.reversed === true,
+    });
+  }
+
+  if (typeof relationship.type !== 'string') return null;
+  const legacyLabel = relationship.type as LegacyTaskRelationshipLabel;
+  const typeId = LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[legacyLabel];
+  if (!typeId) return null;
+  return toStoredRelationship({
+    targetTaskId,
+    typeId,
+    reversed: LEGACY_INVERSE_LABELS.has(legacyLabel),
+  });
 };
 
 /**
  * Returns the relationships to store on `source`, given the ones stored now and
  * the requested list. Entries already stored are kept without re-checking, so
- * saving an unrelated change never drops a link. New entries must pass the
- * validity rule. Duplicates are dropped.
+ * saving an unrelated change never drops a link. New entries must describe a
+ * fact this end is allowed to hold: a relationship lives on the endpoint with
+ * the lower id, so the other end's request is dropped. Duplicates are dropped.
+ *
+ * Admission deliberately reads only `source` and the requested list: consulting
+ * other tasks (or the type entity) would make replay order matter.
  */
 export const sanitizeTaskRelationships = ({
   source,
@@ -185,117 +347,142 @@ export const sanitizeTaskRelationships = ({
   requested,
 }: {
   source: TaskRelationshipEndpoint;
-  stored: readonly TaskRelationship[];
-  requested: readonly TaskRelationship[];
+  stored: readonly StoredTaskRelationshipInput[];
+  requested: readonly StoredTaskRelationshipInput[];
 }): TaskRelationship[] => {
   const accepted: TaskRelationship[] = [];
+  const storedRelationships = stored
+    .map(normalizeTaskRelationship)
+    .filter((relationship): relationship is TaskRelationship => !!relationship);
 
-  requested.forEach((candidate) => {
+  requested.forEach((requestedRelationship) => {
+    const candidate = normalizeTaskRelationship(requestedRelationship);
+    if (!candidate) return;
+    if (candidate.targetTaskId === source.id) return;
     if (accepted.some((relationship) => isSameRelationship(relationship, candidate))) {
       return;
     }
 
-    const wasStored = stored.some((relationship) =>
+    const wasStored = storedRelationships.some((relationship) =>
       isSameRelationship(relationship, candidate),
     );
     if (wasStored) {
-      accepted.push({ ...candidate });
+      accepted.push(candidate);
       return;
     }
 
-    const canonical = getCanonicalTaskRelationship(
-      source.id,
-      candidate.targetTaskId,
-      candidate.type,
-    );
-    if (canonical.holderTaskId !== source.id) return;
-
-    const typesReadFromSource: TaskRelationshipType[] = [
-      ...accepted
-        .filter((relationship) => relationship.targetTaskId === candidate.targetTaskId)
-        .map((relationship) => relationship.type),
-    ];
-    if (isTaskRelationshipAllowed(source, canonical.relationship, typesReadFromSource)) {
-      accepted.push(canonical.relationship);
-    }
+    // The fact belongs on the lower-id endpoint; anything else is the other
+    // endpoint's copy and must not be mirrored here.
+    if (source.id > candidate.targetTaskId) return;
+    accepted.push(candidate);
   });
 
   return accepted;
 };
 
 /**
- * IDs the picker excludes for a new `type` relationship. Parent/subtask
- * targets are excluded as well, because relationships involving a subtask are
- * hidden from display. This is a picker/UX rule only; replay admission
- * (`isTaskRelationshipAllowed`) must stay hierarchy-independent.
+ * IDs the picker excludes for a new pick: targets already linked with the same
+ * fact (same type and direction), read from both ends. Parent/subtask targets
+ * are excluded as well, because relationships involving a subtask are hidden
+ * from display. This is a picker/UX rule only; replay admission must stay
+ * hierarchy-independent.
  */
 export const getUnlinkableTaskIds = ({
   source,
   type,
+  isReversed,
   candidates,
 }: {
   source: TaskRelationshipEndpoint & { relationships?: readonly TaskRelationship[] };
   type: TaskRelationshipType;
+  isReversed: boolean;
   candidates: readonly (TaskRelationshipEndpoint & {
     relationships?: readonly TaskRelationship[];
   })[];
-}): string[] =>
-  candidates
+}): string[] => {
+  const isDirected = !!type.inverseLabel;
+
+  return candidates
     .filter((target) => {
       const isExcludedByHierarchy =
+        target.id === source.id ||
         !!target.parentId ||
         target.id === source.parentId ||
         !!source.subTaskIds?.includes(target.id) ||
         !!target.subTaskIds?.includes(source.id);
-      const typesReadFromSource: TaskRelationshipType[] = [
+      if (isExcludedByHierarchy) return true;
+
+      // Each endpoint reads the copies it holds, and the other endpoint's
+      // copies read inverted, so either end's copy excludes the pick.
+      const sourceFacts = [
         ...(source.relationships ?? [])
-          .filter((r) => r.targetTaskId === target.id)
-          .map((r) => r.type),
+          .filter((relationship) => relationship.targetTaskId === target.id)
+          .map((relationship) => ({
+            typeId: relationship.typeId,
+            isReversed: readsInverse(true, relationship, isDirected),
+          })),
         ...(target.relationships ?? [])
-          .filter((r) => r.targetTaskId === source.id)
-          .map((r) => getInverseTaskRelationshipType(r.type)),
+          .filter((relationship) => relationship.targetTaskId === source.id)
+          .map((relationship) => ({
+            typeId: relationship.typeId,
+            isReversed: readsInverse(false, relationship, isDirected),
+          })),
       ];
-      return (
-        isExcludedByHierarchy ||
-        !isTaskRelationshipAllowed(
-          source,
-          { targetTaskId: target.id, type },
-          typesReadFromSource,
-        )
+      return sourceFacts.some(
+        (fact) => fact.typeId === type.id && fact.isReversed === isReversed,
       );
     })
     .map((target) => target.id);
+};
 
 /**
  * Related tasks of `taskId`, merging relationships stored on the task with those
  * stored on other live tasks that point at it. Targets outside the task state
- * are skipped without changing their stored relationships.
+ * and relationships whose type id no longer exists are skipped without changing
+ * their stored relationships.
  */
-export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTask[] => {
+export const getRelatedTasks = (
+  taskState: TaskState,
+  types: TaskRelationshipTypeLookup,
+  taskId: string,
+): RelatedTask[] => {
   const source = taskState.entities[taskId];
   if (!source || source.parentId) return [];
 
   const result: RelatedTask[] = [];
   const seen = new Set<string>();
-  const add = (task: Task, type: TaskRelationshipType): void => {
+  const add = (
+    task: Task,
+    relationship: TaskRelationship,
+    viewerHoldsCopy: boolean,
+  ): void => {
     if (task.id === taskId) return;
-    const key = taskRelationshipDedupeKey(task.id, type);
+    const type = types[relationship.typeId];
+    if (!type) return;
+    const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
+    const key = taskRelationshipDedupeKey(task.id, relationship.typeId, isReversed);
     if (seen.has(key)) return;
     seen.add(key);
-    result.push({ task, type });
+    result.push({
+      task,
+      typeId: relationship.typeId,
+      isReversed,
+      label: getTaskRelationshipLabel(type, isReversed),
+    });
   };
 
   for (const relationship of source.relationships ?? []) {
     const target = taskState.entities[relationship.targetTaskId];
-    if (target && !target.parentId) add(target, relationship.type);
+    if (target && !target.parentId) add(target, relationship, true);
   }
 
   for (const id of taskState.ids) {
     const holder = taskState.entities[id];
     if (!holder || holder.parentId) continue;
+    if (holder.id === taskId) continue;
     for (const relationship of holder.relationships ?? []) {
       if (relationship.targetTaskId === taskId) {
-        add(holder, getInverseTaskRelationshipType(relationship.type));
+        add(holder, relationship, false);
       }
     }
   }

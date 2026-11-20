@@ -13,7 +13,7 @@ interface StoredTask {
   id: string;
   title: string;
   parentId?: string;
-  relationships: { targetTaskId: string; type: string }[];
+  relationships: { targetTaskId: string; typeId: string; reversed?: boolean }[];
 }
 
 const blockBackgroundSync = async (client: SimulatedE2EClient): Promise<void> => {
@@ -34,7 +34,7 @@ const readTasks = async (
       id: string;
       title: string;
       parentId?: string;
-      relationships?: { targetTaskId: string; type: string }[];
+      relationships?: { targetTaskId: string; typeId: string; reversed?: boolean }[];
     };
     type State = {
       tasks?: { entities?: Record<string, TaskLike | undefined> };
@@ -208,7 +208,7 @@ test.describe('@supersync task relationship convergence', () => {
         const expected = [
           {
             targetTaskId: (await readTasks(clientA, [targetTitle]))[0].id,
-            type: 'related to',
+            typeId: 'related-to',
           },
         ];
         const assertCanonicalAndVisible = async (): Promise<void> => {
@@ -316,7 +316,7 @@ test.describe('@supersync task relationship convergence', () => {
               tasks.find((task) => task.title.includes(parent))!.id,
             );
             expect(holder.relationships).toEqual([
-              { targetTaskId: target.id, type: 'related to' },
+              { targetTaskId: target.id, typeId: 'related-to' },
             ]);
             await openLinkedTasks(client, holderTitle);
             await expect(
