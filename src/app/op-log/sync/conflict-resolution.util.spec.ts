@@ -9,6 +9,10 @@ import {
   deleteTags,
   TAG_DELETE_WINS_MARKER,
 } from '../../features/tag/store/tag.actions';
+import {
+  deleteTaskRelationshipType,
+  TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER,
+} from '../../features/task-relationship-type/store/task-relationship-type.actions';
 
 /**
  * #11489: a marked single-tag delete wins over a concurrent edit of the tag,
@@ -123,5 +127,99 @@ describe('tag delete-wins classifier (#11489)', () => {
     expect(mergeMarkedDeleteWinsOps([older, newer])?.id).toBe('del-new');
     expect(mergeMarkedDeleteWinsOps([tieB, tieA])?.id).toBe('del-b');
     expect(mergeMarkedDeleteWinsOps([tieA, tieB])?.id).toBe('del-b');
+  });
+});
+
+/**
+ * #17: deleting a relationship type removes it and every relationship using it.
+ * A concurrent offline rename must not resurrect it, so the delete carries the
+ * same delete-wins precedence as a single-tag delete.
+ */
+describe('task relationship type delete-wins classifier (#17)', () => {
+  const typeDelete = (
+    overrides: Partial<Operation> = {},
+    actionPayload?: unknown,
+  ): Operation => ({
+    id: 'op-1',
+    clientId: 'clientA',
+    actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
+    opType: OpType.Delete,
+    entityType: 'TASK_RELATIONSHIP_TYPE',
+    entityId: 'blocks',
+    payload: {
+      actionPayload: actionPayload ?? {
+        id: 'blocks',
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+      entityChanges: [],
+    },
+    vectorClock: { clientA: 1 },
+    timestamp: 1_000,
+    schemaVersion: 1,
+    ...overrides,
+  });
+
+  it('stamps the marker on every new delete action', () => {
+    expect(
+      deleteTaskRelationshipType({ id: 'blocks' })[
+        TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER
+      ],
+    ).toBe(true);
+  });
+
+  it('admits a marked delete whose payload id matches entityId', () => {
+    expect(isDeleteWinsOperation(typeDelete())).toBe(true);
+    expect(LWW_PLANNING_OPTIONS.isDeleteWinsAction(typeDelete())).toBe(true);
+  });
+
+  it('rejects an unmarked delete (older local data, or another client)', () => {
+    expect(isDeleteWinsOperation(typeDelete({}, { id: 'blocks' }))).toBe(false);
+    expect(
+      isDeleteWinsOperation(
+        typeDelete(
+          {},
+          { id: 'blocks', [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: 'true' },
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects a marked delete retargeted onto another type (entityId mismatch)', () => {
+    expect(isDeleteWinsOperation(typeDelete({ entityId: 'causes' }))).toBe(false);
+    expect(
+      isDeleteWinsOperation(
+        typeDelete({}, { [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects an update or another entity type carrying the marker', () => {
+    expect(isDeleteWinsOperation(typeDelete({ opType: OpType.Update }))).toBe(false);
+    expect(isDeleteWinsOperation(typeDelete({ entityType: 'TAG' }))).toBe(false);
+    expect(isDeleteWinsOperation(typeDelete({ actionType: ActionType.TAG_DELETE }))).toBe(
+      false,
+    );
+  });
+
+  it('rejects malformed ops without throwing', () => {
+    expect(
+      isDeleteWinsOperation(
+        typeDelete({ payload: null as unknown as Operation['payload'] }),
+      ),
+    ).toBe(false);
+  });
+
+  it('picks a marked type delete as the replacement base, latest wins', () => {
+    const update = typeDelete({
+      id: 'upd',
+      opType: OpType.Update,
+      actionType: ActionType.RELATIONSHIP_TYPE_UPDATE,
+    });
+    const older = typeDelete({ id: 'del-old', timestamp: 1_000 });
+    const newer = typeDelete({ id: 'del-new', timestamp: 2_000 });
+
+    expect(mergeMarkedDeleteWinsOps([update, older])?.id).toBe('del-old');
+    expect(mergeMarkedDeleteWinsOps([newer, older])?.id).toBe('del-new');
+    expect(mergeMarkedDeleteWinsOps([typeDelete({}, { id: 'blocks' })])).toBeUndefined();
   });
 });

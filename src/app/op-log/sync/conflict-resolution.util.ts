@@ -13,6 +13,7 @@ import {
 import { toLwwUpdateActionType } from '../core/lww-update-action-types';
 import { PROJECT_DELETE_WINS_MARKER } from '../../root-store/meta/task-shared.actions';
 import { TAG_DELETE_WINS_MARKER } from '../../features/tag/store/tag.actions';
+import { TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER } from '../../features/task-relationship-type/store/task-relationship-type.actions';
 import { toEntityKey } from '../util/entity-key.util';
 import { getOpEntityIds } from '../util/get-op-entity-ids.util';
 import { SCOPED_PLAN_MULTI_ACTIONS } from './preserve-partial-bulk-plan.util';
@@ -112,9 +113,37 @@ const isTagDeleteWinsOperation = (operation: Operation): boolean => {
   );
 };
 
+/**
+ * A marked relationship-type delete wins over a concurrent edit of that type,
+ * like a marked tag delete. Without it, an offline rename could resurrect a
+ * vocabulary entry the user removed, together with every relationship pointing
+ * at it. The same frontier guard applies: an op causally after the delete that
+ * re-creates the type returns the entity to timestamp LWW.
+ */
+const isTaskRelationshipTypeDeleteWinsOperation = (operation: Operation): boolean => {
+  if (
+    operation.actionType !== ActionType.RELATIONSHIP_TYPE_DELETE ||
+    operation.opType !== OpType.Delete ||
+    operation.entityType !== 'TASK_RELATIONSHIP_TYPE' ||
+    !operation.payload
+  ) {
+    return false;
+  }
+  const actionPayload = extractActionPayload(operation.payload);
+  // Same hardening as tags: the authenticated `id` must match the plaintext
+  // `entityId` the conflict is grouped by.
+  return (
+    actionPayload[TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER] === true &&
+    typeof actionPayload['id'] === 'string' &&
+    operation.entityId === actionPayload['id']
+  );
+};
+
 /** Classifier handed to the shared LWW planner (`isDeleteWinsAction`). */
 export const isDeleteWinsOperation = (operation: Operation): boolean =>
-  isProjectDeleteWinsOperation(operation) || isTagDeleteWinsOperation(operation);
+  isProjectDeleteWinsOperation(operation) ||
+  isTagDeleteWinsOperation(operation) ||
+  isTaskRelationshipTypeDeleteWinsOperation(operation);
 
 /**
  * Concurrent tabs can capture more than one marked `deleteProject` for the same
@@ -131,12 +160,17 @@ export const mergeMarkedDeleteWinsOps = (
 ): Operation | undefined => {
   const deletes = localOps.filter(isProjectDeleteWinsOperation);
   if (deletes.length === 0) {
-    // A marked tag delete cascades by tag id alone (`{ id }` payload), so any
-    // same-tag delete is a complete replacement. Take the LATEST one: the
-    // replacement keeps its timestamp, which released clients compare by LWW,
-    // and an earlier one may predate a re-create. Ties break by op id.
+    // A marked tag or relationship-type delete cascades by entity id alone
+    // (`{ id }` payload), so any same-entity delete is a complete replacement.
+    // Take the LATEST one: the replacement keeps its timestamp, which released
+    // clients compare by LWW, and an earlier one may predate a re-create. Ties
+    // break by op id.
     let latest: Operation | undefined;
-    for (const op of localOps.filter(isTagDeleteWinsOperation)) {
+    for (const op of localOps.filter(
+      (operation) =>
+        isTagDeleteWinsOperation(operation) ||
+        isTaskRelationshipTypeDeleteWinsOperation(operation),
+    )) {
       const isLater =
         !latest ||
         op.timestamp > latest.timestamp ||

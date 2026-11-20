@@ -31,16 +31,25 @@ export const updateTaskRelationshipType = createAction(
 );
 
 /**
- * Removes one type. Relationship references to it are not rewritten here: like
- * tags, a reference lives on another entity (the task) and write-time stripping
- * is not replay-deterministic. The delete-wins marker plus the cascade and the
- * read-side tolerance of unknown type ids land with the relationship and
- * settings work (#13), not with this slice.
+ * Payload marker stamped on `deleteTaskRelationshipType` so the LWW conflict
+ * planner gives the delete precedence over a concurrent edit of the same type,
+ * shared with the sync classifier (`conflict-resolution.util.ts`) so the two
+ * cannot drift apart. Released clients predate the type entity and ignore both.
+ */
+export const TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER = 'taskRelationshipTypeDeleteWins';
+
+/**
+ * Removes one type. Relationship references to it are stripped from tasks by
+ * `relationshipTypeSharedMetaReducer` in the same reducer pass, so the delete
+ * and its cascade are one op. A relationship that reaches the task from a
+ * concurrent offline op is never shown because the read path hides unknown type
+ * ids (see task-relationship.util.ts).
  */
 export const deleteTaskRelationshipType = createAction(
   '[RelationshipType] Delete RelationshipType',
   (payload: { id: string }) => ({
     ...payload,
+    [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true as const,
     meta: {
       isPersistent: true,
       entityType: 'TASK_RELATIONSHIP_TYPE',

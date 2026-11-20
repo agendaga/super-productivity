@@ -625,7 +625,7 @@ display.
   one entity's op.
 - **Strip-and-restore was implemented here first and reverted.** Removing
   pointing-at entries in the delete meta-reducer (as originally specified in the
-  relationships ticket) broke undo: the stripped entries lived on *other* tasks
+  relationships ticket) broke undo: the stripped entries lived on _other_ tasks
   and nothing recorded them for the restore. Doing it right means extending the
   synced undo payload with per-task stripped entries and re-proving convergence.
 - **The cleanup would not even be a guarantee.** A concurrent device whose
@@ -671,9 +671,11 @@ on any label, their relationships are merged into the causally newer type's
 complete definition and the other type is removed; a true concurrent tie uses
 a deterministic tie-break. Concurrent edits to one type likewise resolve to
 the causally newer complete definition, with deterministic tie resolution. A
-confirmed deletion removes the type and all relationships using it, and wins
-over an offline relationship addition so the deleted type or link cannot be
-resurrected by sync.
+confirmed deletion removes the type and all relationships using it from live
+tasks, and wins over an offline relationship addition so the deleted type or
+link cannot be resurrected by sync. Archived tasks may keep an inert reference:
+the read path hides relationships whose type id no longer exists, and archives
+are written by separate operations.
 
 **Rationale**:
 

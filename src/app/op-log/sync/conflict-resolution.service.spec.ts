@@ -8370,6 +8370,47 @@ describe('ConflictResolutionService', () => {
       expect('tagDeleteWins' in recreated).toBe(false);
     });
 
+    // #17: same marker-stripping contract for the relationship type entity.
+    it('drops the relationship-type delete-wins marker from the re-created type', () => {
+      const localDelete: Operation = {
+        ...createOpWithTimestamp('local-del', 'client-a', 1000, OpType.Delete, 'blocks'),
+        entityType: 'TASK_RELATIONSHIP_TYPE',
+        actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
+        payload: {
+          actionPayload: { id: 'blocks', taskRelationshipTypeDeleteWins: true },
+          entityChanges: [],
+        },
+      };
+      const remoteRename: Operation = {
+        ...createOpWithTimestamp('remote-upd', 'client-b', 2000, OpType.Update, 'blocks'),
+        entityType: 'TASK_RELATIONSHIP_TYPE',
+        actionType: ActionType.RELATIONSHIP_TYPE_UPDATE,
+        payload: {
+          actionPayload: {
+            taskRelationshipType: {
+              id: 'blocks',
+              changes: { forwardLabel: 'Renamed' },
+            },
+          },
+          entityChanges: [],
+        },
+      };
+
+      const [converted] = (
+        TestBed.inject(ConflictEntityStateService) as any
+      )._convertToLWWUpdatesIfNeeded({
+        entityType: 'TASK_RELATIONSHIP_TYPE',
+        entityId: 'blocks',
+        localOps: [localDelete],
+        remoteOps: [remoteRename],
+        suggestedResolution: 'manual',
+      } satisfies EntityConflict) as Operation[];
+
+      const recreated = extractActionPayload(converted.payload);
+      expect(recreated['forwardLabel']).toBe('Renamed');
+      expect('taskRelationshipTypeDeleteWins' in recreated).toBe(false);
+    });
+
     describe('SIMPLE_COUNTER delete vs update (#11465)', () => {
       const DAY = '2026-11-04';
       const PREV_DAY = '2026-11-03';
