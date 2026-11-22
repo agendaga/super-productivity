@@ -1,0 +1,102 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import {
+  MAT_DIALOG_DATA,
+  MatDialogActions,
+  MatDialogContent,
+  MatDialogRef,
+  MatDialogTitle,
+} from '@angular/material/dialog';
+import { MatButton } from '@angular/material/button';
+import { MatCheckbox } from '@angular/material/checkbox';
+import { MatFormField, MatLabel } from '@angular/material/form-field';
+import { MatInput } from '@angular/material/input';
+import { FormsModule } from '@angular/forms';
+import { TranslatePipe } from '@ngx-translate/core';
+import { T } from '../../../t.const';
+import { TaskRelationshipType } from '../task-relationship-type.model';
+import {
+  TaskRelationshipTypeDraft,
+  validateTaskRelationshipTypeDraft,
+} from '../task-relationship-type.util';
+
+export interface TaskRelationshipTypeDialogData {
+  /** Absent when adding. */
+  type?: TaskRelationshipType;
+  types: readonly TaskRelationshipType[];
+  /** Set once a relationship uses the type: symmetry cannot change any more. */
+  isDirectionLocked: boolean;
+}
+
+@Component({
+  selector: 'dialog-task-relationship-type',
+  templateUrl: './dialog-task-relationship-type.component.html',
+  styleUrl: './dialog-task-relationship-type.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    TranslatePipe,
+    MatDialogTitle,
+    MatDialogContent,
+    MatDialogActions,
+    MatFormField,
+    MatLabel,
+    MatInput,
+    MatCheckbox,
+    MatButton,
+    FormsModule,
+  ],
+})
+export class DialogTaskRelationshipTypeComponent {
+  private readonly _matDialogRef =
+    inject<MatDialogRef<DialogTaskRelationshipTypeComponent>>(MatDialogRef);
+  readonly data = inject<TaskRelationshipTypeDialogData>(MAT_DIALOG_DATA);
+
+  readonly T = T;
+
+  readonly forwardLabel = signal(this.data.type?.forwardLabel ?? '');
+  readonly inverseLabel = signal(this.data.type?.inverseLabel ?? '');
+  readonly isDirected = signal(!!this.data.type?.inverseLabel);
+  readonly isDirectionLocked = this.data.isDirectionLocked;
+
+  private readonly _isTouched = signal(false);
+
+  private readonly _draft = computed<TaskRelationshipTypeDraft>(() => ({
+    forwardLabel: this.forwardLabel(),
+    ...(this.isDirected() ? { inverseLabel: this.inverseLabel() } : {}),
+  }));
+
+  /** Translation key of the first problem, or null when the draft is valid. */
+  readonly errorKey = computed(() =>
+    validateTaskRelationshipTypeDraft(this._draft(), this.data.types, this.data.type?.id),
+  );
+
+  /** The error is only surfaced after the user has edited a field. */
+  readonly visibleErrorKey = computed(() => (this._isTouched() ? this.errorKey() : null));
+
+  onLabelChange(): void {
+    this._isTouched.set(true);
+  }
+
+  onDirectedChange(isDirected: boolean): void {
+    this.isDirected.set(isDirected);
+    this._isTouched.set(true);
+  }
+
+  close(isSave: boolean): void {
+    if (!isSave) {
+      this._matDialogRef.close(undefined);
+      return;
+    }
+    if (this.errorKey()) return;
+    const draft = this._draft();
+    this._matDialogRef.close({
+      forwardLabel: draft.forwardLabel,
+      ...(draft.inverseLabel !== undefined ? { inverseLabel: draft.inverseLabel } : {}),
+    });
+  }
+}

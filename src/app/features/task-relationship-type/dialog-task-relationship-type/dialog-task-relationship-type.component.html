@@ -1,0 +1,82 @@
+<h1 mat-dialog-title>
+  {{
+    (data.type ? T.F.TASK.RELATED_TASKS.EDIT_TYPE : T.F.TASK.RELATED_TASKS.ADD_TYPE)
+      | translate
+  }}
+</h1>
+
+<mat-dialog-content>
+  <form (ngSubmit)="close(true)">
+    <mat-form-field>
+      <mat-label>{{ T.F.TASK.RELATED_TASKS.FORWARD_LABEL | translate }}</mat-label>
+      <input
+        class="relationship-type-dialog__forward"
+        [ngModel]="forwardLabel()"
+        (ngModelChange)="forwardLabel.set($event); onLabelChange()"
+        cdkFocusInitial
+        matInput
+        name="forwardLabel"
+        type="text"
+      />
+    </mat-form-field>
+
+    <mat-checkbox
+      class="relationship-type-dialog__directed"
+      [checked]="isDirected()"
+      [disabled]="isDirectionLocked"
+      (change)="onDirectedChange($event.checked)"
+    >
+      {{ T.F.TASK.RELATED_TASKS.IS_DIRECTED | translate }}
+    </mat-checkbox>
+
+    @if (isDirectionLocked) {
+      <p class="relationship-type-dialog__hint">
+        {{ T.F.TASK.RELATED_TASKS.DIRECTION_LOCKED | translate }}
+      </p>
+    }
+
+    @if (isDirected()) {
+      <mat-form-field>
+        <mat-label>{{ T.F.TASK.RELATED_TASKS.INVERSE_LABEL | translate }}</mat-label>
+        <input
+          class="relationship-type-dialog__inverse"
+          [ngModel]="inverseLabel()"
+          (ngModelChange)="inverseLabel.set($event); onLabelChange()"
+          matInput
+          name="inverseLabel"
+          type="text"
+        />
+      </mat-form-field>
+    }
+
+    @if (visibleErrorKey(); as errorKey) {
+      <p
+        class="relationship-type-dialog__error"
+        role="alert"
+      >
+        {{ errorKey | translate }}
+      </p>
+    }
+  </form>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    class="relationship-type-dialog__cancel"
+    (click)="close(false)"
+    mat-button
+    type="button"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  <button
+    class="relationship-type-dialog__save"
+    (click)="close(true)"
+    [disabled]="!!errorKey()"
+    color="primary"
+    mat-flat-button
+    type="button"
+  >
+    {{ T.G.SAVE | translate }}
+  </button>
+</mat-dialog-actions>

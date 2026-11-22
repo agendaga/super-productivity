@@ -25,6 +25,9 @@ export const SETTINGS_PLUGINS_TAB_INDEX = 4;
 /** Index of the Sync & Backup tab, the last one in the config page's `mat-tab-group`. */
 export const SETTINGS_SYNC_BACKUP_TAB_INDEX = 5;
 
+/** Key of the bespoke relationship-type manager at the bottom of the Tasks tab. */
+export const RELATIONSHIP_TYPES_SECTION_KEY = 'relationshipTypes';
+
 /** Tab order must mirror the `mat-tab-group` in `config-page.component.html`. */
 export interface SettingsSearchTab {
   labelKey: string;
@@ -80,6 +83,13 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
     tabLabelKey: T.PS.TABS.PLUGINS,
     tabIndex: SETTINGS_PLUGINS_TAB_INDEX,
     scrollSelector: '.plugin-section',
+  },
+  {
+    labelKey: T.F.TASK.RELATED_TASKS.SETTINGS_TITLE,
+    tabLabelKey: T.PS.TABS.TASKS,
+    tabIndex: 1,
+    scrollSelector: `.section-${RELATIONSHIP_TYPES_SECTION_KEY}`,
+    sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
   },
   {
     labelKey: T.PS.SYNC.SET_UP_SYNC,

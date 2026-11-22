@@ -1869,14 +1869,31 @@
         "TOOLTIP_NOTE": "Note (Ctrl+2)"
       },
       "RELATED_TASKS": {
+        "ADD_TYPE": "Add relationship type",
+        "DELETE_MESSAGE": "Deleting \"{{label}}\" also deletes every relationship that uses it. This cannot be undone.",
+        "DELETE_TITLE": "Delete relationship type?",
+        "DIRECTION_LOCKED": "The direction can't change while a relationship uses this type.",
+        "DUPLICATE_LABEL": "Another relationship type already uses this label.",
+        "EDIT_TYPE": "Edit relationship type",
         "EMPTY": "No related tasks yet.",
+        "FORWARD_LABEL": "Label",
+        "INVERSE_LABEL": "Inverse label",
+        "INVERSE_LABEL_REQUIRED": "Enter an inverse label.",
+        "IS_DIRECTED": "Directed (two labels)",
+        "LABEL_REQUIRED": "Enter a label.",
+        "NO_TYPES": "No relationship types yet.",
         "REMOVE": "Remove relationship",
+        "SAME_LABEL": "The inverse label must differ from the label.",
+        "SETTINGS_HINT": "Labels used by the Related tasks panel. Renaming a type keeps the relationships that use it.",
+        "SETTINGS_TITLE": "Relationship types",
         "TYPE_BLOCKED_BY": "blocked by",
         "TYPE_BLOCKS": "blocks",
         "TYPE_CAUSED_BY": "caused by",
         "TYPE_CAUSES": "causes",
         "TYPE_LABEL": "Relationship",
-        "TYPE_RELATED_TO": "related to"
+        "TYPE_RELATED_TO": "related to",
+        "USAGE_ONE": "Used by 1 relationship",
+        "USAGE_OTHER": "Used by {{count}} relationships"
       },
       "ADDITIONAL_INFO": {
         "ADD_ATTACHMENT": "Links & Files",

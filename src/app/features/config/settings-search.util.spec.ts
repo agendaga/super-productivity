@@ -1,4 +1,5 @@
 import { searchSettings, SettingsSearchTab } from './settings-search.util';
+import { T } from '../../t.const';
 
 // Translation keys are namespaced paths; the fake strips the namespace so the
 // assertions read like the English strings users actually type.
@@ -22,6 +23,14 @@ const TABS: SettingsSearchTab[] = [
       },
     ],
   },
+  // Hand-written search targets are keyed by tab index (`tabIndex`), so the
+  // fixture must mirror the real tab order: Tasks is 1, Sync & Backup is 5.
+  ...[1, 2, 3, 4].map(
+    (index): SettingsSearchTab => ({
+      labelKey: `PS.TABS.Tab ${index}`,
+      sections: [],
+    }),
+  ),
   {
     labelKey: 'PS.TABS.Sync & Backup',
     sections: [
@@ -75,15 +84,15 @@ describe('searchSettings', () => {
   it('should match a label nested inside a fieldGroup', () => {
     const [hit] = searchSettings(TABS, 'server url', translate);
     expect(hit.sectionKey).toBe('sync');
-    expect(hit.tabIndex).toBe(1);
+    expect(hit.tabIndex).toBe(5);
   });
 
   it('should return every section of a tab when the tab name matches', () => {
     const hits = searchSettings(TABS, 'sync & backup', translate);
-    const sectionHits = hits.filter((h) => h.sectionKey);
-    expect(sectionHits.map((h) => h.sectionKey)).toEqual(['sync']);
+    const syncHit = hits.find((h) => h.sectionKey === 'sync');
+    expect(syncHit).toBeDefined();
     // ...and without a field-level hint, since the tab itself is the match
-    expect(sectionHits[0].matchedLabelKey).toBeUndefined();
+    expect(syncHit?.matchedLabelKey).toBeUndefined();
   });
 
   it('should find non-formly settings via the hand-written targets', () => {
@@ -122,6 +131,25 @@ describe('searchSettings', () => {
       2,
       '.time-tracking-switch',
     ]);
+  });
+
+  it('should find the relationship type manager and expand its section', () => {
+    // The manager is not a formly section, so its title needs a hand-written
+    // target. It lives at the bottom of the Tasks tab and is collapsed by
+    // default, hence the sectionKey.
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const withRealTitle = (key: string): string =>
+      key === T.F.TASK.RELATED_TASKS.SETTINGS_TITLE
+        ? 'Relationship types'
+        : translate(key);
+
+    const [hit] = searchSettings(allTabs, 'relationship types', withRealTitle);
+    expect(hit.tabIndex).toBe(1);
+    expect(hit.sectionKey).toBe('relationshipTypes');
+    expect(hit.scrollSelector).toBe('.section-relationshipTypes');
   });
 
   it('should return an empty array when nothing matches', () => {

@@ -1,0 +1,21 @@
+:host {
+  display: block;
+}
+
+mat-form-field {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.relationship-type-dialog__hint {
+  margin: 4px 0 12px;
+  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  font-size: 12px;
+}
+
+.relationship-type-dialog__error {
+  margin: 4px 0 0;
+  color: var(--warn-color, #c62828);
+  font-size: 12px;
+}

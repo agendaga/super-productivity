@@ -1,0 +1,125 @@
+import { TaskRelationshipType } from './task-relationship-type.model';
+import {
+  cleanTaskRelationshipTypeLabel,
+  normalizeTaskRelationshipTypeLabel,
+  sortTaskRelationshipTypes,
+  validateTaskRelationshipTypeDraft,
+} from './task-relationship-type.util';
+import { T } from '../../t.const';
+
+const TYPE = (
+  id: string,
+  forwardLabel: string,
+  inverseLabel?: string,
+  modified = 1,
+): TaskRelationshipType => ({
+  id,
+  forwardLabel,
+  ...(inverseLabel ? { inverseLabel } : {}),
+  modified,
+});
+
+const TYPES: TaskRelationshipType[] = [
+  TYPE('related-to', 'related to', undefined, 0),
+  TYPE('blocks', 'blocks', 'blocked by', 0),
+];
+
+describe('task relationship type labels', () => {
+  it('cleans surrounding and repeated whitespace but keeps capitalization', () => {
+    expect(cleanTaskRelationshipTypeLabel('  Depends   On  ')).toBe('Depends On');
+  });
+
+  it('compares labels case- and whitespace-insensitively', () => {
+    expect(normalizeTaskRelationshipTypeLabel('  Blocked   BY ')).toBe('blocked by');
+  });
+});
+
+describe('sortTaskRelationshipTypes', () => {
+  it('keeps defaults first, then creation order, with the id as tie-break', () => {
+    const sorted = sortTaskRelationshipTypes([
+      TYPE('z-custom', 'zeta', undefined, 5),
+      TYPE('blocks', 'blocks', 'blocked by', 0),
+      TYPE('a-custom', 'alpha', undefined, 5),
+      TYPE('related-to', 'related to', undefined, 0),
+    ]);
+
+    expect(sorted.map((type) => type.id)).toEqual([
+      'blocks',
+      'related-to',
+      'a-custom',
+      'z-custom',
+    ]);
+  });
+});
+
+describe('validateTaskRelationshipTypeDraft', () => {
+  it('accepts a new symmetric type with a unique label', () => {
+    expect(
+      validateTaskRelationshipTypeDraft({ forwardLabel: 'depends on' }, TYPES),
+    ).toBeNull();
+  });
+
+  it('accepts a new directed type with two unique labels', () => {
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'enables', inverseLabel: 'enabled by' },
+        TYPES,
+      ),
+    ).toBeNull();
+  });
+
+  it('requires the forward label', () => {
+    expect(validateTaskRelationshipTypeDraft({ forwardLabel: '   ' }, TYPES)).toBe(
+      T.F.TASK.RELATED_TASKS.LABEL_REQUIRED,
+    );
+  });
+
+  it('requires both labels once the type is directed', () => {
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'enables', inverseLabel: '  ' },
+        TYPES,
+      ),
+    ).toBe(T.F.TASK.RELATED_TASKS.INVERSE_LABEL_REQUIRED);
+  });
+
+  it('rejects a type whose two labels are the same', () => {
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'Blocks', inverseLabel: 'blocks ' },
+        TYPES,
+      ),
+    ).toBe(T.F.TASK.RELATED_TASKS.SAME_LABEL);
+  });
+
+  it('rejects a forward label another type already uses, in any case', () => {
+    expect(
+      validateTaskRelationshipTypeDraft({ forwardLabel: ' Related  To ' }, TYPES),
+    ).toBe(T.F.TASK.RELATED_TASKS.DUPLICATE_LABEL);
+  });
+
+  it('rejects a label that another type only uses as its inverse', () => {
+    expect(validateTaskRelationshipTypeDraft({ forwardLabel: 'BLOCKED BY' }, TYPES)).toBe(
+      T.F.TASK.RELATED_TASKS.DUPLICATE_LABEL,
+    );
+  });
+
+  it('rejects a new inverse label that collides with any existing label', () => {
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'enables', inverseLabel: 'related to' },
+        TYPES,
+      ),
+    ).toBe(T.F.TASK.RELATED_TASKS.DUPLICATE_LABEL);
+  });
+
+  it('lets a rename keep its own labels', () => {
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'blocks', inverseLabel: 'blocked by' },
+        TYPES,
+        'blocks',
+      ),
+    ).toBeNull();
+  });
+});

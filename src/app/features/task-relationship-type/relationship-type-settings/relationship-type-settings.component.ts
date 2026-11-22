@@ -1,0 +1,166 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MatDialog } from '@angular/material/dialog';
+import { MatButton, MatIconButton } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
+import { MatTooltip } from '@angular/material/tooltip';
+import { Store } from '@ngrx/store';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { T } from '../../../t.const';
+import { CollapsibleComponent } from '../../../ui/collapsible/collapsible.component';
+import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
+import { TaskArchiveService } from '../../archive/task-archive.service';
+import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
+import {
+  getTaskRelationshipLabel,
+  TaskRelationshipLabel,
+} from '../../tasks/task-relationship.util';
+import { TaskRelationshipType } from '../task-relationship-type.model';
+import { TaskRelationshipTypeService } from '../task-relationship-type.service';
+import {
+  sortTaskRelationshipTypes,
+  TaskRelationshipTypeDraft,
+} from '../task-relationship-type.util';
+import { selectAllTaskRelationshipTypes } from '../store/task-relationship-type.reducer';
+import {
+  DialogTaskRelationshipTypeComponent,
+  TaskRelationshipTypeDialogData,
+} from '../dialog-task-relationship-type/dialog-task-relationship-type.component';
+
+/**
+ * Settings section listing the relationship vocabulary. Kept in the Tasks tab
+ * rather than the day-to-day UI: types are edited rarely, but a rename must
+ * keep every relationship that points at the type.
+ */
+@Component({
+  selector: 'relationship-type-settings',
+  templateUrl: './relationship-type-settings.component.html',
+  styleUrl: './relationship-type-settings.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    TranslatePipe,
+    CollapsibleComponent,
+    MatButton,
+    MatIconButton,
+    MatIcon,
+    MatTooltip,
+  ],
+})
+export class RelationshipTypeSettingsComponent {
+  private readonly _store = inject(Store);
+  private readonly _matDialog = inject(MatDialog);
+  private readonly _typeService = inject(TaskRelationshipTypeService);
+  private readonly _taskArchiveService = inject(TaskArchiveService);
+  private readonly _translate = inject(TranslateService);
+  private readonly _destroyRef = inject(DestroyRef);
+
+  readonly isExpanded = input(false);
+  readonly isExpandedChange = output<boolean>();
+
+  readonly T = T;
+
+  private readonly _types = this._store.selectSignal(selectAllTaskRelationshipTypes);
+  private readonly _liveUsage = this._store.selectSignal(
+    selectRelationshipTypeUsageByTypeId,
+  );
+  private readonly _archivedUsage = signal<ReadonlyMap<string, number>>(new Map());
+
+  readonly types = computed(() => sortTaskRelationshipTypes(this._types()));
+
+  readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
+    const merged = new Map(this._liveUsage());
+    this._archivedUsage().forEach((count, typeId) => {
+      merged.set(typeId, (merged.get(typeId) ?? 0) + count);
+    });
+    return merged;
+  });
+
+  constructor() {
+    // Archived tasks keep their relationship after a type is deleted, and a
+    // restored task reads through the current type definition, so archived use
+    // must freeze directionality like a live task does. Archives live outside
+    // the store, so read them once per visit.
+    void this._taskArchiveService
+      .load()
+      .then((archive) => {
+        const usage = new Map<string, number>();
+        for (const task of Object.values(archive.entities)) {
+          for (const relationship of task?.relationships ?? []) {
+            usage.set(relationship.typeId, (usage.get(relationship.typeId) ?? 0) + 1);
+          }
+        }
+        this._archivedUsage.set(usage);
+      })
+      .catch(() => {
+        // A missing archive must not break settings; live usage still gates.
+      });
+  }
+
+  usageCount(typeId: string): number {
+    return this.usageByTypeId().get(typeId) ?? 0;
+  }
+
+  label(type: TaskRelationshipType, isInverse: boolean): TaskRelationshipLabel {
+    return getTaskRelationshipLabel(type, isInverse);
+  }
+
+  addType(): void {
+    this._openDialog({ types: this._types(), isDirectionLocked: false });
+  }
+
+  editType(type: TaskRelationshipType): void {
+    this._openDialog({
+      type,
+      types: this._types(),
+      isDirectionLocked: this.usageCount(type.id) > 0,
+    });
+  }
+
+  deleteType(type: TaskRelationshipType): void {
+    const label = this.label(type, false);
+    this._matDialog
+      .open(DialogConfirmComponent, {
+        data: {
+          title: T.F.TASK.RELATED_TASKS.DELETE_TITLE,
+          message: T.F.TASK.RELATED_TASKS.DELETE_MESSAGE,
+          translateParams: {
+            label: label.key ? this._translate.instant(label.key) : (label.text ?? ''),
+          },
+          okTxt: T.G.DELETE,
+        },
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this._destroyRef))
+      .subscribe((isConfirmed) => {
+        if (isConfirmed === true) this._typeService.deleteType(type.id);
+      });
+  }
+
+  private _openDialog(data: TaskRelationshipTypeDialogData): void {
+    this._matDialog
+      .open<
+        DialogTaskRelationshipTypeComponent,
+        TaskRelationshipTypeDialogData,
+        TaskRelationshipTypeDraft
+      >(DialogTaskRelationshipTypeComponent, { data })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this._destroyRef))
+      .subscribe((draft) => {
+        if (!draft) return;
+        if (data.type) {
+          this._typeService.updateType(data.type.id, draft);
+        } else {
+          this._typeService.addType(draft);
+        }
+      });
+  }
+}

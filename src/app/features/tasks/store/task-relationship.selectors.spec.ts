@@ -1,6 +1,9 @@
 import { TaskState, Task, TaskRelationship } from '../task.model';
 import { createMockTask } from '../../../root-store/meta/task-shared-meta-reducers/test-utils';
-import { selectRelatedTasks } from './task-relationship.selectors';
+import {
+  selectRelatedTasks,
+  selectRelationshipTypeUsageByTypeId,
+} from './task-relationship.selectors';
 import { initialTaskRelationshipTypeState } from '../../task-relationship-type/store/task-relationship-type.reducer';
 
 const TYPES = initialTaskRelationshipTypeState.entities;
@@ -175,5 +178,34 @@ describe('selectRelatedTasks', () => {
     const state = stateOf([task('b', [rel('a', 'blocks')])]);
 
     expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
+  });
+});
+
+describe('selectRelationshipTypeUsageByTypeId', () => {
+  it('counts stored relationships per type, including subtasks', () => {
+    const state = stateOf([
+      task('a', [rel('b', 'blocks'), rel('c', 'blocks')], { subTaskIds: ['sub'] }),
+      task('sub', [rel('b', 'causes')], { parentId: 'a' }),
+      task('b', [rel('a', 'blocks', true)]),
+      task('c'),
+    ]);
+
+    expect(
+      Object.fromEntries(selectRelationshipTypeUsageByTypeId.projector(state)),
+    ).toEqual({ blocks: 3, causes: 1 });
+  });
+
+  it('keeps a dangling reference counted so direction stays locked', () => {
+    // The type is unknown to the read path but the relationship is still stored,
+    // so a re-created (or renamed back) type must not offer a direction change.
+    const state = stateOf([task('a', [rel('b', 'gone-type')]), task('b')]);
+
+    expect(selectRelationshipTypeUsageByTypeId.projector(state).get('gone-type')).toBe(1);
+  });
+
+  it('returns an empty map when nothing is related', () => {
+    const state = stateOf([task('a'), task('b')]);
+
+    expect(selectRelationshipTypeUsageByTypeId.projector(state).size).toBe(0);
   });
 });

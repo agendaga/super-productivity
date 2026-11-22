@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+
+.relationship-types__hint {
+  margin: 0 0 8px;
+  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  font-size: 12px;
+}
+
+.relationship-types {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.relationship-types__item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--extra-border-color, rgba(0, 0, 0, 0.12));
+}
+
+.relationship-types__labels {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.relationship-types__label {
+  font-weight: 500;
+}
+
+.relationship-types__inverse {
+  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+}
+
+.relationship-types__inverse::before {
+  content: '· ';
+}
+
+.relationship-types__usage {
+  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.relationship-types__empty {
+  padding: 4px 0;
+  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+}

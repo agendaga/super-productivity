@@ -82,11 +82,13 @@ import { MatInput } from '@angular/material/input';
 import { MatAutocomplete, MatAutocompleteTrigger } from '@angular/material/autocomplete';
 import { MatOption } from '@angular/material/core';
 import {
+  RELATIONSHIP_TYPES_SECTION_KEY,
   searchSettings,
   SETTINGS_PLUGINS_TAB_INDEX,
   SETTINGS_SYNC_BACKUP_TAB_INDEX,
   SettingsSearchTarget,
 } from '../../features/config/settings-search.util';
+import { RelationshipTypeSettingsComponent } from '../../features/task-relationship-type/relationship-type-settings/relationship-type-settings.component';
 import { openSyncSettingsDialog } from '../../imex/sync/open-sync-settings-dialog';
 
 /**
@@ -111,6 +113,7 @@ const TAB_ANIMATION_DURATION_MS = 200;
     ConfigSoundFormComponent,
     TranslatePipe,
     PluginManagementComponent,
+    RelationshipTypeSettingsComponent,
     MatTabGroup,
     TabHeaderWheelScrollDirective,
     MatTab,
@@ -154,6 +157,7 @@ export class ConfigPageComponent implements OnInit {
 
   selectedTabIndex = 0;
   expandedSection: string | null = null;
+  readonly relationshipTypesSectionKey = RELATIONSHIP_TYPES_SECTION_KEY;
   private _isDefaultSectionCollapsed = false;
 
   searchQuery = '';
@@ -530,6 +534,15 @@ export class ConfigPageComponent implements OnInit {
    * Forgets the expanded section once it is collapsed by hand, so selecting its
    * search result again changes `[isExpanded]` and reopens it (#9643).
    */
+  /** Same single-open-section state as the formly sections, for the bespoke manager. */
+  onRelationshipTypesExpandedChange(isExpanded: boolean): void {
+    if (isExpanded) {
+      this.expandedSection = RELATIONSHIP_TYPES_SECTION_KEY;
+    } else if (this.expandedSection === RELATIONSHIP_TYPES_SECTION_KEY) {
+      this.expandedSection = null;
+    }
+  }
+
   onSectionExpandedChange(section: GenericConfigFormSection, isExpanded: boolean): void {
     if (section.key === OPEN_BY_DEFAULT_SECTION_KEY) {
       this._isDefaultSectionCollapsed = !isExpanded;
