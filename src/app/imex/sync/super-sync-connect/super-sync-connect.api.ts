@@ -1,5 +1,7 @@
 import { Capacitor, CapacitorHttp, HttpOptions, HttpResponse } from '@capacitor/core';
 import { APP_WEB_FETCH } from '../../../op-log/sync-providers/platform/app-web-fetch';
+import { toCapacitorHttpOptions } from '../../../op-log/sync-providers/platform/capacitor-http-options';
+import { IS_IOS_NATIVE } from '../../../util/is-native-platform';
 import { SyncLog } from '../../../core/log';
 import { IS_ANDROID_WEB_VIEW } from '../../../util/is-android-web-view';
 
@@ -41,6 +43,8 @@ const MAX_POLL_DELAY_MS = 60_000;
 // wait first; this bound only matters while the server can't be reached. Not
 // taken from the server's expiresAt, because device clocks drift.
 export const MAX_SIGN_IN_WAIT_MS = 11 * 60 * 1000;
+export const NATIVE_CONNECT_TIMEOUT_MS = 10_000;
+export const NATIVE_READ_TIMEOUT_MS = 30_000;
 
 /** The page the browser opens; the server's index page has a Connect mode. */
 export const connectLink = (baseUrl: string, requestId: string): string =>
@@ -77,7 +81,8 @@ const webPostJson = async (url: string, body: object): Promise<ConnectResponse> 
 
 /** Seam for tests: Capacitor's plugin proxy can't be spied on. */
 export const connectNativeHttp = {
-  request: (opts: HttpOptions): Promise<HttpResponse> => CapacitorHttp.request(opts),
+  request: (opts: HttpOptions): Promise<HttpResponse> =>
+    CapacitorHttp.request(toCapacitorHttpOptions(opts, IS_IOS_NATIVE)),
 };
 
 const nativePostJson = async (url: string, body: object): Promise<ConnectResponse> => {
@@ -87,6 +92,8 @@ const nativePostJson = async (url: string, body: object): Promise<ConnectRespons
     // eslint-disable-next-line @typescript-eslint/naming-convention
     headers: { 'Content-Type': 'application/json' },
     data: JSON.stringify(body),
+    connectTimeout: NATIVE_CONNECT_TIMEOUT_MS,
+    readTimeout: NATIVE_READ_TIMEOUT_MS,
   });
   const headers = res.headers ?? {};
   const retryKey = Object.keys(headers).find((k) => k.toLowerCase() === 'retry-after');
