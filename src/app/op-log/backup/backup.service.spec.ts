@@ -14,6 +14,12 @@ import { LOCK_NAMES } from '../core/operation-log.const';
 import { TaskTimeSyncService } from '../../features/tasks/task-time-sync.service';
 import { WORKLOG_EXPORT_DEFAULTS } from '../../features/work-context/work-context.const';
 import { migrateState } from '@sp/shared-schema';
+import { AppDataComplete } from '../model/model-config';
+import { createValidAppData } from '../validation/state-validity-test-utils';
+import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
+import { TaskRelationshipType } from '../../features/task-relationship-type/task-relationship-type.model';
+import { buildTaskRelationshipTypeVocabulary } from '../../features/task-relationship-type/task-relationship-type.vocabulary';
+import { selectRelatedTasks } from '../../features/tasks/store/task-relationship.selectors';
 import { BackupRepairFailedError } from '../core/errors/sync-errors';
 import legacyV10Backup from './test-fixtures/legacy-v10-backup.json';
 import legacyPfV13Partial from '../validation/test-fixtures/legacy-pf-v13-partial-models.json';
@@ -603,6 +609,129 @@ describe('BackupService', () => {
       expect((dispatchedAction.appDataComplete as any).task).toEqual(
         jasmine.objectContaining(backupData.task),
       );
+    });
+
+    it('should round-trip custom relationship types and the relationships that use them', async () => {
+      const customType: TaskRelationshipType = {
+        id: 'custom-type',
+        forwardLabel: 'depends on',
+        inverseLabel: 'depended on',
+        modified: 5,
+        createdAt: 5,
+      };
+      const base = createValidAppData();
+      const backupData: AppDataComplete = {
+        ...base,
+        task: {
+          ids: ['task_a', 'task_b'],
+          entities: {
+            task_a: createMockTask({
+              id: 'task_a',
+              title: 'A',
+              projectId: 'INBOX',
+              tagIds: [],
+              relationships: [{ targetTaskId: 'task_b', typeId: customType.id }],
+            }),
+            task_b: createMockTask({
+              id: 'task_b',
+              title: 'B',
+              projectId: 'INBOX',
+              tagIds: [],
+            }),
+          },
+          currentTaskId: null,
+          selectedTaskId: null,
+          lastCurrentTaskId: null,
+          isDataLoaded: true,
+        },
+        project: {
+          ...base.project,
+          entities: {
+            INBOX: {
+              ...base.project.entities['INBOX']!,
+              taskIds: ['task_a', 'task_b'],
+            },
+          },
+        },
+        taskRelationshipType: {
+          ids: [customType.id],
+          entities: { [customType.id]: customType },
+        },
+      };
+
+      await service.importCompleteBackup(backupData, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual(
+        backupData.taskRelationshipType,
+      );
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: customType.id },
+      ]);
+    });
+
+    it('imports a relationship whose type is missing and hides it on read', async () => {
+      // A backup can be written by a device where the type was already deleted,
+      // or hand-with the vocabulary slice absent. Import must keep the stored
+      // relationship (no crash, no repair) and the read path must hide it.
+      const base = createValidAppData();
+      const backupData: AppDataComplete = {
+        ...base,
+        task: {
+          ids: ['task_a', 'task_b'],
+          entities: {
+            task_a: createMockTask({
+              id: 'task_a',
+              title: 'A',
+              projectId: 'INBOX',
+              tagIds: [],
+              relationships: [{ targetTaskId: 'task_b', typeId: 'deleted-type' }],
+            }),
+            task_b: createMockTask({
+              id: 'task_b',
+              title: 'B',
+              projectId: 'INBOX',
+              tagIds: [],
+            }),
+          },
+          currentTaskId: null,
+          selectedTaskId: null,
+          lastCurrentTaskId: null,
+          isDataLoaded: true,
+        },
+        project: {
+          ...base.project,
+          entities: {
+            INBOX: {
+              ...base.project.entities['INBOX']!,
+              taskIds: ['task_a', 'task_b'],
+            },
+          },
+        },
+        taskRelationshipType: { ids: [], entities: {} },
+      };
+
+      await service.importCompleteBackup(backupData, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual({
+        ids: [],
+        entities: {},
+      });
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: 'deleted-type' },
+      ]);
+      expect(
+        selectRelatedTasks.projector(
+          imported.appDataComplete.task,
+          buildTaskRelationshipTypeVocabulary([]),
+          { taskId: 'task_a' },
+        ),
+      ).toEqual([]);
     });
 
     it('should persist import to operation log', async () => {
