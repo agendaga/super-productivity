@@ -11,6 +11,7 @@ import {
   TaskRelationshipTypeState,
 } from '../task-relationship-type.model';
 import { DEFAULT_TASK_RELATIONSHIP_TYPES } from '../task-relationship-type.const';
+import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
 import { arrayToDictionary } from '../../../util/array-to-dictionary';
 import { loadAllData } from '../../../root-store/meta/load-all-data.action';
 import {
@@ -38,6 +39,23 @@ export const selectAllTaskRelationshipTypes = createSelector(
 export const selectTaskRelationshipTypeEntities = createSelector(
   selectTaskRelationshipTypeFeatureState,
   selectEntities,
+);
+
+/**
+ * The derived vocabulary: one winning definition per label-collision group.
+ * The stored entities stay as the user's devices wrote them; the winner is a
+ * pure function of those records, so every replica derives the same answer
+ * without a merge operation or a cross-entity write. See
+ * `buildTaskRelationshipTypeVocabulary`.
+ */
+export const selectTaskRelationshipTypeVocabulary = createSelector(
+  selectTaskRelationshipTypeEntities,
+  (entities) =>
+    buildTaskRelationshipTypeVocabulary(
+      Object.values(entities).filter(
+        (type): type is TaskRelationshipType => type !== undefined,
+      ),
+    ),
 );
 
 export const selectTaskRelationshipTypeById = createSelector(
@@ -80,10 +98,14 @@ const _reducer = createReducer<TaskRelationshipTypeState>(
   ),
 
   on(updateTaskRelationshipType, (state, { taskRelationshipType }) =>
-    adapter.updateOne(taskRelationshipType, state),
+    // A full definition replaces the record; an absent `inverseLabel` must
+    // clear the old one rather than leave a directed type half-edited.
+    adapter.setOne(taskRelationshipType, state),
   ),
 
-  on(deleteTaskRelationshipType, (state, { id }) => adapter.removeOne(id, state)),
+  on(deleteTaskRelationshipType, (state, { id, additionalIds }) =>
+    adapter.removeMany([id, ...(additionalIds ?? [])], state),
+  ),
 );
 
 export const taskRelationshipTypeReducer = (

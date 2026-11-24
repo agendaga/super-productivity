@@ -18,6 +18,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MarkdownModule } from 'ngx-markdown';
 import { DEFAULT_TASK, TaskDetailTargetPanel, TaskWithSubTasks } from '../task.model';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
+import { buildTaskRelationshipTypeVocabulary } from '../../task-relationship-type/task-relationship-type.vocabulary';
 import { TaskContextMenuComponent } from '../task-context-menu/task-context-menu.component';
 import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel/task-related-tasks-panel.component';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
@@ -57,7 +58,6 @@ describe('TaskDetailPanelComponent', () => {
         'setSelectedId',
         'focusTaskIfPossible',
         'addSubTaskTo',
-        'getArchivedTasks',
         'getByIdWithSubTaskData$',
       ],
       {
@@ -65,7 +65,6 @@ describe('TaskDetailPanelComponent', () => {
         selectedTaskId: jasmine.createSpy().and.returnValue(null),
       },
     );
-    mockTaskService.getArchivedTasks.and.returnValue(Promise.resolve([]));
     mockTaskService.getByIdWithSubTaskData$.and.returnValue(of(undefined));
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
       isShowList: jasmine.createSpy().and.returnValue(true),
@@ -108,8 +107,14 @@ describe('TaskDetailPanelComponent', () => {
         textLocale: jasmine.createSpy().and.returnValue('en'),
       },
     );
-    const mockStore = jasmine.createSpyObj('Store', ['select', 'dispatch', 'pipe']);
+    const mockStore = jasmine.createSpyObj('Store', [
+      'select',
+      'selectSignal',
+      'dispatch',
+      'pipe',
+    ]);
     mockStore.select.and.returnValue(of([]));
+    mockStore.selectSignal.and.returnValue(signal(buildTaskRelationshipTypeVocabulary([])));
     mockStore.pipe.and.returnValue(of([]));
 
     await TestBed.configureTestingModule({
@@ -553,7 +558,14 @@ describe('TaskDetailPanelComponent stale-focus guard', () => {
         },
         { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
         { provide: MatDialog, useValue: {} },
-        { provide: Store, useValue: { select: () => EMPTY, dispatch: () => undefined } },
+        {
+          provide: Store,
+          useValue: {
+            select: () => EMPTY,
+            selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
+            dispatch: () => undefined,
+          },
+        },
         { provide: TranslateService, useValue: { instant: (k: string) => k } },
         { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
       ],
@@ -782,7 +794,14 @@ describe('TaskDetailPanelComponent notes target does not auto-edit', () => {
         },
         { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
         { provide: MatDialog, useValue: {} },
-        { provide: Store, useValue: { select: () => EMPTY, dispatch: () => undefined } },
+        {
+          provide: Store,
+          useValue: {
+            select: () => EMPTY,
+            selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
+            dispatch: () => undefined,
+          },
+        },
         { provide: TranslateService, useValue: { instant: (k: string) => k } },
         { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
       ],
@@ -887,7 +906,14 @@ describe('TaskDetailPanelComponent add sub-task', () => {
         },
         { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
         { provide: MatDialog, useValue: {} },
-        { provide: Store, useValue: { select: () => EMPTY, dispatch: () => undefined } },
+        {
+          provide: Store,
+          useValue: {
+            select: () => EMPTY,
+            selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
+            dispatch: () => undefined,
+          },
+        },
         { provide: TranslateService, useValue: { instant: (k: string) => k } },
         { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
       ],

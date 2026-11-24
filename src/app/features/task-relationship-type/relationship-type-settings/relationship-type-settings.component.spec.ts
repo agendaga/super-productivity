@@ -8,9 +8,10 @@ import { of } from 'rxjs';
 import { RelationshipTypeSettingsComponent } from './relationship-type-settings.component';
 import { TaskArchiveService } from '../../archive/task-archive.service';
 import { TaskRelationshipTypeService } from '../task-relationship-type.service';
-import { selectAllTaskRelationshipTypes } from '../store/task-relationship-type.reducer';
+import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship-type.reducer';
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
 import { TaskRelationshipType } from '../task-relationship-type.model';
+import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
 import { DialogTaskRelationshipTypeComponent } from '../dialog-task-relationship-type/dialog-task-relationship-type.component';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
 import { T } from '../../../t.const';
@@ -48,7 +49,7 @@ const setup = async (
   );
   typeService.addType.and.returnValue('new-id');
 
-  const types = signal(options.types ?? TYPES);
+  const vocabulary = signal(buildTaskRelationshipTypeVocabulary(options.types ?? TYPES));
   const liveUsage = signal<ReadonlyMap<string, number>>(new Map(options.liveUsage ?? []));
   const archivedEntities = Object.fromEntries(
     (options.archivedUsage ?? []).map(([typeId, count], index) => [
@@ -74,8 +75,8 @@ const setup = async (
         provide: Store,
         useValue: {
           selectSignal: (selector: unknown) =>
-            selector === selectAllTaskRelationshipTypes
-              ? types
+            selector === selectTaskRelationshipTypeVocabulary
+              ? vocabulary
               : selector === selectRelationshipTypeUsageByTypeId
                 ? liveUsage
                 : signal(undefined),
@@ -187,7 +188,7 @@ describe('RelationshipTypeSettingsComponent', () => {
     const [, config] = dialogOpen.calls.mostRecent().args;
     expect(config.data.type).toEqual(TYPES[2]);
     expect(config.data.isDirectionLocked).toBe(false);
-    expect(typeService.updateType).toHaveBeenCalledOnceWith('custom', {
+    expect(typeService.updateType).toHaveBeenCalledOnceWith(TYPES[2], {
       forwardLabel: 'requires',
       inverseLabel: 'required by',
     });
@@ -237,7 +238,35 @@ describe('RelationshipTypeSettingsComponent', () => {
     expect(config.data.title).toBe(T.F.TASK.RELATED_TASKS.DELETE_TITLE);
     expect(config.data.message).toBe(T.F.TASK.RELATED_TASKS.DELETE_MESSAGE);
     expect(config.data.translateParams).toEqual({ label: 'blocks' });
-    expect(typeService.deleteType).toHaveBeenCalledOnceWith('blocks');
+    expect(typeService.deleteType).toHaveBeenCalledOnceWith('blocks', []);
+  });
+
+  it('deletes the whole merged group behind the row the user sees', async () => {
+    // Both records share a label, so only the newer one is listed. Deleting it
+    // must remove the older record too, or it would reappear immediately.
+    const { fixture, typeService } = await setup({
+      types: [
+        { id: 'older', forwardLabel: 'blocks', modified: 1, createdAt: 1 },
+        {
+          id: 'newer',
+          forwardLabel: 'BLOCKS',
+          inverseLabel: 'blocked by',
+          modified: 2,
+          createdAt: 2,
+        },
+      ],
+      confirmResult: true,
+    });
+
+    expect(itemIds(fixture)).toEqual(['newer']);
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-type-id="newer"] .relationship-types__delete',
+      ) as HTMLElement
+    ).click();
+
+    expect(typeService.deleteType).toHaveBeenCalledOnceWith('newer', ['older']);
   });
 
   it('keeps the type when the delete confirmation is dismissed', async () => {

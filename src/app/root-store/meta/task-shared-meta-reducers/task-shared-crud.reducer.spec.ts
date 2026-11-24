@@ -12,6 +12,7 @@ import {
 } from '../../../features/tasks/task.model';
 import { selectRelatedTasks } from '../../../features/tasks/store/task-relationship.selectors';
 import { initialTaskRelationshipTypeState } from '../../../features/task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../../../features/task-relationship-type/task-relationship-type.vocabulary';
 import { Tag } from '../../../features/tag/tag.model';
 import { Project } from '../../../features/project/project.model';
 import { WorkContextType } from '../../../features/work-context/work-context.model';
@@ -4079,7 +4080,11 @@ describe('taskSharedCrudMetaReducer', () => {
   });
 
   describe('task relationships', () => {
-    const RELATIONSHIP_TYPES = initialTaskRelationshipTypeState.entities;
+    const RELATIONSHIP_TYPES = buildTaskRelationshipTypeVocabulary(
+      initialTaskRelationshipTypeState.ids.map(
+        (id) => initialTaskRelationshipTypeState.entities[id]!,
+      ),
+    );
 
     const withTasks = (tasks: Partial<Task>[]): RootState => {
       const base = createBaseState();

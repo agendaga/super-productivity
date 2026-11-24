@@ -5,7 +5,8 @@ import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/
 import { Task, TaskState } from './task.model';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAllProjects } from '../project/store/project.selectors';
-import { selectTaskRelationshipTypeEntities } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { selectTaskRelationshipTypeVocabulary } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type/task-relationship-type.vocabulary';
 import { initialTaskRelationshipTypeState } from '../task-relationship-type/store/task-relationship-type.reducer';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
 
@@ -29,8 +30,14 @@ describe('TaskRelationshipDisplayService', () => {
       selectSignal: (selector: unknown) => {
         if (selector === selectTaskFeatureState) return taskState;
         if (selector === selectAllProjects) return signal([]);
-        if (selector === selectTaskRelationshipTypeEntities) {
-          return signal(initialTaskRelationshipTypeState.entities);
+        if (selector === selectTaskRelationshipTypeVocabulary) {
+          return signal(
+            buildTaskRelationshipTypeVocabulary(
+              initialTaskRelationshipTypeState.ids.map(
+                (id) => initialTaskRelationshipTypeState.entities[id]!,
+              ),
+            ),
+          );
         }
         throw new Error('Unexpected selector in TaskRelationshipDisplayService');
       },

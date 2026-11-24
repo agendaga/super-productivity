@@ -654,7 +654,7 @@ display.
 
 ### 12. Extensible Task Relationship Types with Deterministic Conflict Resolution
 
-**Status**: 🚧 Draft (design accepted in [#13](https://github.com/agendaga/super-productivity/issues/13); implementation pending)
+**Status**: ✅ Active (design accepted in [#13](https://github.com/agendaga/super-productivity/issues/13); recorded 2026-11-18, implementation in #14–#19)
 
 **Decision**: Task relationship types are user-managed, stable-identity
 definitions shared across projects, devices, and backups. Existing types are
@@ -665,17 +665,21 @@ case-insensitively across all types. Custom labels display verbatim regardless
 of locale; default labels may remain translated until edited. Relationship
 types are descriptive only and do not trigger workflow behavior.
 
-Concurrent edits follow causal order rather than device wall clocks. Distinct
-offline additions with non-colliding labels both survive. If two types collide
-on any label, their relationships are merged into the causally newer type's
-complete definition and the other type is removed; a true concurrent tie uses
-a deterministic tie-break. Concurrent edits to one type likewise resolve to
-the causally newer complete definition, with deterministic tie resolution. A
-confirmed deletion removes the type and all relationships using it from live
-tasks, and wins over an offline relationship addition so the deleted type or
-link cannot be resurrected by sync. Archived tasks may keep an inert reference:
-the read path hides relationships whose type id no longer exists, and archives
-are written by separate operations.
+Concurrent edits to one type resolve through the op log's own ordering — causal
+order, never device wall clocks — to the newer complete definition. Distinct
+offline additions with non-colliding labels both survive. If two records collide
+on any label (forward or inverse, case-insensitively), the vocabulary is
+**derived, not rewritten**: colliding records form one group, the group's winner
+is the record with the greatest creation stamp (`createdAt`), then the greatest
+id in JavaScript code-unit order, and every other record resolves to the winner
+for reads. Relationships written under any record of the group therefore keep
+working under the winner's label and direction, without an extra operation, a
+stored rewrite, or a cross-entity conflict. A confirmed deletion removes the
+type, the rest of its label-collision group, and all relationships using any of
+them from live tasks, and wins over an offline relationship addition so the
+deleted type or link cannot be resurrected by sync. Archived tasks may keep an
+inert reference: the read path hides relationships whose type id no longer
+exists, and archives are written by separate operations.
 
 **Rationale**:
 
@@ -684,11 +688,25 @@ are written by separate operations.
 - One shared vocabulary fits relationships that can cross project boundaries and ensures definitions travel with backups and synced data.
 - Case-insensitive label uniqueness avoids ambiguous choices in the
   relationship picker. When offline additions violate that rule on reconnect,
-  merging into one complete definition preserves the relationships without
-  silently retaining duplicate labels.
+  deriving one winner preserves every relationship without silently keeping
+  duplicate labels or writing a merge that a concurrent op could undo.
 - Causal ordering is meaningful across devices; wall-clock ordering is not
-  reliable for offline edits. A deterministic tie-break ensures all replicas
-  converge when operations are concurrent.
+  reliable for offline edits. Two colliding records, however, are genuinely
+  concurrent: no op happened before the other, so the vocabulary applies a
+  deterministic rule (creation stamp, then code-unit id) that every replica
+  computes identically from the records it already has. A Lamport clock would
+  add a persisted field and a write path to one vocabulary without changing the
+  outcome.
+- The winner key must be a field the sync layer leaves alone. `modified` is the
+  standard adapter display stamp and the LWW reducer deliberately overwrites it
+  with each device's local application time, so it differs per replica after one
+  conflicting edit; using it would let two devices pick different winners for one
+  label group. `createdAt` travels in the definition payload and is never
+  rewritten, so it is the same everywhere. (The Supersync test caught exactly
+  this divergence.)
+- Deriving the winner instead of rewriting the records keeps one user intent as
+  one op: no extra update op per merged record, no cross-entity write, and no
+  new path that could reach the fail-closed multi-entity conflict stop.
 - Deleting a type in use is intentionally destructive only after
   confirmation. Delete-wins prevents an offline relationship from
   reintroducing a reference to a type the user removed.
@@ -696,16 +714,50 @@ are written by separate operations.
 
 **Implementation**:
 
-- Pending implementation in [#13](https://github.com/agendaga/super-productivity/issues/13). Pre-release test builds need not remain compatible; after release, persisted data must follow the repository's normal compatibility rules.
-- Sync implementation must be replay-deterministic and converge for concurrent additions, same-type edits, label collisions, and delete-vs-add. Cover these cases on the real sync path and follow the one-intent/one-op and multi-entity conflict rules in the contributor sync model.
+- **Vocabulary as its own synced slice.** `TASK_RELATIONSHIP_TYPE` holds one
+  entity per type: `{ id, forwardLabel, inverseLabel?, modified, createdAt? }`.
+  Ids are created once and never change, so renames keep every relationship
+  pointing at the same type. Add, update, and delete are separate ops; delete
+  carries the delete-wins marker so an offline addition cannot resurrect the
+  record.
+- **Edits carry the complete definition.** The update op payload is the whole
+  record and the reducer uses `adapter.setOne`, so a concurrent-edit winner is
+  complete rather than a field mix, and turning a directed type symmetric
+  actually clears the old inverse label (a field delta would drop the absent
+  key through JSON serialization). `createdAt` is carried over unchanged; a
+  rename must not change the identity a collision is resolved by.
+- **Label collisions are a pure derived view**
+  ([`task-relationship-type.vocabulary.ts`](src/app/features/task-relationship-type/task-relationship-type.vocabulary.ts)).
+  Records are grouped into connected components by any shared normalized label,
+  forward or inverse, so a directed record can bridge two groups. The component
+  winner is the greatest `createdAt` (missing counts as `0`), then the greatest
+  id in code-unit order. The view exposes the winning definitions in picker
+  order plus `typeByTypeId`, `winnerIdByTypeId`, and `idsByGroupId`; stored
+  entities are never touched.
+- **Reads resolve through the vocabulary.** Relationship rows, the picker's
+  duplicate exclusion, and per-type usage all resolve a stored `typeId` to its
+  winner before labelling, deduping, or counting. A relationship written before
+  its type was merged keeps working, and a relationship whose type no longer
+  exists is hidden but kept in the stored list.
+- **Deleting a winner removes its whole group.** The settings row passes the
+  other group ids as `additionalIds` in the delete payload, so every replaying
+  client removes exactly the same set instead of recomputing a group from state
+  that concurrent ops may have changed. The shared meta-reducer strips the
+  affected task relationships in the same reducer pass, so the delete and its
+  cascade stay one op.
+- **Sync verification.** Supersync E2E covers independent offline additions,
+  concurrent edits of one type, and a label collision uploaded in both orders,
+  asserting both replicas converge on the same vocabulary and that previously
+  stored relationships resolve to the winner.
 
-**Documentation**: [Custom task relationship types issue #13](https://github.com/agendaga/super-productivity/issues/13)
+**Documentation**: [Custom task relationship types issue #13](https://github.com/agendaga/super-productivity/issues/13), [`docs/wiki/4.09-Task-Attributes.md`](docs/wiki/4.09-Task-Attributes.md)
 
 **When to Update This Pattern**:
 
 - The relationship-type identity, label collision, edit, or deletion conflict policy changes
 - A future relationship behavior is proposed that makes types more than descriptive vocabulary
 - Implementation reveals that one of these accepted sync semantics cannot be supported safely
+- Types grow a second writable surface (per-project vocabularies, sharing) that makes a derived collision view insufficient
 
 ---
 

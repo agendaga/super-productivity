@@ -1,5 +1,4 @@
 import { createAction } from '@ngrx/store';
-import { Update } from '@ngrx/entity';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { PersistentActionMeta } from '../../../op-log/core/persistent-action.interface';
 import { OpType } from '../../../op-log/core/operation.types';
@@ -17,14 +16,21 @@ export const addTaskRelationshipType = createAction(
   }),
 );
 
+/**
+ * Replaces a type with its complete edited definition. The op carries the
+ * whole record, not a field delta, so whichever side wins a concurrent edit
+ * cannot leave a mixed definition behind (notably when a directed type becomes
+ * symmetric: an absent `inverseLabel` must clear the old one instead of being
+ * dropped by JSON serialization).
+ */
 export const updateTaskRelationshipType = createAction(
   '[RelationshipType] Update RelationshipType',
-  (payload: { taskRelationshipType: Update<TaskRelationshipType> }) => ({
+  (payload: { taskRelationshipType: TaskRelationshipType }) => ({
     ...payload,
     meta: {
       isPersistent: true,
       entityType: 'TASK_RELATIONSHIP_TYPE',
-      entityId: payload.taskRelationshipType.id as string,
+      entityId: payload.taskRelationshipType.id,
       opType: OpType.Update,
     } satisfies PersistentActionMeta,
   }),
@@ -44,10 +50,16 @@ export const TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER = 'taskRelationshipTypeDe
  * and its cascade are one op. A relationship that reaches the task from a
  * concurrent offline op is never shown because the read path hides unknown type
  * ids (see task-relationship.util.ts).
+ *
+ * `additionalIds` carries the rest of the type's label-collision group: the
+ * vocabulary shows only the group's winner, so deleting it must also remove the
+ * merged records or one of them would reappear the moment the winner is gone.
+ * They are derived members, not separately declared entities, and ride in the
+ * action payload so every replaying client removes exactly the same ids.
  */
 export const deleteTaskRelationshipType = createAction(
   '[RelationshipType] Delete RelationshipType',
-  (payload: { id: string }) => ({
+  (payload: { id: string; additionalIds?: readonly string[] }) => ({
     ...payload,
     [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true as const,
     meta: {

@@ -28,10 +28,22 @@ export interface TaskRelationshipType {
    */
   inverseLabel?: string;
   /**
-   * Creation/edit time, used for a deterministic picker order (defaults keep
-   * `0`, so they sort before user-created types).
+   * Creation/edit time. Display-only: the LWW path re-stamps it with the local
+   * application time on every device, so it must never decide identity or
+   * conflict winners. It orders the picker (defaults keep `0`, so they sort
+   * before user-created types).
    */
   modified: number;
+  /**
+   * Creation time, the deterministic key for a label-collision winner.
+   *
+   * Unlike `modified`, this field is part of the definition payload and is not
+   * rewritten when the entity is applied through the LWW path, so every replica
+   * holds the same value for a given id and derives the same winner. Optional
+   * because records written before the field existed lack it; missing counts as
+   * `0`.
+   */
+  createdAt?: number;
 }
 
 export interface TaskRelationshipTypeState extends EntityState<TaskRelationshipType> {

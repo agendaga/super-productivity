@@ -5,8 +5,12 @@ import {
   selectRelationshipTypeUsageByTypeId,
 } from './task-relationship.selectors';
 import { initialTaskRelationshipTypeState } from '../../task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../../task-relationship-type/task-relationship-type.vocabulary';
 
 const TYPES = initialTaskRelationshipTypeState.entities;
+const VOCABULARY = buildTaskRelationshipTypeVocabulary(
+  Object.values(TYPES).filter((type) => !!type),
+);
 
 const stateOf = (tasks: Task[]): TaskState => ({
   ids: tasks.map((t) => t.id),
@@ -35,7 +39,7 @@ const rel = (
 
 const read = (state: TaskState, taskId: string): [string, string, boolean][] =>
   selectRelatedTasks
-    .projector(state, TYPES, { taskId })
+    .projector(state, VOCABULARY, { taskId })
     .map((related) => [related.task.id, related.typeId, related.isReversed]);
 
 describe('selectRelatedTasks', () => {
@@ -122,11 +126,37 @@ describe('selectRelatedTasks', () => {
     expect(source.relationships).toEqual([rel('b', 'deleted-type')]);
   });
 
+  it('resolves a merged type id to the collision winner for display', () => {
+    const older = {
+      id: 'older',
+      forwardLabel: 'blocks',
+      modified: 10,
+      createdAt: 10,
+    };
+    const newer = {
+      id: 'newer',
+      forwardLabel: 'BLOCKS',
+      inverseLabel: 'blocked by',
+      modified: 20,
+      createdAt: 20,
+    };
+    const vocabulary = buildTaskRelationshipTypeVocabulary([older, newer]);
+    const state = stateOf([task('a', [rel('b', 'older')]), task('b')]);
+
+    const [related] = selectRelatedTasks.projector(state, vocabulary, { taskId: 'a' });
+
+    expect(related.typeId).toBe('newer');
+    expect(related.isReversed).toBe(false);
+    expect(related.label).toEqual({ text: 'BLOCKS' });
+    // The stored relationship keeps its original id.
+    expect(state.entities.a?.relationships).toEqual([rel('b', 'older')]);
+  });
+
   it('omits archived-style targets without changing the stored relationship', () => {
     const source = task('a', [rel('old', 'blocks')]);
     const state = stateOf([source]);
 
-    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
     expect(source.relationships).toEqual([rel('old', 'blocks')]);
   });
 
@@ -137,8 +167,8 @@ describe('selectRelatedTasks', () => {
       task('parent', undefined, { subTaskIds: ['b'] }),
     ]);
 
-    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
-    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'b' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'b' })).toEqual([]);
     expect(state.entities.a?.relationships).toEqual([rel('b', 'blocks')]);
   });
 
@@ -166,7 +196,9 @@ describe('selectRelatedTasks', () => {
     };
 
     const labels = selectRelatedTasks
-      .projector(state, types, { taskId: 'a' })
+      .projector(state, buildTaskRelationshipTypeVocabulary(Object.values(types)), {
+        taskId: 'a',
+      })
       .map((related) => related.label);
 
     expect(labels[0].key).toBeTruthy();
@@ -177,7 +209,7 @@ describe('selectRelatedTasks', () => {
   it('returns nothing for a task that is not in the state', () => {
     const state = stateOf([task('b', [rel('a', 'blocks')])]);
 
-    expect(selectRelatedTasks.projector(state, TYPES, { taskId: 'a' })).toEqual([]);
+    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
   });
 });
 
@@ -191,21 +223,48 @@ describe('selectRelationshipTypeUsageByTypeId', () => {
     ]);
 
     expect(
-      Object.fromEntries(selectRelationshipTypeUsageByTypeId.projector(state)),
+      Object.fromEntries(
+        selectRelationshipTypeUsageByTypeId.projector(state, VOCABULARY),
+      ),
     ).toEqual({ blocks: 3, causes: 1 });
   });
 
-  it('keeps a dangling reference counted so direction stays locked', () => {
-    // The type is unknown to the read path but the relationship is still stored,
-    // so a re-created (or renamed back) type must not offer a direction change.
+  it('counts relationships stored under a merged type toward the winner', () => {
+    // Both records share a label, so the vocabulary merges them. A relationship
+    // written before the merge keeps its old id and must still freeze the
+    // winner's direction.
+    const older = {
+      id: 'older',
+      forwardLabel: 'blocks',
+      modified: 10,
+      createdAt: 10,
+    };
+    const newer = {
+      id: 'newer',
+      forwardLabel: 'BLOCKS',
+      inverseLabel: 'blocked by',
+      modified: 20,
+      createdAt: 20,
+    };
+    const vocabulary = buildTaskRelationshipTypeVocabulary([older, newer]);
+    const state = stateOf([task('a', [rel('b', 'older')]), task('b')]);
+
+    expect(
+      Object.fromEntries(
+        selectRelationshipTypeUsageByTypeId.projector(state, vocabulary),
+      ),
+    ).toEqual({ newer: 1 });
+  });
+
+  it('ignores an unknown type id, which has no settings row', () => {
     const state = stateOf([task('a', [rel('b', 'gone-type')]), task('b')]);
 
-    expect(selectRelationshipTypeUsageByTypeId.projector(state).get('gone-type')).toBe(1);
+    expect(selectRelationshipTypeUsageByTypeId.projector(state, VOCABULARY).size).toBe(0);
   });
 
   it('returns an empty map when nothing is related', () => {
     const state = stateOf([task('a'), task('b')]);
 
-    expect(selectRelationshipTypeUsageByTypeId.projector(state).size).toBe(0);
+    expect(selectRelationshipTypeUsageByTypeId.projector(state, VOCABULARY).size).toBe(0);
   });
 });

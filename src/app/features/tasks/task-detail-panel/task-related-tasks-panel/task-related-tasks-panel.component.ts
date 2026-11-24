@@ -33,7 +33,7 @@ import {
 } from '../../task-relationship.util';
 import { selectAllTasks } from '../../store/task.selectors';
 import { selectRelatedTasks } from '../../store/task-relationship.selectors';
-import { selectAllTaskRelationshipTypes } from '../../../task-relationship-type/store/task-relationship-type.reducer';
+import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
 
 /** The reading of a copy this task holds, i.e. stored relative to this task. */
 const readsInverse = (relationship: TaskRelationship, isDirected: boolean): boolean =>
@@ -75,16 +75,15 @@ export class TaskRelatedTasksPanelComponent {
     initialValue: [] as Task[],
   });
 
-  private readonly _types = toSignal(
-    this._store.select(selectAllTaskRelationshipTypes),
-    { initialValue: [] },
+  private readonly _vocabulary = this._store.selectSignal(
+    selectTaskRelationshipTypeVocabulary,
   );
 
-  private readonly _typesById = computed(() =>
-    Object.fromEntries(this._types().map((type) => [type.id, type])),
-  );
+  private readonly _typesById = computed(() => this._vocabulary().typeByTypeId);
 
-  readonly options = computed(() => buildTaskRelationshipPickerOptions(this._types()));
+  readonly options = computed(() =>
+    buildTaskRelationshipPickerOptions(this._vocabulary().types),
+  );
 
   readonly selectedOption = computed(
     () =>
@@ -101,6 +100,7 @@ export class TaskRelatedTasksPanelComponent {
       type,
       isReversed: option.isReversed,
       candidates: this._allTasks(),
+      types: this._typesById(),
     });
   });
 
@@ -117,17 +117,19 @@ export class TaskRelatedTasksPanelComponent {
     const task = this.task();
     const projectsById = new Map(this._projects().map((p) => [p.id, p]));
     return this._relatedTasks().map((related) => {
-      const type = this._typesById()[related.typeId];
-      const isDirected = !!type?.inverseLabel;
       // Whether this task stores a copy of the displayed fact. Matching on the
       // reading from this end (rather than rebuilding the holder's form) also
       // finds a copy a pre-canonicalization build left on the higher-ID end.
-      const isStoredHere = (task.relationships ?? []).some(
-        (relationship) =>
-          relationship.targetTaskId === related.task.id &&
-          relationship.typeId === related.typeId &&
-          readsInverse(relationship, isDirected) === related.isReversed,
-      );
+      // Stored ids resolve through the vocabulary, so a copy created before its
+      // type was merged into a collision winner still counts as this fact.
+      const isStoredHere = (task.relationships ?? []).some((relationship) => {
+        if (relationship.targetTaskId !== related.task.id) return false;
+        const storedType = this._typesById()[relationship.typeId];
+        return (
+          storedType?.id === related.typeId &&
+          readsInverse(relationship, !!storedType.inverseLabel) === related.isReversed
+        );
+      });
       // The icon marks a different project, like the related rows in task
       // lists: a same-project relation reads plain, no marker by its title.
       const project =
@@ -236,14 +238,15 @@ export class TaskRelatedTasksPanelComponent {
     const otherTaskId = row.related.task.id;
 
     if (row.isStoredHere) {
-      const relationships = (task.relationships ?? []).filter(
-        (relationship) =>
-          !(
-            relationship.targetTaskId === otherTaskId &&
-            relationship.typeId === row.typeId &&
-            getHolderRelationshipReading(relationship, isDirected) === row.isReversed
-          ),
-      );
+      const relationships = (task.relationships ?? []).filter((relationship) => {
+        if (relationship.targetTaskId !== otherTaskId) return true;
+        const storedType = this._typesById()[relationship.typeId];
+        if (!storedType) return true;
+        return !(
+          storedType.id === row.typeId &&
+          getHolderRelationshipReading(relationship, isDirected) === row.isReversed
+        );
+      });
       if (relationships.length !== (task.relationships ?? []).length) {
         this._taskService.update(task.id, { relationships });
       }
@@ -258,14 +261,15 @@ export class TaskRelatedTasksPanelComponent {
     // The holder's copy points back at this task and reads the fact the other
     // way round.
     const holderIsReversed = getOtherEndpointReading(isDirected, row.isReversed);
-    const relationships = (holder.relationships ?? []).filter(
-      (relationship) =>
-        !(
-          relationship.targetTaskId === task.id &&
-          relationship.typeId === row.typeId &&
-          getHolderRelationshipReading(relationship, isDirected) === holderIsReversed
-        ),
-    );
+    const relationships = (holder.relationships ?? []).filter((relationship) => {
+      if (relationship.targetTaskId !== task.id) return true;
+      const storedType = this._typesById()[relationship.typeId];
+      if (!storedType) return true;
+      return !(
+        storedType.id === row.typeId &&
+        getHolderRelationshipReading(relationship, isDirected) === holderIsReversed
+      );
+    });
     if (relationships.length !== (holder.relationships ?? []).length) {
       this._taskService.update(holder.id, { relationships });
     }

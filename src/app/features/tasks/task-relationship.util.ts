@@ -152,8 +152,10 @@ export const getRelatedTasksByTaskId = (
     if (viewerTaskId === relatedTask.id) return;
     const type = types[relationship.typeId];
     // Unknown type ids (deleted type, or a type from a newer client) are not
-    // displayed, but the stored relationship is kept.
+    // displayed, but the stored relationship is kept. A merged type resolves to
+    // its group's winner, so `type.id` is the vocabulary id to show and dedupe.
     if (!type) return;
+    const typeId = type.id;
 
     const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
     let seen = seenByTaskId.get(viewerTaskId);
@@ -161,11 +163,7 @@ export const getRelatedTasksByTaskId = (
       seen = new Set();
       seenByTaskId.set(viewerTaskId, seen);
     }
-    const key = taskRelationshipDedupeKey(
-      relatedTask.id,
-      relationship.typeId,
-      isReversed,
-    );
+    const key = taskRelationshipDedupeKey(relatedTask.id, typeId, isReversed);
     if (seen.has(key)) return;
     seen.add(key);
 
@@ -176,7 +174,7 @@ export const getRelatedTasksByTaskId = (
     }
     relatedTasks.push({
       task: relatedTask,
-      typeId: relationship.typeId,
+      typeId,
       isReversed,
       label: getTaskRelationshipLabel(type, isReversed),
     });
@@ -382,9 +380,11 @@ export const sanitizeTaskRelationships = ({
 
 /**
  * IDs the picker excludes for a new pick: targets already linked with the same
- * fact (same type and direction), read from both ends. Parent/subtask targets
- * are excluded as well, because relationships involving a subtask are hidden
- * from display. This is a picker/UX rule only; replay admission must stay
+ * fact (same type and direction), read from both ends. Stored copies resolve
+ * through `types`, so a relationship created before its type was merged into a
+ * label-collision winner still excludes the pick. Parent/subtask targets are
+ * excluded as well, because relationships involving a subtask are hidden from
+ * display. This is a picker/UX rule only; replay admission must stay
  * hierarchy-independent.
  */
 export const getUnlinkableTaskIds = ({
@@ -392,6 +392,7 @@ export const getUnlinkableTaskIds = ({
   type,
   isReversed,
   candidates,
+  types,
 }: {
   source: TaskRelationshipEndpoint & { relationships?: readonly TaskRelationship[] };
   type: TaskRelationshipType;
@@ -399,9 +400,8 @@ export const getUnlinkableTaskIds = ({
   candidates: readonly (TaskRelationshipEndpoint & {
     relationships?: readonly TaskRelationship[];
   })[];
+  types: TaskRelationshipTypeLookup;
 }): string[] => {
-  const isDirected = !!type.inverseLabel;
-
   return candidates
     .filter((target) => {
       const isExcludedByHierarchy =
@@ -417,16 +417,34 @@ export const getUnlinkableTaskIds = ({
       const sourceFacts = [
         ...(source.relationships ?? [])
           .filter((relationship) => relationship.targetTaskId === target.id)
-          .map((relationship) => ({
-            typeId: relationship.typeId,
-            isReversed: readsInverse(true, relationship, isDirected),
-          })),
+          .flatMap((relationship) => {
+            const resolved = types[relationship.typeId];
+            return resolved
+              ? [
+                  {
+                    typeId: resolved.id,
+                    isReversed: readsInverse(true, relationship, !!resolved.inverseLabel),
+                  },
+                ]
+              : [];
+          }),
         ...(target.relationships ?? [])
           .filter((relationship) => relationship.targetTaskId === source.id)
-          .map((relationship) => ({
-            typeId: relationship.typeId,
-            isReversed: readsInverse(false, relationship, isDirected),
-          })),
+          .flatMap((relationship) => {
+            const resolved = types[relationship.typeId];
+            return resolved
+              ? [
+                  {
+                    typeId: resolved.id,
+                    isReversed: readsInverse(
+                      false,
+                      relationship,
+                      !!resolved.inverseLabel,
+                    ),
+                  },
+                ]
+              : [];
+          }),
       ];
       return sourceFacts.some(
         (fact) => fact.typeId === type.id && fact.isReversed === isReversed,
@@ -459,13 +477,14 @@ export const getRelatedTasks = (
     if (task.id === taskId) return;
     const type = types[relationship.typeId];
     if (!type) return;
+    const typeId = type.id;
     const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
-    const key = taskRelationshipDedupeKey(task.id, relationship.typeId, isReversed);
+    const key = taskRelationshipDedupeKey(task.id, typeId, isReversed);
     if (seen.has(key)) return;
     seen.add(key);
     result.push({
       task,
-      typeId: relationship.typeId,
+      typeId,
       isReversed,
       label: getTaskRelationshipLabel(type, isReversed),
     });

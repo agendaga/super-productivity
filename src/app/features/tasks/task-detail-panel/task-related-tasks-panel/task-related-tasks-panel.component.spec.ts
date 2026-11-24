@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { Store } from '@ngrx/store';
 import { TranslateModule } from '@ngx-translate/core';
@@ -13,8 +13,9 @@ import { selectRelatedTasks } from '../../store/task-relationship.selectors';
 import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
-import { selectAllTaskRelationshipTypes } from '../../../task-relationship-type/store/task-relationship-type.reducer';
+import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
 import { initialTaskRelationshipTypeState } from '../../../task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/task-relationship-type.vocabulary';
 import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel.component';
 import { T } from '../../../../t.const';
 
@@ -31,6 +32,9 @@ class SelectTaskStubComponent {
 }
 
 const TYPES = initialTaskRelationshipTypeState.entities;
+const VOCABULARY = buildTaskRelationshipTypeVocabulary(
+  initialTaskRelationshipTypeState.ids.map((id) => TYPES[id]!),
+);
 
 const rel = (
   targetTaskId: string,
@@ -59,33 +63,29 @@ describe('TaskRelatedTasksPanelComponent', () => {
   const setup = async (
     tasks: Task[],
     sourceId: string,
-    archivedTasks: Task[] = [],
     projects: Project[] = [],
   ): Promise<void> => {
     const taskState = stateOf(tasks);
     const mockStore = {
-      select: (selector: unknown, props?: { taskId: string; archivedTasks?: Task[] }) =>
+      selectSignal: (selector: unknown) =>
+        selector === selectTaskRelationshipTypeVocabulary
+          ? signal(VOCABULARY)
+          : signal(undefined),
+      select: (selector: unknown, props?: { taskId: string }) =>
         selector === selectAllProjects
           ? of(projects)
           : selector === selectAllTasks
             ? of(tasks)
-            : selector === selectAllTaskRelationshipTypes
-              ? of(initialTaskRelationshipTypeState.ids.map((id) => TYPES[id]!))
-              : of(
-                  selectRelatedTasks.projector(
-                    taskState,
-                    TYPES,
-                    props ?? { taskId: sourceId },
-                  ),
+            : of(
+                selectRelatedTasks.projector(
+                  taskState,
+                  VOCABULARY,
+                  props ?? { taskId: sourceId },
                 ),
+              ),
       dispatch: () => undefined,
     };
-    mockTaskService = jasmine.createSpyObj('TaskService', [
-      'update',
-      'add',
-      'getArchivedTasks',
-    ]);
-    mockTaskService.getArchivedTasks.and.returnValue(Promise.resolve(archivedTasks));
+    mockTaskService = jasmine.createSpyObj('TaskService', ['update', 'add']);
     mockNavigate = jasmine.createSpyObj('NavigateToTaskService', ['navigate']);
 
     await TestBed.configureTestingModule({
@@ -170,7 +170,6 @@ describe('TaskRelatedTasksPanelComponent', () => {
         createMockTask({ id: 'c', title: 'SamePlace', projectId: 'p1' }),
       ],
       'a',
-      [],
       [otherProject],
     );
 
@@ -442,17 +441,18 @@ describe('TaskRelatedTasksPanelComponent', () => {
     expect(mockTaskService.update).toHaveBeenCalledWith('a', { relationships: [] });
   });
 
-  it('omits archived-style targets and leaves their stored relationship untouched', async () => {
+  it('omits a target that is not among live tasks and keeps the stored relationship', async () => {
+    // An archived (or otherwise not-loaded) target has no live entity, so the
+    // row is hidden; the stored relationship stays for the archive to carry.
     const source = createMockTask({
       id: 'a',
       title: 'Source',
       relationships: [rel('c', 'blocks')],
     });
-    await setup([source], 'a', [createMockTask({ id: 'c', title: 'Old' })]);
+    await setup([source], 'a');
 
     expect(rows()).toHaveSize(0);
     expect(source.relationships).toEqual([rel('c', 'blocks')]);
-    expect(mockTaskService.getArchivedTasks).not.toHaveBeenCalled();
   });
 
   describe('creating a task from the picker', () => {

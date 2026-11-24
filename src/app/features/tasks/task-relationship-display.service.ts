@@ -14,7 +14,7 @@ import {
   getRelatedTasksByTaskId,
   TaskRelationshipLabel,
 } from './task-relationship.util';
-import { selectTaskRelationshipTypeEntities } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { selectTaskRelationshipTypeVocabulary } from '../task-relationship-type/store/task-relationship-type.reducer';
 
 const EMPTY_RELATIONS: RelatedTask[] = [];
 
@@ -38,13 +38,15 @@ const areSameRelations = (
 export class TaskRelationshipDisplayService {
   private readonly _store = inject(Store);
   private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
-  private readonly _types = this._store.selectSignal(selectTaskRelationshipTypeEntities);
+  private readonly _vocabulary = this._store.selectSignal(
+    selectTaskRelationshipTypeVocabulary,
+  );
 
   readonly projects = this._store.selectSignal(selectAllProjects);
 
   private _relatedTasksByTaskId = getRelatedTasksByTaskId(
     this._taskState(),
-    this._types(),
+    this._vocabulary().typeByTypeId,
   );
   private readonly _taskRelationsById = new Map<
     string,
@@ -54,8 +56,11 @@ export class TaskRelationshipDisplayService {
   constructor() {
     effect(() => {
       const taskState = this._taskState();
-      const types = this._types();
-      this._relatedTasksByTaskId = getRelatedTasksByTaskId(taskState, types);
+      const vocabulary = this._vocabulary();
+      this._relatedTasksByTaskId = getRelatedTasksByTaskId(
+        taskState,
+        vocabulary.typeByTypeId,
+      );
       this._taskRelationsById.forEach((taskRelations, taskId) => {
         if (!taskState.entities[taskId]) {
           // Prune the signal of a task that left the task state (deleted):

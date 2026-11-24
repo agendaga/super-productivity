@@ -83,22 +83,60 @@ describe('taskRelationshipTypeReducer', () => {
       expect(result.ids).toContain('custom');
     });
 
-    it('updates a type', () => {
+    it('replaces a type with its complete edited definition', () => {
       const result = taskRelationshipTypeReducer(
         undefined,
         TaskRelationshipTypeActions.updateTaskRelationshipType({
           taskRelationshipType: {
             id: 'blocks',
-            changes: { forwardLabel: 'blockiert', inverseLabel: 'blockiert von' },
+            forwardLabel: 'blockiert',
+            inverseLabel: 'blockiert von',
+            modified: 5,
           },
         }),
       );
 
       expect(result.entities['blocks']).toEqual({
-        ...DEFAULT_TASK_RELATIONSHIP_TYPES[1],
+        id: 'blocks',
         forwardLabel: 'blockiert',
         inverseLabel: 'blockiert von',
+        modified: 5,
       });
+    });
+
+    it('clears the inverse label when the new definition is symmetric', () => {
+      const result = taskRelationshipTypeReducer(
+        undefined,
+        TaskRelationshipTypeActions.updateTaskRelationshipType({
+          taskRelationshipType: {
+            id: 'blocks',
+            forwardLabel: 'blocks',
+            modified: 5,
+          },
+        }),
+      );
+
+      expect(result.entities['blocks']).toEqual({
+        id: 'blocks',
+        forwardLabel: 'blocks',
+        modified: 5,
+      });
+    });
+
+    it('recreates an absent type from a full update', () => {
+      const before = taskRelationshipTypeReducer(
+        undefined,
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'blocks' }),
+      );
+      const after = taskRelationshipTypeReducer(
+        before,
+        TaskRelationshipTypeActions.updateTaskRelationshipType({
+          taskRelationshipType: createType('blocks', { modified: 9 }),
+        }),
+      );
+
+      expect(after.entities['blocks']).toEqual(createType('blocks', { modified: 9 }));
+      expect(after.ids).toContain('blocks');
     });
 
     it('deletes a default type', () => {
@@ -111,16 +149,24 @@ describe('taskRelationshipTypeReducer', () => {
       expect(result.entities['related-to']).toBeUndefined();
     });
 
-    it('ignores an update for an unknown id', () => {
-      const before = taskRelationshipTypeReducer(undefined, { type: 'UNKNOWN' });
-      const after = taskRelationshipTypeReducer(
-        before,
-        TaskRelationshipTypeActions.updateTaskRelationshipType({
-          taskRelationshipType: { id: 'missing', changes: { forwardLabel: 'x' } },
+    it('deletes every id of a merged group', () => {
+      const withCustom = taskRelationshipTypeReducer(
+        undefined,
+        TaskRelationshipTypeActions.addTaskRelationshipType({
+          taskRelationshipType: createType('custom'),
+        }),
+      );
+      const result = taskRelationshipTypeReducer(
+        withCustom,
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({
+          id: 'blocks',
+          additionalIds: ['custom'],
         }),
       );
 
-      expect(after).toEqual(before);
+      expect(result.ids).toEqual(['related-to', 'causes']);
+      expect(result.entities['blocks']).toBeUndefined();
+      expect(result.entities['custom']).toBeUndefined();
     });
   });
 
@@ -140,7 +186,7 @@ describe('taskRelationshipTypeReducer', () => {
       });
       expect(
         TaskRelationshipTypeActions.updateTaskRelationshipType({
-          taskRelationshipType: { id: 'custom', changes: { forwardLabel: 'x' } },
+          taskRelationshipType: createType('custom'),
         }).meta,
       ).toEqual({
         isPersistent: true,

@@ -26,11 +26,8 @@ import {
 } from '../../tasks/task-relationship.util';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { TaskRelationshipTypeService } from '../task-relationship-type.service';
-import {
-  sortTaskRelationshipTypes,
-  TaskRelationshipTypeDraft,
-} from '../task-relationship-type.util';
-import { selectAllTaskRelationshipTypes } from '../store/task-relationship-type.reducer';
+import { TaskRelationshipTypeDraft } from '../task-relationship-type.util';
+import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship-type.reducer';
 import {
   DialogTaskRelationshipTypeComponent,
   TaskRelationshipTypeDialogData,
@@ -68,18 +65,25 @@ export class RelationshipTypeSettingsComponent {
 
   readonly T = T;
 
-  private readonly _types = this._store.selectSignal(selectAllTaskRelationshipTypes);
+  private readonly _vocabulary = this._store.selectSignal(
+    selectTaskRelationshipTypeVocabulary,
+  );
   private readonly _liveUsage = this._store.selectSignal(
     selectRelationshipTypeUsageByTypeId,
   );
-  private readonly _archivedUsage = signal<ReadonlyMap<string, number>>(new Map());
+  private readonly _archivedUsageByStoredTypeId = signal<ReadonlyMap<string, number>>(
+    new Map(),
+  );
 
-  readonly types = computed(() => sortTaskRelationshipTypes(this._types()));
+  readonly types = computed(() => this._vocabulary().types);
 
   readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
     const merged = new Map(this._liveUsage());
-    this._archivedUsage().forEach((count, typeId) => {
-      merged.set(typeId, (merged.get(typeId) ?? 0) + count);
+    const winnerIdByTypeId = this._vocabulary().winnerIdByTypeId;
+    this._archivedUsageByStoredTypeId().forEach((count, typeId) => {
+      const winnerId = winnerIdByTypeId.get(typeId);
+      if (!winnerId) return;
+      merged.set(winnerId, (merged.get(winnerId) ?? 0) + count);
     });
     return merged;
   });
@@ -98,7 +102,7 @@ export class RelationshipTypeSettingsComponent {
             usage.set(relationship.typeId, (usage.get(relationship.typeId) ?? 0) + 1);
           }
         }
-        this._archivedUsage.set(usage);
+        this._archivedUsageByStoredTypeId.set(usage);
       })
       .catch(() => {
         // A missing archive must not break settings; live usage still gates.
@@ -114,13 +118,13 @@ export class RelationshipTypeSettingsComponent {
   }
 
   addType(): void {
-    this._openDialog({ types: this._types(), isDirectionLocked: false });
+    this._openDialog({ types: this._vocabulary().types, isDirectionLocked: false });
   }
 
   editType(type: TaskRelationshipType): void {
     this._openDialog({
       type,
-      types: this._types(),
+      types: this._vocabulary().types,
       isDirectionLocked: this.usageCount(type.id) > 0,
     });
   }
@@ -141,7 +145,12 @@ export class RelationshipTypeSettingsComponent {
       .afterClosed()
       .pipe(takeUntilDestroyed(this._destroyRef))
       .subscribe((isConfirmed) => {
-        if (isConfirmed === true) this._typeService.deleteType(type.id);
+        if (isConfirmed === true) {
+          const additionalIds = (
+            this._vocabulary().idsByGroupId.get(type.id) ?? []
+          ).filter((id) => id !== type.id);
+          this._typeService.deleteType(type.id, additionalIds);
+        }
       });
   }
 
@@ -157,7 +166,7 @@ export class RelationshipTypeSettingsComponent {
       .subscribe((draft) => {
         if (!draft) return;
         if (data.type) {
-          this._typeService.updateType(data.type.id, draft);
+          this._typeService.updateType(data.type, draft);
         } else {
           this._typeService.addType(draft);
         }
