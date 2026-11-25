@@ -4,6 +4,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { of, Subject } from 'rxjs';
 import { PlannerTaskComponent } from './planner-task.component';
 import { TaskService } from '../../tasks/task.service';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { DEFAULT_TASK, TaskCopy, TaskReminderOptionId } from '../../tasks/task.model';
 import { DoneToggleComponent } from '../../../ui/done-toggle/done-toggle.component';
 import { MsToStringPipe } from '../../../ui/duration/ms-to-string.pipe';
@@ -121,6 +122,13 @@ describe('PlannerTaskComponent', () => {
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
         { provide: TaskService, useValue: taskServiceMock },
+        {
+          provide: TaskBlockingService,
+          useValue: {
+            confirmComplete: () => of(true),
+            isEnabled: () => true,
+          },
+        },
         {
           provide: GlobalConfigService,
           useValue: {

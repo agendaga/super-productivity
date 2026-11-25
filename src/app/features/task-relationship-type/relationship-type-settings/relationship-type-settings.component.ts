@@ -12,12 +12,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
+import { MatSlideToggle } from '@angular/material/slide-toggle';
 import { MatTooltip } from '@angular/material/tooltip';
 import { Store } from '@ngrx/store';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { T } from '../../../t.const';
 import { CollapsibleComponent } from '../../../ui/collapsible/collapsible.component';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
+import { GlobalConfigService } from '../../config/global-config.service';
 import { TaskArchiveService } from '../../archive/task-archive.service';
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
 import {
@@ -25,6 +27,7 @@ import {
   TaskRelationshipLabel,
 } from '../../tasks/task-relationship.util';
 import { TaskRelationshipType } from '../task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../task-relationship-type.const';
 import { TaskRelationshipTypeService } from '../task-relationship-type.service';
 import { TaskRelationshipTypeDraft } from '../task-relationship-type.util';
 import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship-type.reducer';
@@ -49,6 +52,7 @@ import {
     MatButton,
     MatIconButton,
     MatIcon,
+    MatSlideToggle,
     MatTooltip,
   ],
 })
@@ -57,6 +61,7 @@ export class RelationshipTypeSettingsComponent {
   private readonly _matDialog = inject(MatDialog);
   private readonly _typeService = inject(TaskRelationshipTypeService);
   private readonly _taskArchiveService = inject(TaskArchiveService);
+  private readonly _globalConfigService = inject(GlobalConfigService);
   private readonly _translate = inject(TranslateService);
   private readonly _destroyRef = inject(DestroyRef);
 
@@ -75,7 +80,18 @@ export class RelationshipTypeSettingsComponent {
     new Map(),
   );
 
-  readonly types = computed(() => this._vocabulary().types);
+  /** Whether the built-in `blocked by` kind is offered and enforced. */
+  readonly isBlockingEnabled = computed(
+    () =>
+      this._globalConfigService.appFeatures().isBlockedByRelationshipsEnabled !== false,
+  );
+
+  /** User-managed types only: the built-in kind has no editable row. */
+  readonly types = computed(() =>
+    this._vocabulary().types.filter(
+      (type) => type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+    ),
+  );
 
   readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
     const merged = new Map(this._liveUsage());
@@ -111,6 +127,12 @@ export class RelationshipTypeSettingsComponent {
 
   usageCount(typeId: string): number {
     return this.usageByTypeId().get(typeId) ?? 0;
+  }
+
+  setBlockingEnabled(isEnabled: boolean): void {
+    this._globalConfigService.updateSection('appFeatures', {
+      isBlockedByRelationshipsEnabled: isEnabled,
+    });
   }
 
   label(type: TaskRelationshipType, isInverse: boolean): TaskRelationshipLabel {

@@ -4,6 +4,19 @@
   [isIconBefore]="true"
   [title]="T.F.TASK.RELATED_TASKS.SETTINGS_TITLE | translate"
 >
+  <div class="relationship-types__blocking">
+    <mat-slide-toggle
+      class="blocked-by-toggle"
+      [checked]="isBlockingEnabled()"
+      (change)="setBlockingEnabled($event.checked)"
+    >
+      {{ T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE | translate }}
+    </mat-slide-toggle>
+    <p class="relationship-types__hint">
+      {{ T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE_HINT | translate }}
+    </p>
+  </div>
+
   <p class="relationship-types__hint">
     {{ T.F.TASK.RELATED_TASKS.SETTINGS_HINT | translate }}
   </p>

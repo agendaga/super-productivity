@@ -9,16 +9,15 @@ import {
 } from '../../op-log/model/model-config';
 import { createValidAppData } from '../../op-log/validation/state-validity-test-utils';
 import { initialTaskRelationshipTypeState } from './store/task-relationship-type.reducer';
-import { DEFAULT_TASK_RELATIONSHIP_TYPES } from './task-relationship-type.const';
 import { TaskRelationshipTypeState } from './task-relationship-type.model';
 
 /**
- * Where the default vocabulary is seeded, and why old data still boots.
+ * Where the vocabulary slice is seeded, and why old data still boots.
  *
  * The slice ships as `defaultData` in `MODEL_CONFIGS`, so every path that fills
  * absent model slices uses it. The store's own initial state uses the same
  * object, which covers the third path — a hydration snapshot written before the
- * slice existed.
+ * slice existed. Both are empty: the blocking kind is code-owned, not a row.
  */
 describe('taskRelationshipType model config', () => {
   const withoutSlice = (): AppDataComplete => {
@@ -27,24 +26,22 @@ describe('taskRelationshipType model config', () => {
     return data;
   };
 
-  it('ships the default vocabulary as the model default', () => {
+  it('ships an empty user vocabulary as the model default', () => {
     const cfg = MODEL_CONFIGS.taskRelationshipType;
 
     expect(cfg.isMainFileModel).toBe(true);
     expect(cfg.repair).toBeDefined();
     expect(cfg.defaultData).toEqual(initialTaskRelationshipTypeState);
-    expect(cfg.defaultData?.ids).toEqual(
-      DEFAULT_TASK_RELATIONSHIP_TYPES.map((type) => type.id),
-    );
+    expect(cfg.defaultData?.ids).toEqual([]);
   });
 
-  it('seeds the defaults into data written before the slice existed', () => {
+  it('seeds an empty slice into data written before the slice existed', () => {
     const filled = withDefaultModelSlices(withoutSlice());
 
     expect(filled.taskRelationshipType).toEqual(initialTaskRelationshipTypeState);
   });
 
-  it('never overwrites a persisted slice, so deleted defaults stay deleted', () => {
+  it('never overwrites a persisted slice, so user types stay as they are', () => {
     const emptySlice: TaskRelationshipTypeState = { ids: [], entities: {} };
     const data = { ...withoutSlice(), taskRelationshipType: emptySlice };
 

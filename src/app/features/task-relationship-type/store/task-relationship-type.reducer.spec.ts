@@ -11,7 +11,7 @@ import {
   TaskRelationshipTypeState,
 } from '../task-relationship-type.model';
 import {
-  DEFAULT_TASK_RELATIONSHIP_TYPES,
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
   LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL,
   LegacyTaskRelationshipLabel,
 } from '../task-relationship-type.const';
@@ -40,32 +40,22 @@ const createStateWithTypes = (types: TaskRelationshipType[]): TaskRelationshipTy
 
 describe('taskRelationshipTypeReducer', () => {
   describe('initial state', () => {
-    it('seeds the default vocabulary', () => {
+    it('starts with an empty user vocabulary', () => {
       const result = taskRelationshipTypeReducer(undefined, { type: 'UNKNOWN' });
 
-      expect(result.ids).toEqual(DEFAULT_TASK_RELATIONSHIP_TYPES.map((t) => t.id));
-      expect(result.ids).toEqual(['related-to', 'blocks', 'causes']);
-      for (const type of DEFAULT_TASK_RELATIONSHIP_TYPES) {
-        expect(result.entities[type.id]).toEqual(type);
-      }
-    });
-
-    it('marks only the directed defaults with an inverse label', () => {
-      const result = taskRelationshipTypeReducer(undefined, { type: 'UNKNOWN' });
-
-      expect(result.entities['related-to']?.inverseLabel).toBeUndefined();
-      expect(result.entities['blocks']?.inverseLabel).toBe('blocked by');
-      expect(result.entities['causes']?.inverseLabel).toBe('caused by');
+      expect(result.ids).toEqual([]);
+      expect(result.entities).toEqual({});
     });
 
     it('keeps the initial state stable when a reducer starts from it', () => {
+      const seed = createStateWithTypes([createType('custom')]);
       const after = taskRelationshipTypeReducer(
-        initialTaskRelationshipTypeState,
-        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'blocks' }),
+        seed,
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'custom' }),
       );
 
-      expect(after.ids).not.toContain('blocks');
-      expect(initialTaskRelationshipTypeState.ids).toContain('blocks');
+      expect(after.ids).not.toContain('custom');
+      expect(seed.ids).toContain('custom');
     });
   });
 
@@ -85,10 +75,10 @@ describe('taskRelationshipTypeReducer', () => {
 
     it('replaces a type with its complete edited definition', () => {
       const result = taskRelationshipTypeReducer(
-        undefined,
+        createStateWithTypes([createType('depends-on')]),
         TaskRelationshipTypeActions.updateTaskRelationshipType({
           taskRelationshipType: {
-            id: 'blocks',
+            id: 'depends-on',
             forwardLabel: 'blockiert',
             inverseLabel: 'blockiert von',
             modified: 5,
@@ -96,8 +86,8 @@ describe('taskRelationshipTypeReducer', () => {
         }),
       );
 
-      expect(result.entities['blocks']).toEqual({
-        id: 'blocks',
+      expect(result.entities['depends-on']).toEqual({
+        id: 'depends-on',
         forwardLabel: 'blockiert',
         inverseLabel: 'blockiert von',
         modified: 5,
@@ -106,19 +96,19 @@ describe('taskRelationshipTypeReducer', () => {
 
     it('clears the inverse label when the new definition is symmetric', () => {
       const result = taskRelationshipTypeReducer(
-        undefined,
+        createStateWithTypes([createType('depends-on')]),
         TaskRelationshipTypeActions.updateTaskRelationshipType({
           taskRelationshipType: {
-            id: 'blocks',
-            forwardLabel: 'blocks',
+            id: 'depends-on',
+            forwardLabel: 'blockiert',
             modified: 5,
           },
         }),
       );
 
-      expect(result.entities['blocks']).toEqual({
-        id: 'blocks',
-        forwardLabel: 'blocks',
+      expect(result.entities['depends-on']).toEqual({
+        id: 'depends-on',
+        forwardLabel: 'blockiert',
         modified: 5,
       });
     });
@@ -126,47 +116,47 @@ describe('taskRelationshipTypeReducer', () => {
     it('recreates an absent type from a full update', () => {
       const before = taskRelationshipTypeReducer(
         undefined,
-        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'blocks' }),
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({
+          id: 'depends-on',
+        }),
       );
       const after = taskRelationshipTypeReducer(
         before,
         TaskRelationshipTypeActions.updateTaskRelationshipType({
-          taskRelationshipType: createType('blocks', { modified: 9 }),
+          taskRelationshipType: createType('depends-on', { modified: 9 }),
         }),
       );
 
-      expect(after.entities['blocks']).toEqual(createType('blocks', { modified: 9 }));
-      expect(after.ids).toContain('blocks');
+      expect(after.entities['depends-on']).toEqual(
+        createType('depends-on', { modified: 9 }),
+      );
+      expect(after.ids).toContain('depends-on');
     });
 
-    it('deletes a default type', () => {
+    it('deletes a user type without touching the others', () => {
+      const state = createStateWithTypes([createType('a'), createType('b')]);
       const result = taskRelationshipTypeReducer(
-        undefined,
-        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'related-to' }),
+        state,
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({ id: 'a' }),
       );
 
-      expect(result.ids).toEqual(['blocks', 'causes']);
-      expect(result.entities['related-to']).toBeUndefined();
+      expect(result.ids).toEqual(['b']);
+      expect(result.entities['a']).toBeUndefined();
     });
 
     it('deletes every id of a merged group', () => {
-      const withCustom = taskRelationshipTypeReducer(
-        undefined,
-        TaskRelationshipTypeActions.addTaskRelationshipType({
-          taskRelationshipType: createType('custom'),
-        }),
-      );
+      const state = createStateWithTypes([createType('winner'), createType('merged')]);
       const result = taskRelationshipTypeReducer(
-        withCustom,
+        state,
         TaskRelationshipTypeActions.deleteTaskRelationshipType({
-          id: 'blocks',
-          additionalIds: ['custom'],
+          id: 'winner',
+          additionalIds: ['merged'],
         }),
       );
 
-      expect(result.ids).toEqual(['related-to', 'causes']);
-      expect(result.entities['blocks']).toBeUndefined();
-      expect(result.entities['custom']).toBeUndefined();
+      expect(result.ids).toEqual([]);
+      expect(result.entities['winner']).toBeUndefined();
+      expect(result.entities['merged']).toBeUndefined();
     });
   });
 
@@ -206,7 +196,7 @@ describe('taskRelationshipTypeReducer', () => {
   });
 
   describe('loadAllData', () => {
-    it('keeps the seeded defaults when the persisted data predates the slice', () => {
+    it('keeps the initial (empty) state when the persisted data predates the slice', () => {
       const result = taskRelationshipTypeReducer(
         undefined,
         loadAllData({ appDataComplete: {} as AppDataCompleteLegacy }),
@@ -230,7 +220,7 @@ describe('taskRelationshipTypeReducer', () => {
       expect(result.entities).toEqual({ custom: types[0] });
     });
 
-    it('does not resurrect deleted defaults from an empty slice', () => {
+    it('does not resurrect a user-deleted type from an empty slice', () => {
       const result = taskRelationshipTypeReducer(
         undefined,
         loadAllData({
@@ -244,8 +234,8 @@ describe('taskRelationshipTypeReducer', () => {
       expect(result.entities).toEqual({});
     });
 
-    it('keeps a default the user deleted while loading the rest', () => {
-      const state = createStateWithTypes([DEFAULT_TASK_RELATIONSHIP_TYPES[1]]);
+    it('keeps the user types a persisted slice contains while loading the rest', () => {
+      const state = createStateWithTypes([createType('depends-on')]);
       const result = taskRelationshipTypeReducer(
         undefined,
         loadAllData({
@@ -255,7 +245,7 @@ describe('taskRelationshipTypeReducer', () => {
         }),
       );
 
-      expect(result.ids).toEqual(['blocks']);
+      expect(result.ids).toEqual(['depends-on']);
     });
   });
 
@@ -279,7 +269,7 @@ describe('taskRelationshipTypeReducer', () => {
     });
   });
 
-  describe('default vocabulary covers the pre-type-id labels', () => {
+  describe('legacy label mapping', () => {
     const LEGACY_LABELS: LegacyTaskRelationshipLabel[] = [
       'related to',
       'blocks',
@@ -288,18 +278,29 @@ describe('taskRelationshipTypeReducer', () => {
       'caused by',
     ];
 
-    it('maps every stored label literal onto a seeded default type', () => {
+    it('maps every stored label literal onto a stable type id', () => {
+      for (const label of LEGACY_LABELS) {
+        expect(LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label]).toBeTruthy();
+      }
+    });
+
+    it('resolves the blocking labels to the code-owned kind, not a stored row', () => {
+      for (const label of ['blocks', 'blocked by'] as const) {
+        const id = LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label];
+        expect(id).toBe(BLOCKING_TASK_RELATIONSHIP_TYPE.id);
+        expect([
+          BLOCKING_TASK_RELATIONSHIP_TYPE.forwardLabel,
+          BLOCKING_TASK_RELATIONSHIP_TYPE.inverseLabel,
+        ]).toContain(label);
+      }
+    });
+
+    it('maps the removed default labels to ids with no stored definition', () => {
       const state = taskRelationshipTypeReducer(undefined, { type: 'UNKNOWN' });
 
-      for (const label of LEGACY_LABELS) {
+      for (const label of ['related to', 'causes', 'caused by'] as const) {
         const id = LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label];
-        const type = state.entities[id];
-
-        expect(type)
-          .withContext(`no default type seeded for legacy label "${label}"`)
-          .toBeDefined();
-        const labels = [type?.forwardLabel, type?.inverseLabel];
-        expect(labels).toContain(label);
+        expect(state.entities[id]).toBeUndefined();
       }
     });
   });

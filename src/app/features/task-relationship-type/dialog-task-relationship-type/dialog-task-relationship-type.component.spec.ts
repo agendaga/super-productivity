@@ -4,13 +4,14 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { TranslateModule } from '@ngx-translate/core';
 import { DialogTaskRelationshipTypeComponent } from './dialog-task-relationship-type.component';
 import { TaskRelationshipType } from '../task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../task-relationship-type.const';
 import { T } from '../../../t.const';
 
-const BLOCKS: TaskRelationshipType = {
-  id: 'blocks',
-  forwardLabel: 'blocks',
-  inverseLabel: 'blocked by',
-  modified: 0,
+const USER_TYPE: TaskRelationshipType = {
+  id: 'depends-on',
+  forwardLabel: 'depends on',
+  inverseLabel: 'depended on',
+  modified: 1,
 };
 
 const setup = async (
@@ -34,7 +35,7 @@ const setup = async (
       {
         provide: MAT_DIALOG_DATA,
         useValue: {
-          types: [BLOCKS],
+          types: [BLOCKING_TASK_RELATIONSHIP_TYPE, USER_TYPE],
           isDirectionLocked: false,
           ...data,
         },
@@ -51,7 +52,7 @@ describe('DialogTaskRelationshipTypeComponent', () => {
   it('adds a symmetric type by default', async () => {
     const { fixture, close } = await setup();
     const component = fixture.componentInstance;
-    component.forwardLabel.set('depends on');
+    component.forwardLabel.set('enables');
     component.onLabelChange();
     fixture.detectChanges();
 
@@ -64,27 +65,27 @@ describe('DialogTaskRelationshipTypeComponent', () => {
     expect(save.disabled).toBe(false);
     save.click();
 
-    expect(close).toHaveBeenCalledOnceWith({ forwardLabel: 'depends on' });
+    expect(close).toHaveBeenCalledOnceWith({ forwardLabel: 'enables' });
   });
 
   it('adds a directed type with both labels', async () => {
     const { fixture, close } = await setup();
     const component = fixture.componentInstance;
     component.onDirectedChange(true);
-    component.forwardLabel.set('enables');
-    component.inverseLabel.set('enabled by');
+    component.forwardLabel.set('requires');
+    component.inverseLabel.set('required by');
     component.onLabelChange();
     fixture.detectChanges();
 
     fixture.nativeElement.querySelector('.relationship-type-dialog__save').click();
 
     expect(close).toHaveBeenCalledOnceWith({
-      forwardLabel: 'enables',
-      inverseLabel: 'enabled by',
+      forwardLabel: 'requires',
+      inverseLabel: 'required by',
     });
   });
 
-  it('blocks a duplicate label before dispatch and shows the error', async () => {
+  it('rejects a label the built-in blocking kind already uses', async () => {
     const { fixture, close } = await setup();
     const component = fixture.componentInstance;
     component.forwardLabel.set('BLOCKED  BY');
@@ -113,11 +114,11 @@ describe('DialogTaskRelationshipTypeComponent', () => {
   });
 
   it('starts with the edited type and keeps its direction when it is used', async () => {
-    const { fixture } = await setup({ type: BLOCKS, isDirectionLocked: true });
+    const { fixture } = await setup({ type: USER_TYPE, isDirectionLocked: true });
     const component = fixture.componentInstance;
 
-    expect(component.forwardLabel()).toBe('blocks');
-    expect(component.inverseLabel()).toBe('blocked by');
+    expect(component.forwardLabel()).toBe('depends on');
+    expect(component.inverseLabel()).toBe('depended on');
     expect(component.isDirected()).toBe(true);
     const directed = fixture.nativeElement.querySelector(
       '.relationship-type-dialog__directed input',
@@ -132,7 +133,7 @@ describe('DialogTaskRelationshipTypeComponent', () => {
     const { fixture } = await setup();
     const component = fixture.componentInstance;
     component.onDirectedChange(true);
-    component.forwardLabel.set('enables');
+    component.forwardLabel.set('requires');
     fixture.detectChanges();
 
     expect(component.errorKey()).toBe(T.F.TASK.RELATED_TASKS.INVERSE_LABEL_REQUIRED);

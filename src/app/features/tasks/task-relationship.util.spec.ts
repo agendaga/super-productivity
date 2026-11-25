@@ -1,32 +1,42 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { Task, TaskState } from './task.model';
 import {
+  buildTaskRelationshipPickerOptions,
   createRelatedTaskId,
+  getBlockingTasks,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
   getTaskRelationshipLabel,
   normalizeTaskRelationship,
   sanitizeTaskRelationships,
+  TaskRelationshipTypeLookup,
 } from './task-relationship.util';
 import { TaskRelationshipType } from '../task-relationship-type/task-relationship-type.model';
-import { initialTaskRelationshipTypeState } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../task-relationship-type/task-relationship-type.const';
 
-const TYPES = initialTaskRelationshipTypeState.entities;
-const DIRECTED: TaskRelationshipType = {
-  id: 'blocks',
-  forwardLabel: 'blocks',
-  inverseLabel: 'blocked by',
-  modified: 0,
-};
+const DIRECTED: TaskRelationshipType = BLOCKING_TASK_RELATIONSHIP_TYPE;
 const SYMMETRIC: TaskRelationshipType = {
   id: 'related-to',
   forwardLabel: 'related to',
+  modified: 0,
+};
+const CAUSES: TaskRelationshipType = {
+  id: 'causes',
+  forwardLabel: 'causes',
+  inverseLabel: 'caused by',
   modified: 0,
 };
 const CUSTOM: TaskRelationshipType = {
   id: 'depends-on',
   forwardLabel: 'depends on',
   modified: 1,
+};
+
+const TYPES: TaskRelationshipTypeLookup = {
+  [DIRECTED.id]: DIRECTED,
+  [SYMMETRIC.id]: SYMMETRIC,
+  [CAUSES.id]: CAUSES,
+  [CUSTOM.id]: CUSTOM,
 };
 
 const stateOf = (tasks: Task[]): TaskState => ({
@@ -144,11 +154,16 @@ describe('getTaskRelationshipLabel', () => {
     expect(getTaskRelationshipLabel(renamed, false)).toEqual({ text: 'enables' });
   });
 
-  it('renders a symmetric type the same from both ends', () => {
+  it('renders a symmetric user type the same from both ends, verbatim', () => {
     const forward = getTaskRelationshipLabel(SYMMETRIC, false);
 
-    expect(forward.key).toBeTruthy();
+    expect(forward).toEqual({ text: 'related to' });
     expect(getTaskRelationshipLabel(SYMMETRIC, true)).toEqual(forward);
+  });
+
+  it('translates the built-in blocking labels in both directions', () => {
+    expect(getTaskRelationshipLabel(DIRECTED, false).key).toBeTruthy();
+    expect(getTaskRelationshipLabel(DIRECTED, true).key).toBeTruthy();
   });
 
   it('renders a custom label verbatim', () => {
@@ -218,6 +233,83 @@ describe('sanitizeTaskRelationships', () => {
         requested: [{ targetTaskId: 'z', type: 'unknown label' }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('getBlockingTasks', () => {
+  it('returns the unfinished task that blocks from the stored forward link', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocker',
+        relationships: [{ targetTaskId: 'waiting', typeId: 'blocks' }],
+      }),
+      createMockTask({ id: 'waiting' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting').map((task) => task.id)).toEqual([
+      'blocker',
+    ]);
+  });
+
+  it('reads the link from the waiting task as well', () => {
+    const state = stateOf([
+      createMockTask({ id: 'blocker' }),
+      createMockTask({
+        id: 'waiting',
+        relationships: [{ targetTaskId: 'blocker', typeId: 'blocks', reversed: true }],
+      }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting').map((task) => task.id)).toEqual([
+      'blocker',
+    ]);
+  });
+
+  it('stops blocking when the blocker is done', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocker',
+        isDone: true,
+        relationships: [{ targetTaskId: 'waiting', typeId: 'blocks' }],
+      }),
+      createMockTask({ id: 'waiting' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting')).toEqual([]);
+  });
+
+  it('ignores the inverse direction and other relationship types', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocked',
+        relationships: [{ targetTaskId: 'viewer', typeId: 'blocks', reversed: true }],
+      }),
+      createMockTask({
+        id: 'related',
+        relationships: [{ targetTaskId: 'viewer', typeId: 'related-to' }],
+      }),
+      createMockTask({ id: 'viewer' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'viewer')).toEqual([]);
+  });
+});
+
+describe('buildTaskRelationshipPickerOptions', () => {
+  it('offers the built-in blocking kind by default', () => {
+    expect(
+      buildTaskRelationshipPickerOptions([SYMMETRIC, DIRECTED]).map(
+        (option) => option.key,
+      ),
+    ).toEqual(['blocks:f', 'blocks:r', 'related-to:f']);
+  });
+
+  it('hides the built-in kind when blocking is switched off', () => {
+    expect(
+      buildTaskRelationshipPickerOptions([SYMMETRIC, DIRECTED], {
+        isIncludeBlocking: false,
+      }).map((option) => option.key),
+    ).toEqual(['related-to:f']);
   });
 });
 

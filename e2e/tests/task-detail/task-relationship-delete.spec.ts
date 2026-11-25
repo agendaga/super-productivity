@@ -3,6 +3,7 @@ import { type Page } from '@playwright/test';
 import { expect, test } from '../../fixtures/test.fixture';
 import { cssSelectors } from '../../constants/selectors';
 import { enableRelatedTasks } from '../../utils/app-features';
+import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-types';
 
 const { DETAIL_PANEL } = cssSelectors;
 
@@ -64,6 +65,9 @@ test.describe('Task relationships: deleting a related task', () => {
     await workViewPage.waitForTaskList();
     // Related tasks is opt-in; the suite starts with it off (see app-features.ts).
     await enableRelatedTasks(page);
+    // A symmetric user type, not the built-in blocking kind: this spec is about
+    // delete/undo, so it wants a link without direction.
+    await addRelationshipType(page, RELATED_TO_TYPE);
     await workViewPage.addTask('Link source');
     await workViewPage.addTask('Link target');
 
@@ -75,6 +79,9 @@ test.describe('Task relationships: deleting a related task', () => {
       .click();
     const linkedTasks = panel.locator('task-related-tasks-panel');
 
+    await linkedTasks
+      .locator('.related-tasks-panel__type-select')
+      .selectOption('related-to:f');
     await linkedTasks.locator('select-task input').fill('Link target');
     await page.locator('mat-option').filter({ hasText: 'Link target' }).click();
     await expect(

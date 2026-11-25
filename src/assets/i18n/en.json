@@ -1897,6 +1897,11 @@
       },
       "RELATED_TASKS": {
         "ADD_TYPE": "Add relationship type",
+        "BLOCKED_MESSAGE": "This task is blocked by:",
+        "BLOCKED_OK": "Complete anyway",
+        "BLOCKED_TITLE": "Task is blocked",
+        "BLOCKING_TOGGLE": "Ask before completing blocked tasks",
+        "BLOCKING_TOGGLE_HINT": "When a task is blocked by an unfinished task, completing it asks for confirmation. Turning this off hides 'blocked by' from the relationship picker and stops the prompt; existing links stay.",
         "DELETE_MESSAGE": "Deleting \"{{label}}\" also deletes every relationship that uses it. This cannot be undone.",
         "DELETE_TITLE": "Delete relationship type?",
         "DIRECTION_LOCKED": "The direction can't change while a relationship uses this type.",

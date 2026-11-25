@@ -8,6 +8,7 @@ import {
   type SimulatedE2EClient,
 } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
+import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-types';
 
 /**
  * #17: deleting a relationship type removes the type and every relationship
@@ -104,12 +105,15 @@ const createRelationship = async (
   await openLinkedTasks(client, sourceTitle);
   const panel = client.page.locator('task-detail-panel');
   const linkedTasks = panel.locator('task-related-tasks-panel');
+  await linkedTasks
+    .locator('.related-tasks-panel__type-select')
+    .selectOption('related-to:f');
   await linkedTasks.locator('select-task input').fill(targetTitle);
   await client.page.getByRole('option', { name: targetTitle }).click();
   await expect(linkedTasks.locator('.related-tasks-panel__item')).toHaveCount(1);
 };
 
-const TYPE_ID = 'related-to';
+const TYPE_ID = RELATED_TO_TYPE.id;
 
 type Outcome = {
   typeExists: boolean;
@@ -193,6 +197,7 @@ const runRace = async (
     clientA = await createSimulatedClient(browser, baseURL, 'A', testRunId);
     await clientA.sync.setupSuperSync(syncConfig);
     await enableRelatedTasks(clientA.page);
+    await addRelationshipType(clientA.page, RELATED_TO_TYPE);
     await clientA.workView.addTask(sourceTitle);
     await clientA.workView.addTask(targetTitle);
     await waitForTask(clientA.page, sourceTitle);

@@ -2,7 +2,8 @@ import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskState } from './task.model';
 import { TaskRelationshipType } from '../task-relationship-type/task-relationship-type.model';
 import {
-  DEFAULT_TASK_RELATIONSHIP_TYPES,
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
+  BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
   LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL,
   LegacyTaskRelationshipLabel,
 } from '../task-relationship-type/task-relationship-type.const';
@@ -41,29 +42,22 @@ export interface TaskRelationshipPickerOption {
 }
 
 /**
- * The translation keys of the seeded default labels. Only labels a user has not
- * edited are translated: a renamed default, like any custom type, renders its
- * stored label verbatim.
+ * The translation keys of the built-in blocking labels. User types, including
+ * the legacy defaults a pre-release build seeded, render their stored label
+ * verbatim: only a label the app still owns is translated.
  */
 const DEFAULT_LABEL_KEYS: Readonly<
   Record<string, { forward: string; inverse?: string }>
 > = {
-  // These keys are the seeded default type ids.
-  // eslint-disable-next-line @typescript-eslint/naming-convention
-  'related-to': { forward: T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO },
-  blocks: {
+  [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: {
     forward: T.F.TASK.RELATED_TASKS.TYPE_BLOCKS,
     inverse: T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY,
   },
-  causes: {
-    forward: T.F.TASK.RELATED_TASKS.TYPE_CAUSES,
-    inverse: T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY,
-  },
 };
 
-const DEFAULT_TYPES_BY_ID = new Map(
-  DEFAULT_TASK_RELATIONSHIP_TYPES.map((type) => [type.id, type]),
-);
+const DEFAULT_TYPES_BY_ID = new Map<string, TaskRelationshipType>([
+  [BLOCKING_TASK_RELATIONSHIP_TYPE.id, BLOCKING_TASK_RELATIONSHIP_TYPE],
+]);
 
 const LEGACY_INVERSE_LABELS: ReadonlySet<string> = new Set(['blocked by', 'caused by']);
 
@@ -86,8 +80,10 @@ export const getTaskRelationshipLabel = (
 
 export const buildTaskRelationshipPickerOptions = (
   types: readonly TaskRelationshipType[],
+  { isIncludeBlocking = true }: { isIncludeBlocking?: boolean } = {},
 ): TaskRelationshipPickerOption[] =>
-  [...types]
+  types
+    .filter((type) => isIncludeBlocking || type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID)
     .sort((a, b) => a.modified - b.modified || a.id.localeCompare(b.id))
     .flatMap((type) => {
       const forward: TaskRelationshipPickerOption = {
@@ -508,3 +504,28 @@ export const getRelatedTasks = (
 
   return result;
 };
+
+/**
+ * Open tasks that block `taskId`. A blocked-by reading is the inverse of the
+ * built-in kind, so this reuses the same direction resolution as the panel:
+ * a relationship stored on either endpoint produces the same answer, and only
+ * the stored type id (never a label) decides what counts as blocking.
+ *
+ * The result is derived from task state on every call: nothing about being
+ * blocked is persisted, so no op, conflict or replay path is involved. A
+ * completed blocker does not block; "won't do" also sets `isDone`, so it stops
+ * blocking too.
+ */
+export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] =>
+  getRelatedTasks(
+    taskState,
+    { [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: BLOCKING_TASK_RELATIONSHIP_TYPE },
+    taskId,
+  )
+    .filter(
+      (related) =>
+        related.typeId === BLOCKING_TASK_RELATIONSHIP_TYPE_ID &&
+        related.isReversed &&
+        !related.task.isDone,
+    )
+    .map((related) => related.task);

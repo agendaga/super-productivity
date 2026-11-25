@@ -17,6 +17,8 @@ import { MatDialog } from '@angular/material/dialog';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- grandfathered feature-boundary debt (#8299)
 import { TaskService } from '../tasks/task.service';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- grandfathered feature-boundary debt (#8299)
+import { TaskBlockingService } from '../tasks/task-blocking.service';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- grandfathered feature-boundary debt (#8299)
 import { TaskArchiveOrchestratorService } from '../tasks/task-archive-orchestrator.service';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- grandfathered feature-boundary debt (#8299)
 import { addSubTask } from '../tasks/store/task.actions';
@@ -126,6 +128,7 @@ export class ProjectService {
   private readonly _actions$ = inject(LOCAL_ACTIONS);
   private readonly _timeTrackingService = inject(TimeTrackingService);
   private readonly _taskService = inject(TaskService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _taskArchiveOrchestrator = inject(TaskArchiveOrchestratorService);
   private readonly _taskTimeSync = inject(TaskTimeSyncService);
   private readonly _translate = inject(TranslateService);
@@ -274,6 +277,10 @@ export class ProjectService {
 
   /** Mark a project's unfinished tasks done via the normal per-task action. */
   async markTasksDone(tasks: Task[]): Promise<void> {
+    const isConfirmed = await firstValueFrom(
+      this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id)),
+    );
+    if (!isConfirmed) return;
     tasks.forEach((task) => this._taskService.setDone(task.id));
     await new Promise((resolve) => setTimeout(resolve, 0));
   }

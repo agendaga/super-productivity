@@ -10,9 +10,7 @@ import {
   TaskRelationshipType,
   TaskRelationshipTypeState,
 } from '../task-relationship-type.model';
-import { DEFAULT_TASK_RELATIONSHIP_TYPES } from '../task-relationship-type.const';
 import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
-import { arrayToDictionary } from '../../../util/array-to-dictionary';
 import { loadAllData } from '../../../root-store/meta/load-all-data.action';
 import {
   addTaskRelationshipType,
@@ -64,18 +62,15 @@ export const selectTaskRelationshipTypeById = createSelector(
 );
 
 /**
- * Seeds the default vocabulary. This is the only place defaults are created:
- * `withDefaultModelSlices` and this initial state both use it for data that
- * predates the slice, and `loadAllData` replaces it wholesale afterwards — so a
- * user who deletes a default type keeps it deleted (a present-but-empty slice is
- * never re-seeded).
+ * Seeds an empty user vocabulary. The blocking kind is code-owned
+ * (`BLOCKING_TASK_RELATIONSHIP_TYPE`), so there is no default entity to create:
+ * `withDefaultModelSlices` and this initial state both use the empty shape, and
+ * `loadAllData` replaces it wholesale afterwards.
  */
 export const initialTaskRelationshipTypeState: TaskRelationshipTypeState =
   adapter.getInitialState<TaskRelationshipTypeState>({
-    ids: DEFAULT_TASK_RELATIONSHIP_TYPES.map((type) => type.id),
-    entities: arrayToDictionary<TaskRelationshipType>([
-      ...DEFAULT_TASK_RELATIONSHIP_TYPES,
-    ]),
+    ids: [],
+    entities: {},
   });
 
 const _reducer = createReducer<TaskRelationshipTypeState>(
@@ -83,7 +78,7 @@ const _reducer = createReducer<TaskRelationshipTypeState>(
 
   // Data written before this slice existed has no key here: keep the seeded
   // initial state instead of clearing the vocabulary. An empty (or partly
-  // emptied) slice is loaded as-is, so deleted defaults stay deleted.
+  // emptied) slice is loaded as-is; the blocking kind is not part of it.
   on(loadAllData, (oldState, { appDataComplete }) => {
     // `loadAllData` also accepts the pre-v14 legacy shape, which cannot carry
     // this slice; read it structurally instead of narrowing the payload union.

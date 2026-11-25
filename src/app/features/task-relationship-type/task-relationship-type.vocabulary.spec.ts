@@ -1,5 +1,6 @@
 import { TaskRelationshipType } from './task-relationship-type.model';
 import { buildTaskRelationshipTypeVocabulary } from './task-relationship-type.vocabulary';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
 
 const type = (
   id: string,
@@ -14,25 +15,57 @@ const type = (
 });
 
 describe('buildTaskRelationshipTypeVocabulary', () => {
+  it('always exposes the built-in blocking kind, even with no stored types', () => {
+    const vocabulary = buildTaskRelationshipTypeVocabulary([]);
+
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE]);
+    expect(vocabulary.typeByTypeId[BLOCKING_TASK_RELATIONSHIP_TYPE.id]).toBe(
+      BLOCKING_TASK_RELATIONSHIP_TYPE,
+    );
+    expect(vocabulary.winnerIdByTypeId.get(BLOCKING_TASK_RELATIONSHIP_TYPE.id)).toBe(
+      BLOCKING_TASK_RELATIONSHIP_TYPE.id,
+    );
+    expect(vocabulary.idsByGroupId.get(BLOCKING_TASK_RELATIONSHIP_TYPE.id)).toEqual([
+      BLOCKING_TASK_RELATIONSHIP_TYPE.id,
+    ]);
+  });
+
+  it('ignores a stored record that reuses the built-in id', () => {
+    const staleRow = type('blocks', 'blocks', {
+      inverseLabel: 'blocked by',
+      createdAt: 99,
+    });
+
+    const vocabulary = buildTaskRelationshipTypeVocabulary([staleRow]);
+
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE]);
+    expect(vocabulary.typeByTypeId['blocks']).toBe(BLOCKING_TASK_RELATIONSHIP_TYPE);
+    expect(vocabulary.winnerIdByTypeId.get('blocks')).toBe('blocks');
+  });
+
   it('returns one winner per independent record', () => {
-    const blocks = type('blocks', 'blocks', { inverseLabel: 'blocked by' });
+    const dependsOn = type('depends-on', 'depends on');
     const relatedTo = type('related-to', 'related to');
 
-    const vocabulary = buildTaskRelationshipTypeVocabulary([blocks, relatedTo]);
+    const vocabulary = buildTaskRelationshipTypeVocabulary([dependsOn, relatedTo]);
 
-    expect(vocabulary.types).toEqual([blocks, relatedTo]);
-    expect(vocabulary.winnerIdByTypeId.get('blocks')).toBe('blocks');
+    expect(vocabulary.types).toEqual([
+      BLOCKING_TASK_RELATIONSHIP_TYPE,
+      dependsOn,
+      relatedTo,
+    ]);
+    expect(vocabulary.winnerIdByTypeId.get('depends-on')).toBe('depends-on');
     expect(vocabulary.winnerIdByTypeId.get('related-to')).toBe('related-to');
-    expect(vocabulary.idsByGroupId.get('blocks')).toEqual(['blocks']);
+    expect(vocabulary.idsByGroupId.get('depends-on')).toEqual(['depends-on']);
   });
 
   it('merges labels that differ only by case and whitespace', () => {
-    const older = type('older', 'blocks');
-    const newer = type('newer', '  BLOCKS  ');
+    const older = type('older', 'depends on');
+    const newer = type('newer', '  DEPENDS  ON  ');
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([older, newer]);
 
-    expect(vocabulary.types).toEqual([older]);
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, older]);
     expect(vocabulary.winnerIdByTypeId.get('older')).toBe('older');
     expect(vocabulary.winnerIdByTypeId.get('newer')).toBe('older');
     expect(vocabulary.idsByGroupId.get('newer')).toEqual(['older', 'newer']);
@@ -42,16 +75,16 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
   it('bridges two records through an inverse label', () => {
     // A directed record's inverse label collides with another record's forward
     // label, so both describe the same vocabulary entry from opposite ends.
-    const directed = type('blocks', 'blocks', {
-      inverseLabel: 'depends on',
+    const directed = type('depends-on', 'depends on', {
+      inverseLabel: 'blocks',
       createdAt: 1,
     });
-    const symmetric = type('depends', 'depends on', { createdAt: 2 });
+    const symmetric = type('user-blocks', 'blocks', { createdAt: 2 });
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([directed, symmetric]);
 
-    expect(vocabulary.types).toEqual([symmetric]);
-    expect(vocabulary.winnerIdByTypeId.get('blocks')).toBe('depends');
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, symmetric]);
+    expect(vocabulary.winnerIdByTypeId.get('depends-on')).toBe('user-blocks');
   });
 
   it('keeps a transitive component together', () => {
@@ -61,11 +94,12 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([first, second, third]);
 
-    expect(vocabulary.types).toEqual([third]);
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, third]);
     expect([...vocabulary.winnerIdByTypeId.entries()]).toEqual([
       ['first', 'third'],
       ['second', 'third'],
       ['third', 'third'],
+      ['blocks', 'blocks'],
     ]);
     expect(new Set(vocabulary.idsByGroupId.get('first'))).toEqual(
       new Set(['first', 'second', 'third']),
@@ -73,12 +107,12 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
   });
 
   it('picks the most recently created record as the winner', () => {
-    const older = type('older', 'blocks', { createdAt: 10 });
-    const newer = type('newer', 'blocks', { createdAt: 20 });
+    const older = type('older', 'depends on', { createdAt: 10 });
+    const newer = type('newer', 'depends on', { createdAt: 20 });
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([older, newer]);
 
-    expect(vocabulary.types).toEqual([newer]);
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, newer]);
     expect(vocabulary.winnerIdByTypeId.get('older')).toBe('newer');
   });
 
@@ -86,8 +120,8 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
     // The LWW path rewrites `modified` with each device's local application
     // time, so the stamp differs per replica while `createdAt` does not. The
     // winner must be the same on both.
-    const older = type('older', 'blocks', { createdAt: 10, modified: 9_999 });
-    const newer = type('newer', 'blocks', { createdAt: 20, modified: 1 });
+    const older = type('older', 'depends on', { createdAt: 10, modified: 9_999 });
+    const newer = type('newer', 'depends on', { createdAt: 20, modified: 1 });
 
     const onFirstDevice = buildTaskRelationshipTypeVocabulary([older, newer]);
     const onSecondDevice = buildTaskRelationshipTypeVocabulary([
@@ -100,8 +134,8 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
   });
 
   it('treats a missing creation stamp as the oldest value', () => {
-    const legacy = type('legacy', 'blocks');
-    const created = type('created', 'blocks', { createdAt: 1 });
+    const legacy = type('legacy', 'depends on');
+    const created = type('created', 'depends on', { createdAt: 1 });
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([legacy, created]);
 
@@ -109,8 +143,8 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
   });
 
   it('breaks a creation tie by id in code-unit order, deterministically', () => {
-    const a = type('a', 'blocks', { createdAt: 5 });
-    const b = type('b', 'blocks', { createdAt: 5 });
+    const a = type('a', 'depends on', { createdAt: 5 });
+    const b = type('b', 'depends on', { createdAt: 5 });
 
     const forward = buildTaskRelationshipTypeVocabulary([a, b]);
     const reversedInput = buildTaskRelationshipTypeVocabulary([b, a]);
@@ -120,13 +154,17 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
     expect(reversedInput.types).toEqual(forward.types);
   });
 
-  it('sorts the winning definitions in picker order', () => {
+  it('sorts the winning definitions in picker order after the built-in kind', () => {
     const created = type('custom', 'custom', { modified: 3 });
-    const defaulted = type('blocks', 'blocks');
+    const defaulted = type('depends-on', 'depends on');
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([created, defaulted]);
 
-    expect(vocabulary.types).toEqual([defaulted, created]);
+    expect(vocabulary.types).toEqual([
+      BLOCKING_TASK_RELATIONSHIP_TYPE,
+      defaulted,
+      created,
+    ]);
   });
 
   it('ignores blank labels without merging the records', () => {
@@ -135,23 +173,23 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([blank, other]);
 
-    expect(vocabulary.types.length).toBe(2);
+    expect(vocabulary.types.length).toBe(3);
     expect(vocabulary.winnerIdByTypeId.get('blank')).toBe('blank');
     expect(vocabulary.winnerIdByTypeId.get('other')).toBe('other');
   });
 
-  it('handles an empty vocabulary', () => {
+  it('handles an empty vocabulary by exposing only the built-in kind', () => {
     const vocabulary = buildTaskRelationshipTypeVocabulary([]);
 
-    expect(vocabulary.types).toEqual([]);
-    expect(vocabulary.typeByTypeId).toEqual({});
-    expect(vocabulary.winnerIdByTypeId.size).toBe(0);
-    expect(vocabulary.idsByGroupId.size).toBe(0);
+    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE]);
+    expect(Object.keys(vocabulary.typeByTypeId)).toEqual(['blocks']);
+    expect(vocabulary.winnerIdByTypeId.size).toBe(1);
+    expect(vocabulary.idsByGroupId.size).toBe(1);
   });
 
   it('does not mutate the records it is given', () => {
-    const older = type('older', 'blocks', { createdAt: 1 });
-    const newer = type('newer', 'blocks', { createdAt: 2 });
+    const older = type('older', 'depends on', { createdAt: 1 });
+    const newer = type('newer', 'depends on', { createdAt: 2 });
     const types = [older, newer];
     const snapshot = structuredClone(types);
 

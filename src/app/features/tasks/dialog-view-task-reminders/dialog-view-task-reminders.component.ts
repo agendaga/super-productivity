@@ -18,7 +18,15 @@ import {
 } from '@angular/material/dialog';
 import { Task, TaskWithReminderData } from '../task.model';
 import { TaskService } from '../task.service';
-import { BehaviorSubject, combineLatest, Observable, of, Subscription } from 'rxjs';
+import { TaskBlockingService } from '../task-blocking.service';
+import {
+  BehaviorSubject,
+  combineLatest,
+  firstValueFrom,
+  Observable,
+  of,
+  Subscription,
+} from 'rxjs';
 import { ReminderService } from '../../reminder/reminder.service';
 import { distinctUntilChanged, first, map, switchMap, takeWhile } from 'rxjs/operators';
 import { T } from '../../../t.const';
@@ -101,6 +109,7 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
   private _matDialogRef =
     inject<MatDialogRef<DialogViewTaskRemindersComponent>>(MatDialogRef);
   private _taskService = inject(TaskService);
+  private _taskBlockingService = inject(TaskBlockingService);
   private _projectService = inject(ProjectService);
   private _matDialog = inject(MatDialog);
   private _store = inject(Store);
@@ -483,9 +492,13 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
 
   markSingleAsDone(): void {
     this._subs.add(
-      this.tasks$.pipe(first()).subscribe((tasks) => {
+      this.tasks$.pipe(first()).subscribe(async (tasks) => {
         if (tasks.length === 1) {
           const task = tasks[0];
+          const isConfirmed = await firstValueFrom(
+            this._taskBlockingService.confirmComplete(task.id),
+          );
+          if (!isConfirmed) return;
           this._taskService.setDone(task.id);
           if (task.isDeadlineReminder) {
             this._clearDeadlineReminder(task);
@@ -567,11 +580,17 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
   }
 
   markTaskAsDone(task: TaskWithReminderData): void {
-    this._taskService.setDone(task.id);
-    if (task.isDeadlineReminder) {
-      this._clearDeadlineReminder(task);
-    }
-    this._removeTaskFromList(task.id);
+    this._taskBlockingService
+      .confirmComplete(task.id)
+      .pipe(first())
+      .subscribe((isConfirmed) => {
+        if (!isConfirmed) return;
+        this._taskService.setDone(task.id);
+        if (task.isDeadlineReminder) {
+          this._clearDeadlineReminder(task);
+        }
+        this._removeTaskFromList(task.id);
+      });
   }
 
   async markAllAsDone(): Promise<void> {
@@ -579,8 +598,12 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
   }
 
   async markAllTasksAsDone(): Promise<void> {
-    this._prepareForBulkAction();
     const tasks = await this._getTasksFromList();
+    const isConfirmed = await firstValueFrom(
+      this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id)),
+    );
+    if (!isConfirmed) return;
+    this._prepareForBulkAction();
     tasks.forEach((task) => {
       this._taskService.setDone(task.id);
       if (task.isDeadlineReminder) {

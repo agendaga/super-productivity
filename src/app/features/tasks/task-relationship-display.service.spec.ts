@@ -7,7 +7,6 @@ import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAllProjects } from '../project/store/project.selectors';
 import { selectTaskRelationshipTypeVocabulary } from '../task-relationship-type/store/task-relationship-type.reducer';
 import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type/task-relationship-type.vocabulary';
-import { initialTaskRelationshipTypeState } from '../task-relationship-type/store/task-relationship-type.reducer';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
 
 const stateOf = (tasks: Task[]): TaskState => ({
@@ -31,13 +30,7 @@ describe('TaskRelationshipDisplayService', () => {
         if (selector === selectTaskFeatureState) return taskState;
         if (selector === selectAllProjects) return signal([]);
         if (selector === selectTaskRelationshipTypeVocabulary) {
-          return signal(
-            buildTaskRelationshipTypeVocabulary(
-              initialTaskRelationshipTypeState.ids.map(
-                (id) => initialTaskRelationshipTypeState.entities[id]!,
-              ),
-            ),
-          );
+          return signal(buildTaskRelationshipTypeVocabulary([]));
         }
         throw new Error('Unexpected selector in TaskRelationshipDisplayService');
       },

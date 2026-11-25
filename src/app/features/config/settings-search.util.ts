@@ -93,6 +93,13 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
     sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
   },
   {
+    labelKey: T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE,
+    tabLabelKey: T.PS.TABS.TASKS,
+    tabIndex: 1,
+    scrollSelector: `.section-${RELATIONSHIP_TYPES_SECTION_KEY}`,
+    sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
+  },
+  {
     labelKey: T.PS.SYNC.SET_UP_SYNC,
     tabLabelKey: T.PS.TABS.SYNC_BACKUP,
     tabIndex: SETTINGS_SYNC_BACKUP_TAB_INDEX,

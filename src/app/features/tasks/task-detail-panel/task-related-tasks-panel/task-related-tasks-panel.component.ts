@@ -20,6 +20,7 @@ import { TaskRelationshipProjectIconComponent } from '../../task-relationship-pr
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import { Task, TaskRelationship } from '../../task.model';
 import { TaskService } from '../../task.service';
+import { TaskBlockingService } from '../../task-blocking.service';
 import {
   buildTaskRelationshipPickerOptions,
   createRelatedTaskId,
@@ -56,12 +57,16 @@ const readsInverse = (relationship: TaskRelationship, isDirected: boolean): bool
 export class TaskRelatedTasksPanelComponent {
   private readonly _store = inject(Store);
   private readonly _taskService = inject(TaskService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _navigateToTaskService = inject(NavigateToTaskService);
 
   readonly task = input.required<Task>();
 
   readonly T = T;
-  readonly selectedTypeKey = signal('related-to:f');
+  // No default pick: the vocabulary no longer seeds a "related to" type, so the
+  // first available option (the built-in blocking kind while it is enabled)
+  // is selected until the user chooses another.
+  readonly selectedTypeKey = signal('');
   // Bumping the key re-creates the picker after a pick, which clears its typed text.
   private readonly _pickerRemountKey = signal(0);
   readonly pickerRemountKeys = computed(() => [this._pickerRemountKey()]);
@@ -82,7 +87,9 @@ export class TaskRelatedTasksPanelComponent {
   private readonly _typesById = computed(() => this._vocabulary().typeByTypeId);
 
   readonly options = computed(() =>
-    buildTaskRelationshipPickerOptions(this._vocabulary().types),
+    buildTaskRelationshipPickerOptions(this._vocabulary().types, {
+      isIncludeBlocking: this._taskBlockingService.isEnabled(),
+    }),
   );
 
   readonly selectedOption = computed(
@@ -93,6 +100,7 @@ export class TaskRelatedTasksPanelComponent {
 
   readonly excludedTaskIds = computed(() => {
     const option = this.selectedOption();
+    if (!option) return [];
     const type = this._typesById()[option.typeId];
     if (!type) return [];
     return getUnlinkableTaskIds({
@@ -164,6 +172,7 @@ export class TaskRelatedTasksPanelComponent {
     if (typeof value === 'string') return;
 
     const option = this.selectedOption();
+    if (!option) return;
     const type = this._typesById()[option.typeId];
     if (!type) return;
 
@@ -194,6 +203,7 @@ export class TaskRelatedTasksPanelComponent {
   onPickerCreate(request: { title: string; projectId: string | null }): void {
     const task = this.task();
     const option = this.selectedOption();
+    if (!option) return;
     const type = this._typesById()[option.typeId];
     if (!type) return;
     // Create-and-link is one op on one entity: the created task's ID is

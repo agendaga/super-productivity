@@ -1,17 +1,24 @@
 import { TaskRelationshipType } from './task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
 import {
   normalizeTaskRelationshipTypeLabel,
   sortTaskRelationshipTypes,
 } from './task-relationship-type.util';
 
 /**
- * The relationship vocabulary as it should be read: one winning definition per
- * label-collision group, plus the mapping every stored type id resolves
- * through.
+ * The relationship vocabulary as it should be read: the built-in blocking kind,
+ * one winning definition per user label-collision group, plus the mapping every
+ * stored type id resolves through.
+ *
+ * The blocking kind is code-owned and is never stored as an entity, so it
+ * cannot collide with a user type or be deleted. A stored record that reuses
+ * its id (written by a pre-release build that seeded defaults as rows) is
+ * ignored: the built-in definition wins, and relationships already stored under
+ * that id keep resolving.
  *
  * A collision can only be produced offline, because the dialog rejects a label
- * that exists locally. When two records collide, the vocabulary is derived
- * instead of rewritten:
+ * that exists locally. When two user records collide, the vocabulary is
+ * derived instead of rewritten:
  *
  * - records are grouped into connected components by any shared label
  *   (forward or inverse, compared case-insensitively), so a directed record
@@ -29,7 +36,7 @@ import {
  * resolve to the winner through `typeByTypeId`.
  */
 export interface TaskRelationshipTypeVocabulary {
-  /** Winning definitions, in picker order. */
+  /** The built-in kind, then winning user definitions in picker order. */
   types: TaskRelationshipType[];
   /** Every stored type id to its winning definition. */
   typeByTypeId: Readonly<Record<string, TaskRelationshipType | undefined>>;
@@ -51,8 +58,12 @@ const compareTypeIdentity = (a: TaskRelationshipType, b: TaskRelationshipType): 
   (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export const buildTaskRelationshipTypeVocabulary = (
-  types: readonly TaskRelationshipType[],
+  storedTypes: readonly TaskRelationshipType[],
 ): TaskRelationshipTypeVocabulary => {
+  // The built-in kind is not a user record and never joins a collision group.
+  const types = storedTypes.filter(
+    (type) => type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE.id,
+  );
   const parent = new Map<string, string>();
   const find = (id: string): string => {
     let root = id;
@@ -130,9 +141,18 @@ export const buildTaskRelationshipTypeVocabulary = (
   }
 
   return {
-    types: sortTaskRelationshipTypes(winners),
-    typeByTypeId,
-    winnerIdByTypeId,
-    idsByGroupId,
+    types: [BLOCKING_TASK_RELATIONSHIP_TYPE, ...sortTaskRelationshipTypes(winners)],
+    typeByTypeId: {
+      ...typeByTypeId,
+      [BLOCKING_TASK_RELATIONSHIP_TYPE.id]: BLOCKING_TASK_RELATIONSHIP_TYPE,
+    },
+    winnerIdByTypeId: new Map([
+      ...winnerIdByTypeId,
+      [BLOCKING_TASK_RELATIONSHIP_TYPE.id, BLOCKING_TASK_RELATIONSHIP_TYPE.id],
+    ]),
+    idsByGroupId: new Map([
+      ...idsByGroupId,
+      [BLOCKING_TASK_RELATIONSHIP_TYPE.id, [BLOCKING_TASK_RELATIONSHIP_TYPE.id]],
+    ]),
   };
 };

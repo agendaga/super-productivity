@@ -14,8 +14,9 @@ import { createMockTask } from '../../../../root-store/meta/task-shared-meta-red
 import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
 import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
-import { initialTaskRelationshipTypeState } from '../../../task-relationship-type/store/task-relationship-type.reducer';
 import { buildTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/task-relationship-type.vocabulary';
+import { TaskRelationshipType } from '../../../task-relationship-type/task-relationship-type.model';
+import { TaskBlockingService } from '../../task-blocking.service';
 import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel.component';
 import { T } from '../../../../t.const';
 
@@ -31,10 +32,18 @@ class SelectTaskStubComponent {
   readonly defaultProjectId = input<string | null>(null);
 }
 
-const TYPES = initialTaskRelationshipTypeState.entities;
-const VOCABULARY = buildTaskRelationshipTypeVocabulary(
-  initialTaskRelationshipTypeState.ids.map((id) => TYPES[id]!),
-);
+const CAUSES: TaskRelationshipType = {
+  id: 'causes',
+  forwardLabel: 'causes',
+  inverseLabel: 'caused by',
+  modified: 0,
+};
+const RELATED_TO: TaskRelationshipType = {
+  id: 'related-to',
+  forwardLabel: 'related to',
+  modified: 0,
+};
+const VOCABULARY = buildTaskRelationshipTypeVocabulary([CAUSES, RELATED_TO]);
 
 const rel = (
   targetTaskId: string,
@@ -93,6 +102,10 @@ describe('TaskRelatedTasksPanelComponent', () => {
       providers: [
         { provide: Store, useValue: mockStore },
         { provide: TaskService, useValue: mockTaskService },
+        {
+          provide: TaskBlockingService,
+          useValue: { isEnabled: () => true },
+        },
         { provide: NavigateToTaskService, useValue: mockNavigate },
       ],
     })
@@ -365,6 +378,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
         ],
         'a',
       );
+      chooseType('related-to:f');
       expect(excluded()).toContain('b');
 
       chooseType('blocks:f');

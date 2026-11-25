@@ -4,13 +4,26 @@ import {
   selectRelatedTasks,
   selectRelationshipTypeUsageByTypeId,
 } from './task-relationship.selectors';
-import { initialTaskRelationshipTypeState } from '../../task-relationship-type/store/task-relationship-type.reducer';
 import { buildTaskRelationshipTypeVocabulary } from '../../task-relationship-type/task-relationship-type.vocabulary';
+import { TaskRelationshipType } from '../../task-relationship-type/task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../../task-relationship-type/task-relationship-type.const';
 
-const TYPES = initialTaskRelationshipTypeState.entities;
-const VOCABULARY = buildTaskRelationshipTypeVocabulary(
-  Object.values(TYPES).filter((type) => !!type),
-);
+const TYPES: Record<string, TaskRelationshipType> = {
+  [BLOCKING_TASK_RELATIONSHIP_TYPE.id]: BLOCKING_TASK_RELATIONSHIP_TYPE,
+  // Stored type id literal, not an identifier.
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  'related-to': { id: 'related-to', forwardLabel: 'related to', modified: 0 },
+  causes: {
+    id: 'causes',
+    forwardLabel: 'causes',
+    inverseLabel: 'caused by',
+    modified: 0,
+  },
+};
+const VOCABULARY = buildTaskRelationshipTypeVocabulary([
+  TYPES['related-to'],
+  TYPES.causes,
+]);
 
 const stateOf = (tasks: Task[]): TaskState => ({
   ids: tasks.map((t) => t.id),
@@ -129,14 +142,14 @@ describe('selectRelatedTasks', () => {
   it('resolves a merged type id to the collision winner for display', () => {
     const older = {
       id: 'older',
-      forwardLabel: 'blocks',
+      forwardLabel: 'depends on',
       modified: 10,
       createdAt: 10,
     };
     const newer = {
       id: 'newer',
-      forwardLabel: 'BLOCKS',
-      inverseLabel: 'blocked by',
+      forwardLabel: 'DEPENDS ON',
+      inverseLabel: 'depends on this',
       modified: 20,
       createdAt: 20,
     };
@@ -147,7 +160,7 @@ describe('selectRelatedTasks', () => {
 
     expect(related.typeId).toBe('newer');
     expect(related.isReversed).toBe(false);
-    expect(related.label).toEqual({ text: 'BLOCKS' });
+    expect(related.label).toEqual({ text: 'DEPENDS ON' });
     // The stored relationship keeps its original id.
     expect(state.entities.a?.relationships).toEqual([rel('b', 'older')]);
   });
@@ -235,14 +248,14 @@ describe('selectRelationshipTypeUsageByTypeId', () => {
     // winner's direction.
     const older = {
       id: 'older',
-      forwardLabel: 'blocks',
+      forwardLabel: 'depends on',
       modified: 10,
       createdAt: 10,
     };
     const newer = {
       id: 'newer',
-      forwardLabel: 'BLOCKS',
-      inverseLabel: 'blocked by',
+      forwardLabel: 'DEPENDS ON',
+      inverseLabel: 'depends on this',
       modified: 20,
       createdAt: 20,
     };

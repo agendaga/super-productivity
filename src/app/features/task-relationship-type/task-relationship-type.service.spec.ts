@@ -51,9 +51,9 @@ describe('TaskRelationshipTypeService', () => {
   it('renames without touching the id or creation stamp, and sends the complete definition', () => {
     service.updateType(
       {
-        id: 'blocks',
-        forwardLabel: 'blocks',
-        inverseLabel: 'blocked by',
+        id: 'depends-on',
+        forwardLabel: 'depends on',
+        inverseLabel: 'depended on',
         modified: 1,
         createdAt: 42,
       },
@@ -64,7 +64,7 @@ describe('TaskRelationshipTypeService', () => {
     const action = dispatch.calls.mostRecent().args[0];
     expect(action.type).toBe(updateTaskRelationshipType.type);
     expect(action.taskRelationshipType).toEqual({
-      id: 'blocks',
+      id: 'depends-on',
       forwardLabel: 'requires',
       inverseLabel: 'required by',
       createdAt: 42,
@@ -74,8 +74,8 @@ describe('TaskRelationshipTypeService', () => {
 
   it('omits a creation stamp the stored record does not have', () => {
     service.updateType(
-      { id: 'blocks', forwardLabel: 'blocks', modified: 1 },
-      { forwardLabel: 'blocks' },
+      { id: 'depends-on', forwardLabel: 'depends on', modified: 1 },
+      { forwardLabel: 'depends on' },
     );
 
     const entity = dispatch.calls.mostRecent().args[0].taskRelationshipType;
@@ -84,29 +84,34 @@ describe('TaskRelationshipTypeService', () => {
 
   it('turns a directed type symmetric by omitting the inverse label', () => {
     service.updateType(
-      { id: 'blocks', forwardLabel: 'blocks', inverseLabel: 'blocked by', modified: 1 },
-      { forwardLabel: 'blocks' },
+      {
+        id: 'depends-on',
+        forwardLabel: 'depends on',
+        inverseLabel: 'depended on',
+        modified: 1,
+      },
+      { forwardLabel: 'depends on' },
     );
 
     const entity = dispatch.calls.mostRecent().args[0].taskRelationshipType;
     expect('inverseLabel' in entity).toBe(false);
-    expect(entity.forwardLabel).toBe('blocks');
+    expect(entity.forwardLabel).toBe('depends on');
   });
 
   it('deletes by id', () => {
-    service.deleteType('blocks');
+    service.deleteType('depends-on');
 
     expect(dispatch).toHaveBeenCalledOnceWith(
-      deleteTaskRelationshipType({ id: 'blocks' }),
+      deleteTaskRelationshipType({ id: 'depends-on' }),
     );
   });
 
   it('deletes the rest of a merged label group with the winner', () => {
-    service.deleteType('blocks', ['merged-a', 'merged-b']);
+    service.deleteType('depends-on', ['merged-a', 'merged-b']);
 
     expect(dispatch).toHaveBeenCalledOnceWith(
       deleteTaskRelationshipType({
-        id: 'blocks',
+        id: 'depends-on',
         additionalIds: ['merged-a', 'merged-b'],
       }),
     );

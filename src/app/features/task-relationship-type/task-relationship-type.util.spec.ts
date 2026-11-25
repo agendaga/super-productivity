@@ -6,6 +6,7 @@ import {
   validateTaskRelationshipTypeDraft,
 } from './task-relationship-type.util';
 import { T } from '../../t.const';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
 
 const TYPE = (
   id: string,
@@ -20,8 +21,8 @@ const TYPE = (
 });
 
 const TYPES: TaskRelationshipType[] = [
-  TYPE('related-to', 'related to', undefined, 0),
-  TYPE('blocks', 'blocks', 'blocked by', 0),
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
+  TYPE('related-to', 'related to', undefined, 1),
 ];
 
 describe('task relationship type labels', () => {
@@ -38,13 +39,13 @@ describe('sortTaskRelationshipTypes', () => {
   it('keeps defaults first, then creation order, with the id as tie-break', () => {
     const sorted = sortTaskRelationshipTypes([
       TYPE('z-custom', 'zeta', undefined, 5),
-      TYPE('blocks', 'blocks', 'blocked by', 0),
+      TYPE('depends-on', 'depends on', 'depended on', 0),
       TYPE('a-custom', 'alpha', undefined, 5),
       TYPE('related-to', 'related to', undefined, 0),
     ]);
 
     expect(sorted.map((type) => type.id)).toEqual([
-      'blocks',
+      'depends-on',
       'related-to',
       'a-custom',
       'z-custom',
@@ -116,9 +117,9 @@ describe('validateTaskRelationshipTypeDraft', () => {
   it('lets a rename keep its own labels', () => {
     expect(
       validateTaskRelationshipTypeDraft(
-        { forwardLabel: 'blocks', inverseLabel: 'blocked by' },
+        { forwardLabel: 'related to' },
         TYPES,
-        'blocks',
+        'related-to',
       ),
     ).toBeNull();
   });

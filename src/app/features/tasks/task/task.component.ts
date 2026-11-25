@@ -17,6 +17,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { TaskService } from '../task.service';
+import { TaskBlockingService } from '../task-blocking.service';
 import { TaskDuplicateService } from '../task-duplicate.service';
 import { VIEW_TASK_LIST } from '../view-task-list.token';
 import { TaskMultiSelectService } from '../task-multi-select.service';
@@ -204,6 +205,7 @@ const isInteractiveTarget = (target: EventTarget | null): boolean =>
 })
 export class TaskComponent implements OnDestroy, AfterViewInit {
   private readonly _taskService = inject(TaskService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _taskDuplicateService = inject(TaskDuplicateService);
   private readonly _matDialog = inject(MatDialog);
   private readonly _location = inject(Location);
@@ -1240,10 +1242,31 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   toggleTaskDone(): void {
     if (!this._multiSelect.isTouchSelectionMode()) this._multiSelect.clear();
     window.clearTimeout(this._doneAnimationTimeout);
+
+    const taskId = this.task().id;
+    if (!this.task().isDone) {
+      // Completing a task is the one action a blocking relationship gates. The
+      // check is synchronous when nothing blocks; a cancellation leaves the row
+      // and focus untouched.
+      this._taskBlockingService
+        .confirmComplete(taskId)
+        .pipe(takeUntilDestroyed(this._destroyRef))
+        .subscribe((isConfirmed) => {
+          if (!isConfirmed) return;
+          this.focusNext(true, true);
+          this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+            taskId,
+            false,
+            (v) => this.showDoneAnimation.set(v),
+          );
+        });
+      return;
+    }
+
     this.focusNext(true, true);
     this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-      this.task().id,
-      this.task().isDone,
+      taskId,
+      true,
       (v) => this.showDoneAnimation.set(v),
     );
   }

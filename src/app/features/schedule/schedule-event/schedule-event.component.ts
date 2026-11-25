@@ -37,6 +37,7 @@ import { TaskCopy } from '../../tasks/task.model';
 import { selectTaskByIdWithSubTaskData } from '../../tasks/store/task.selectors';
 import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions';
 import { TaskService } from '../../tasks/task.service';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { DialogTimeEstimateComponent } from '../../tasks/dialog-time-estimate/dialog-time-estimate.component';
 import { TaskContextMenuComponent } from '../../tasks/task-context-menu/task-context-menu.component';
 import { DateTimeFormatService } from '../../../core/date-time-format/date-time-format.service';
@@ -90,6 +91,7 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
   private _dateTimeFormatService = inject(DateTimeFormatService);
   private _translateService = inject(TranslateService);
   private _taskService = inject(TaskService);
+  private _taskBlockingService = inject(TaskBlockingService);
   private _calEventActions = inject(CalendarEventActionsService);
   private _ngZone = inject(NgZone);
   readonly titleHasLinks = computed(() => {
@@ -499,16 +501,22 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
     const t = this.task();
     if (!t) return;
 
-    this._store.dispatch(
-      TaskSharedActions.updateTask({
-        task: {
-          id: t.id,
-          changes: {
-            isDone: true,
-          },
-        },
-      }),
-    );
+    this._taskBlockingService
+      .confirmComplete(t.id)
+      .pipe(first())
+      .subscribe((isConfirmed) => {
+        if (!isConfirmed) return;
+        this._store.dispatch(
+          TaskSharedActions.updateTask({
+            task: {
+              id: t.id,
+              changes: {
+                isDone: true,
+              },
+            },
+          }),
+        );
+      });
   }
 
   markAsUnDone(): void {

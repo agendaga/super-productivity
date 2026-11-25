@@ -14,6 +14,13 @@ export type AppFeaturesConfig = Readonly<{
   isBoardsEnabled: boolean;
   /** Opt-in (off by default); older persisted and synced data lacks the key, which means off. */
   isRelatedTasksEnabled?: boolean;
+  /**
+   * Ask before completing a task another task blocks. Absent means on; only
+   * meaningful while related tasks are enabled. Turning it off hides the
+   * built-in kind from the picker and stops the prompt, but keeps existing
+   * links readable.
+   */
+  isBlockedByRelationshipsEnabled?: boolean;
   // No longer read: the day panel follows isSchedulerEnabled. Kept because
   // persisted and synced data (and released clients) still carry it.
   isScheduleDayPanelEnabled: boolean;
@@ -433,6 +440,7 @@ export type GlobalConfigFormSectionKey =
   | 'focusModeLocal';
 
 export type GlobalSectionConfig =
+  | AppFeaturesConfig
   | MiscConfig
   | TasksConfig
   | PomodoroConfig

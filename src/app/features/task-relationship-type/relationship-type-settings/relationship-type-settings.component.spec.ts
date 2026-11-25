@@ -12,12 +12,13 @@ import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../task-relationship-type.const';
 import { DialogTaskRelationshipTypeComponent } from '../dialog-task-relationship-type/dialog-task-relationship-type.component';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
+import { GlobalConfigService } from '../../config/global-config.service';
 import { T } from '../../../t.const';
 
-const TYPES: TaskRelationshipType[] = [
-  { id: 'blocks', forwardLabel: 'blocks', inverseLabel: 'blocked by', modified: 0 },
+const USER_TYPES: TaskRelationshipType[] = [
   { id: 'related-to', forwardLabel: 'related to', modified: 0 },
   { id: 'custom', forwardLabel: 'custom', modified: 5 },
 ];
@@ -29,11 +30,14 @@ const setup = async (
     archivedUsage?: [string, number][];
     dialogResult?: unknown;
     confirmResult?: boolean;
+    isBlockingEnabled?: boolean;
   } = {},
 ): Promise<{
   fixture: ComponentFixture<RelationshipTypeSettingsComponent>;
   dialogOpen: jasmine.Spy;
   typeService: jasmine.SpyObj<TaskRelationshipTypeService>;
+  updateSection: jasmine.Spy;
+  appFeatures: ReturnType<typeof signal<{ isBlockedByRelationshipsEnabled?: boolean }>>;
 }> => {
   const dialogOpen = jasmine.createSpy('open').and.callFake((component: unknown) => ({
     afterClosed: () =>
@@ -49,8 +53,14 @@ const setup = async (
   );
   typeService.addType.and.returnValue('new-id');
 
-  const vocabulary = signal(buildTaskRelationshipTypeVocabulary(options.types ?? TYPES));
+  const vocabulary = signal(
+    buildTaskRelationshipTypeVocabulary(options.types ?? USER_TYPES),
+  );
   const liveUsage = signal<ReadonlyMap<string, number>>(new Map(options.liveUsage ?? []));
+  const appFeatures = signal({
+    isBlockedByRelationshipsEnabled: options.isBlockingEnabled,
+  });
+  const updateSection = jasmine.createSpy('updateSection');
   const archivedEntities = Object.fromEntries(
     (options.archivedUsage ?? []).map(([typeId, count], index) => [
       `archived-${index}`,
@@ -85,6 +95,13 @@ const setup = async (
       { provide: MatDialog, useValue: { open: dialogOpen } },
       { provide: TaskRelationshipTypeService, useValue: typeService },
       {
+        provide: GlobalConfigService,
+        useValue: {
+          appFeatures: () => appFeatures(),
+          updateSection,
+        },
+      },
+      {
         provide: TaskArchiveService,
         useValue: {
           load: () =>
@@ -114,7 +131,7 @@ const setup = async (
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
-  return { fixture, dialogOpen, typeService };
+  return { fixture, dialogOpen, typeService, updateSection, appFeatures };
 };
 
 const itemIds = (
@@ -127,21 +144,41 @@ const itemIds = (
   ).map((item) => item.getAttribute('data-type-id') as string);
 
 describe('RelationshipTypeSettingsComponent', () => {
-  it('lists the types in picker order with their labels', async () => {
+  it('lists only user types in picker order, never the built-in kind', async () => {
     const { fixture } = await setup();
 
-    expect(itemIds(fixture)).toEqual(['blocks', 'related-to', 'custom']);
+    expect(itemIds(fixture)).toEqual(['related-to', 'custom']);
     const texts = Array.from<Element>(
       fixture.nativeElement.querySelectorAll(
         '.relationship-types__label',
       ) as NodeListOf<Element>,
     ).map((el) => el.textContent?.trim());
-    expect(texts).toEqual(['blocks', 'related to', 'custom']);
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-type-id="blocks"] .relationship-types__inverse')
-        .textContent.trim(),
-    ).toBe('blocked by');
+    expect(texts).toEqual(['related to', 'custom']);
+  });
+
+  it('shows the built-in blocking toggle, on by default', async () => {
+    const { fixture, updateSection } = await setup();
+
+    const toggle = fixture.nativeElement.querySelector(
+      '.blocked-by-toggle button[role="switch"]',
+    ) as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(updateSection).toHaveBeenCalledOnceWith('appFeatures', {
+      isBlockedByRelationshipsEnabled: false,
+    });
+  });
+
+  it('reflects the stored blocking switch', async () => {
+    const { fixture } = await setup({ isBlockingEnabled: false });
+
+    const toggle = fixture.nativeElement.querySelector(
+      '.blocked-by-toggle button[role="switch"]',
+    ) as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   it('shows how many relationships use a type', async () => {
@@ -151,11 +188,6 @@ describe('RelationshipTypeSettingsComponent', () => {
       '[data-type-id="custom"] .relationship-types__usage',
     ) as HTMLElement;
     expect(usage.textContent).toContain('1 relationship');
-    expect(
-      fixture.nativeElement.querySelector(
-        '[data-type-id="blocks"] .relationship-types__usage',
-      ),
-    ).toBeNull();
   });
 
   it('adds a type through the dialog and the service', async () => {
@@ -169,7 +201,8 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     const [component, config] = dialogOpen.calls.mostRecent().args;
     expect(component).toBe(DialogTaskRelationshipTypeComponent);
-    expect(config.data).toEqual({ types: TYPES, isDirectionLocked: false });
+    expect(config.data.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, ...USER_TYPES]);
+    expect(config.data.isDirectionLocked).toBe(false);
     expect(typeService.addType).toHaveBeenCalledOnceWith({ forwardLabel: 'depends on' });
     expect(typeService.updateType).not.toHaveBeenCalled();
   });
@@ -186,9 +219,9 @@ describe('RelationshipTypeSettingsComponent', () => {
     ).click();
 
     const [, config] = dialogOpen.calls.mostRecent().args;
-    expect(config.data.type).toEqual(TYPES[2]);
+    expect(config.data.type).toEqual(USER_TYPES[1]);
     expect(config.data.isDirectionLocked).toBe(false);
-    expect(typeService.updateType).toHaveBeenCalledOnceWith(TYPES[2], {
+    expect(typeService.updateType).toHaveBeenCalledOnceWith(USER_TYPES[1], {
       forwardLabel: 'requires',
       inverseLabel: 'required by',
     });
@@ -196,13 +229,13 @@ describe('RelationshipTypeSettingsComponent', () => {
 
   it('locks a type direction once a live relationship uses it', async () => {
     const { fixture, dialogOpen } = await setup({
-      liveUsage: [['blocks', 2]],
+      liveUsage: [['custom', 2]],
       dialogResult: undefined,
     });
 
     (
       fixture.nativeElement.querySelector(
-        '[data-type-id="blocks"] .relationship-types__edit',
+        '[data-type-id="custom"] .relationship-types__edit',
       ) as HTMLElement
     ).click();
 
@@ -229,7 +262,7 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     (
       fixture.nativeElement.querySelector(
-        '[data-type-id="blocks"] .relationship-types__delete',
+        '[data-type-id="custom"] .relationship-types__delete',
       ) as HTMLElement
     ).click();
 
@@ -237,8 +270,8 @@ describe('RelationshipTypeSettingsComponent', () => {
     expect(component).toBe(DialogConfirmComponent);
     expect(config.data.title).toBe(T.F.TASK.RELATED_TASKS.DELETE_TITLE);
     expect(config.data.message).toBe(T.F.TASK.RELATED_TASKS.DELETE_MESSAGE);
-    expect(config.data.translateParams).toEqual({ label: 'blocks' });
-    expect(typeService.deleteType).toHaveBeenCalledOnceWith('blocks', []);
+    expect(config.data.translateParams).toEqual({ label: 'custom' });
+    expect(typeService.deleteType).toHaveBeenCalledOnceWith('custom', []);
   });
 
   it('deletes the whole merged group behind the row the user sees', async () => {
@@ -246,11 +279,11 @@ describe('RelationshipTypeSettingsComponent', () => {
     // must remove the older record too, or it would reappear immediately.
     const { fixture, typeService } = await setup({
       types: [
-        { id: 'older', forwardLabel: 'blocks', modified: 1, createdAt: 1 },
+        { id: 'older', forwardLabel: 'depends on', modified: 1, createdAt: 1 },
         {
           id: 'newer',
-          forwardLabel: 'BLOCKS',
-          inverseLabel: 'blocked by',
+          forwardLabel: 'DEPENDS ON',
+          inverseLabel: 'depends on this',
           modified: 2,
           createdAt: 2,
         },
@@ -274,7 +307,7 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     (
       fixture.nativeElement.querySelector(
-        '[data-type-id="blocks"] .relationship-types__delete',
+        '[data-type-id="custom"] .relationship-types__delete',
       ) as HTMLElement
     ).click();
 

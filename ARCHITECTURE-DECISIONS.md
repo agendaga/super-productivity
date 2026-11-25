@@ -4,7 +4,7 @@ This document tracks significant architectural decisions and patterns in the Sup
 
 It is also the **index** of accepted decisions: a decision recorded somewhere else — because it is long enough to stand alone, or because it is enforced as a contributor rule — must still be listed under [Decisions Recorded Elsewhere](#decisions-recorded-elsewhere).
 
-**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo) · [12. Extensible Task Relationship Types with Deterministic Conflict Resolution](#12-extensible-task-relationship-types-with-deterministic-conflict-resolution)
+**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo) · [12. Extensible Task Relationship Types with Deterministic Conflict Resolution](#12-extensible-task-relationship-types-with-deterministic-conflict-resolution) · [13. Built-in Blocking Kind with a Derived Completion Gate](#13-built-in-blocking-kind-with-a-derived-completion-gate)
 
 ## Active Patterns & Decisions
 
@@ -654,7 +654,7 @@ display.
 
 ### 12. Extensible Task Relationship Types with Deterministic Conflict Resolution
 
-**Status**: ✅ Active (design accepted in [#13](https://github.com/agendaga/super-productivity/issues/13); recorded 2026-11-18, implementation in #14–#19)
+**Status**: ❌ Superseded by [#13](#13-built-in-blocking-kind-with-a-derived-completion-gate) (design accepted in [#13](https://github.com/agendaga/super-productivity/issues/13); recorded 2026-11-18, implementation in #14–#19)
 
 **Decision**: Task relationship types are user-managed, stable-identity
 definitions shared across projects, devices, and backups. Existing types are
@@ -712,52 +712,92 @@ exists, and archives are written by separate operations.
   reintroducing a reference to a type the user removed.
 - Relationship types describe facts, not policies. Blocking, scheduling, or other automatic behavior needs a separate design.
 
+**Why superseded**: "Descriptive only" does not survive the blocking use case.
+A user who links "A is blocked by B" expects completing A to acknowledge B, so
+the link needs a rule, not just a label. Expressing that rule as an undeletable
+row inside this vocabulary would add a persisted `isSystem` flag, delete-wins
+and collision exceptions, a reserved-id path, and a magic row every replica
+must agree on. Decision #13 instead makes blocking a code-owned kind and keeps
+this vocabulary entirely user-managed; the edit, collision, and delete-wins
+semantics above still apply to user types.
+
+### 13. Built-in Blocking Kind with a Derived Completion Gate
+
+**Status**: ✅ Active (recorded 2026-11-25)
+
+**Decision**: "A is blocked by B" is behavior, not a label a user manages, so
+blocking is the one relationship kind that ships by default and is owned by
+code. It has a fixed id (`blocks`) and fixed labels (`blocks` / `blocked by`),
+is never stored in the synced type vocabulary, and cannot be deleted, renamed,
+duplicated by an offline add, or lost in a backup/restore. Whether a task is
+blocked is **derived** from the stored relationships plus the blocker's done
+state; nothing new is persisted, so blocking adds no op, conflict, or replay
+path. In-app completion of a blocked task asks first, naming the open blockers,
+and lets the user override. The kind can be turned off — hidden from the picker
+and the prompt disabled — while links already stored stay readable. The
+user-managed vocabulary from Decision #12 remains for every other relationship;
+`related-to` and `causes` are no longer seeded.
+
 **Implementation**:
 
-- **Vocabulary as its own synced slice.** `TASK_RELATIONSHIP_TYPE` holds one
-  entity per type: `{ id, forwardLabel, inverseLabel?, modified, createdAt? }`.
-  Ids are created once and never change, so renames keep every relationship
-  pointing at the same type. Add, update, and delete are separate ops; delete
-  carries the delete-wins marker so an offline addition cannot resurrect the
-  record.
-- **Edits carry the complete definition.** The update op payload is the whole
-  record and the reducer uses `adapter.setOne`, so a concurrent-edit winner is
-  complete rather than a field mix, and turning a directed type symmetric
-  actually clears the old inverse label (a field delta would drop the absent
-  key through JSON serialization). `createdAt` is carried over unchanged; a
-  rename must not change the identity a collision is resolved by.
-- **Label collisions are a pure derived view**
-  ([`task-relationship-type.vocabulary.ts`](src/app/features/task-relationship-type/task-relationship-type.vocabulary.ts)).
-  Records are grouped into connected components by any shared normalized label,
-  forward or inverse, so a directed record can bridge two groups. The component
-  winner is the greatest `createdAt` (missing counts as `0`), then the greatest
-  id in code-unit order. The view exposes the winning definitions in picker
-  order plus `typeByTypeId`, `winnerIdByTypeId`, and `idsByGroupId`; stored
-  entities are never touched.
-- **Reads resolve through the vocabulary.** Relationship rows, the picker's
-  duplicate exclusion, and per-type usage all resolve a stored `typeId` to its
-  winner before labelling, deduping, or counting. A relationship written before
-  its type was merged keeps working, and a relationship whose type no longer
-  exists is hidden but kept in the stored list.
-- **Deleting a winner removes its whole group.** The settings row passes the
-  other group ids as `additionalIds` in the delete payload, so every replaying
-  client removes exactly the same set instead of recomputing a group from state
-  that concurrent ops may have changed. The shared meta-reducer strips the
-  affected task relationships in the same reducer pass, so the delete and its
-  cascade stay one op.
-- **Sync verification.** Supersync E2E covers independent offline additions,
-  concurrent edits of one type, and a label collision uploaded in both orders,
-  asserting both replicas converge on the same vocabulary and that previously
-  stored relationships resolve to the winner.
+- **One code-owned definition.** `BLOCKING_TASK_RELATIONSHIP_TYPE` in
+  [`task-relationship-type.const.ts`](src/app/features/task-relationship-type/task-relationship-type.const.ts)
+  is the single source for the id and both labels. Because it is not an entity,
+  there is no reserved row to protect: no `isSystem` flag, no delete-wins
+  exception, and no id every replica must agree to store. Old data and older
+  clients degrade gracefully — a relationship pointing at `blocks` either shows
+  the built-in labels or is hidden, never crashes.
+- **The vocabulary injects it, and only it.** `buildTaskRelationshipTypeVocabulary`
+  prepends the built-in to the picker types and resolves its id through
+  `typeByTypeId`, but excludes it from label-collision grouping. A pre-release
+  row that reused the `blocks` id is filtered out, so the built-in definition
+  wins while relationships already stored under that id keep resolving. Label
+  validation receives the built-in in `types`, which reserves `blocks` and
+  `blocked by` against user types.
+- **Blocking state is derived, never persisted.** `getBlockingTasks`
+  ([`task-relationship.util.ts`](src/app/features/tasks/task-relationship.util.ts))
+  reads the relationships with the built-in id, keeps the ones where the viewer
+  is the `blocked by` endpoint and the other task is not done, and returns
+  those blockers. Relationships stay stored on the lower-id endpoint as before;
+  the rule only reads the other side. No schema change, no vector-clock change,
+  no new multi-entity write.
+- **One gate, one rule.** [`TaskBlockingService`](src/app/features/tasks/task-blocking.service.ts)
+  owns `isEnabled`, `getOpenBlockers`, `confirmComplete`, and
+  `confirmCompleteMany`. Every in-app completion entry point (task row, planner
+  row, context menu, bulk `markDone`, project completion, focus mode, schedule,
+  reminders dialog, drag-to-DONE) calls the service before dispatching, so the
+  paths cannot drift apart. The dialog
+  ([`dialog-blocked-task`](src/app/features/tasks/dialog-blocked-task/dialog-blocked-task.component.ts))
+  names the blockers and resolves `true` only on explicit override.
+- **Non-interactive completion is an explicit override.** Paths without a
+  dialog surface — the Android widget/notification, the local REST API, app
+  URIs, and the reminder notification — complete without asking. They are
+  deliberate overrides, not a missing gate.
+- **The off switch hides the kind and disables the rule.** The optional
+  `appFeatures.isBlockedByRelationshipsEnabled` flag (runtime default `true`,
+  `!== false`) must be on together with `isRelatedTasksEnabled`. Turning it off
+  removes the built-in from the picker and short-circuits the prompt, but
+  existing links still resolve and remain readable.
+- **Defaults are gone.** The seed no longer creates `related-to` or `causes`;
+  the built-in is the only default and it is not a row. On existing devices
+  those stored rows survive as ordinary user types (pre-release data). New
+  installs show no user types until one is added.
+- **No version bump, no migration.** The flag is optional and absent means
+  enabled; the built-in is read from code, not data. Nothing needs to heal, and
+  released clients that do not know the kind hide or ignore it.
 
-**Documentation**: [Custom task relationship types issue #13](https://github.com/agendaga/super-productivity/issues/13), [`docs/wiki/4.09-Task-Attributes.md`](docs/wiki/4.09-Task-Attributes.md)
+**Documentation**: [Task attributes wiki](docs/wiki/4.09-Task-Attributes.md), [Custom task relationship types issue #13](https://github.com/agendaga/super-productivity/issues/13)
 
 **When to Update This Pattern**:
 
-- The relationship-type identity, label collision, edit, or deletion conflict policy changes
-- A future relationship behavior is proposed that makes types more than descriptive vocabulary
-- Implementation reveals that one of these accepted sync semantics cannot be supported safely
-- Types grow a second writable surface (per-project vocabularies, sharing) that makes a derived collision view insufficient
+- Blocking grows a stored field, a new op, or a per-replica value that the
+  derived read can no longer compute identically everywhere
+- The gate is moved out of `TaskBlockingService` into per-dialog logic, or a new
+  completion path is added without an explicit override decision
+- Blocking stops being the only built-in kind, or the built-in becomes a
+  user-editable vocabulary row
+- A sync or restore path can lose the code-owned definition for a released
+  client (it cannot be stored, so it must never be assumed present in data)
 
 ---
 

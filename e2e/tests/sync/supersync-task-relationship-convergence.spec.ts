@@ -8,6 +8,7 @@ import {
 } from '../../utils/supersync-helpers';
 import { waitForTask } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
+import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-types';
 
 interface StoredTask {
   id: string;
@@ -74,6 +75,9 @@ const createRelationship = async (
   await openLinkedTasks(client, sourceTitle);
   const panel = client.page.locator('task-detail-panel');
   const linkedTasks = panel.locator('task-related-tasks-panel');
+  await linkedTasks
+    .locator('.related-tasks-panel__type-select')
+    .selectOption('related-to:f');
   await linkedTasks.locator('select-task input').fill(targetTitle);
   await client.page.getByRole('option', { name: targetTitle }).click();
   await expect(linkedTasks.locator('.related-tasks-panel__item')).toHaveCount(1);
@@ -177,6 +181,7 @@ test.describe('@supersync task relationship convergence', () => {
         clients.push(clientA);
         await clientA.sync.setupSuperSync(config);
         await enableRelatedTasks(clientA.page);
+        await addRelationshipType(clientA.page, RELATED_TO_TYPE);
         await clientA.workView.addTask(left);
         await clientA.workView.addTask(right);
         await waitForTask(clientA.page, left);
@@ -266,6 +271,7 @@ test.describe('@supersync task relationship convergence', () => {
         clients.push(clientA);
         await clientA.sync.setupSuperSync(config);
         await enableRelatedTasks(clientA.page);
+        await addRelationshipType(clientA.page, RELATED_TO_TYPE);
         await clientA.workView.addTask(first);
         await clientA.workView.addTask(second);
         await clientA.workView.addTask(parent);

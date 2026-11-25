@@ -782,7 +782,7 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
     expect(dispatchedClearIds().sort()).toEqual(['task-1', 'task-3']);
   });
 
-  it('markSingleAsDone adds the task to the dismissed set so destroy is a no-op', () => {
+  it('markSingleAsDone adds the task to the dismissed set so destroy is a no-op', async () => {
     const reminder = buildReminder('task-1', {
       isDeadline: true,
       deadlineDay: '2026-04-25',
@@ -794,6 +794,9 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
     const component = createComponent([reminder], [task]);
 
     component.markSingleAsDone();
+    // Completion now awaits the blocking confirmation even when nothing blocks.
+    await Promise.resolve();
+    await Promise.resolve();
     dispatchSpy.calls.reset();
 
     component.ngOnDestroy();

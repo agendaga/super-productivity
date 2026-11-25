@@ -12,27 +12,35 @@ export type LegacyTaskRelationshipLabel =
   | 'caused by';
 
 /**
- * The vocabulary every install starts with. These are ordinary rows, not
- * privileged built-ins: a user may rename or delete them like any other type.
+ * The built-in blocking relation. Unlike a user type it is not an entity in the
+ * synced vocabulary: code owns its id and labels, so it cannot be deleted,
+ * renamed, duplicated by an offline add, or lost in a backup/restore.
  *
- * Ids are stable and readable, and deliberately encode the five label literals
- * that task relationships stored before type ids existed, so existing
- * relationships resolve to them without rewriting task data.
+ * Every read resolves this definition, which is also what lets old data and
+ * older clients degrade gracefully: a relationship that points at `blocks`
+ * either shows the built-in labels or is hidden, never crashes.
  *
- * `modified: 0` keeps the defaults ahead of user-created types in picker order.
+ * `blocks` is read from the task doing the blocking; `blocked by` from the task
+ * that has to wait. "Blocks" is not a vocabulary row because its meaning is a
+ * rule (see `getBlockingTasks`), not a label a user manages.
  */
-export const DEFAULT_TASK_RELATIONSHIP_TYPES: readonly TaskRelationshipType[] = [
-  { id: 'related-to', forwardLabel: 'related to', modified: 0 },
-  { id: 'blocks', forwardLabel: 'blocks', inverseLabel: 'blocked by', modified: 0 },
-  { id: 'causes', forwardLabel: 'causes', inverseLabel: 'caused by', modified: 0 },
-];
+export const BLOCKING_TASK_RELATIONSHIP_TYPE_ID = 'blocks';
+
+export const BLOCKING_TASK_RELATIONSHIP_TYPE: TaskRelationshipType = {
+  id: BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+  forwardLabel: 'blocks',
+  inverseLabel: 'blocked by',
+  // Sorts it before user types in the picker. Never part of a collision group.
+  modified: 0,
+};
 
 /**
  * Maps the label literal a pre-type-id relationship stored in
- * `TaskRelationship.type` onto the id of the default type that carries it.
+ * `TaskRelationship.type` onto a stable type id.
  *
- * The stored shape itself is replaced in #15; this map is the single place that
- * knows which default row a legacy label belongs to.
+ * Only `blocks`/`blocked by` still resolve to a definition (the built-in kind).
+ * The other literals keep their historical ids so the relationships are not
+ * rewritten; with those types gone, the read path hides them.
  */
 export const LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL: Readonly<
   Record<LegacyTaskRelationshipLabel, string>
@@ -40,9 +48,9 @@ export const LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL: Readonly<
   // These keys are stored data literals, not identifiers.
   // eslint-disable-next-line @typescript-eslint/naming-convention
   'related to': 'related-to',
-  blocks: 'blocks',
+  blocks: BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
   // eslint-disable-next-line @typescript-eslint/naming-convention
-  'blocked by': 'blocks',
+  'blocked by': BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
   causes: 'causes',
   // eslint-disable-next-line @typescript-eslint/naming-convention
   'caused by': 'causes',

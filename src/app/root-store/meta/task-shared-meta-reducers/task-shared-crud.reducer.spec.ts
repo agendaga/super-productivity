@@ -4080,11 +4080,15 @@ describe('taskSharedCrudMetaReducer', () => {
   });
 
   describe('task relationships', () => {
-    const RELATIONSHIP_TYPES = buildTaskRelationshipTypeVocabulary(
-      initialTaskRelationshipTypeState.ids.map(
+    // No types are seeded anymore, so these tests declare the user types they
+    // read relationships through (the built-in blocking kind is always present).
+    const RELATIONSHIP_TYPES = buildTaskRelationshipTypeVocabulary([
+      ...initialTaskRelationshipTypeState.ids.map(
         (id) => initialTaskRelationshipTypeState.entities[id]!,
       ),
-    );
+      { id: 'related-to', forwardLabel: 'related to', modified: 0 },
+      { id: 'causes', forwardLabel: 'causes', inverseLabel: 'caused by', modified: 0 },
+    ]);
 
     const withTasks = (tasks: Partial<Task>[]): RootState => {
       const base = createBaseState();

@@ -16,6 +16,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TaskCopy } from '../../tasks/task.model';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { TaskService } from '../../tasks/task.service';
 import { isTouchActive } from '../../../util/input-intent';
 import { IS_HYBRID_DEVICE } from '../../../util/is-mouse-primary';
@@ -104,6 +105,7 @@ import { IssueSyncStateService } from '../../issue/two-way-sync/issue-sync-state
 })
 export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   private _taskService = inject(TaskService);
+  private _taskBlockingService = inject(TaskBlockingService);
   private _cd = inject(ChangeDetectorRef);
   private _destroyRef = inject(DestroyRef);
   private _elementRef = inject(ElementRef);
@@ -835,10 +837,25 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
 
   toggleTaskDone(): void {
     window.clearTimeout(this._doneAnimationTimeout);
-    const t = this.task();
+    const taskId = this.task().id;
+    if (!this.task().isDone) {
+      this._taskBlockingService
+        .confirmComplete(taskId)
+        .pipe(takeUntilDestroyed(this._destroyRef))
+        .subscribe((isConfirmed) => {
+          if (!isConfirmed) return;
+          this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+            taskId,
+            false,
+            (v) => this.showDoneAnimation.set(v),
+          );
+        });
+      return;
+    }
+
     this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-      t.id,
-      t.isDone,
+      taskId,
+      true,
       (v) => this.showDoneAnimation.set(v),
     );
   }

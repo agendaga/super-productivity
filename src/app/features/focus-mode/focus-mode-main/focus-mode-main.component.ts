@@ -13,6 +13,7 @@ import { Log } from '../../../core/log';
 import { from, Observable, of, Subject, Subscription, timer } from 'rxjs';
 import { GlobalConfigService } from '../../config/global-config.service';
 import { TaskService } from '../../tasks/task.service';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { debounceTime, distinctUntilChanged, switchMap } from 'rxjs/operators';
 import { TaskAttachmentService } from '../../tasks/task-attachment/task-attachment.service';
 import { fadeAnimation, fadeSwapAnimation } from '../../../ui/animations/fade.ani';
@@ -132,6 +133,7 @@ import { LayoutService } from '../../../core-ui/layout/layout.service';
 })
 export class FocusModeMainComponent {
   private readonly _globalConfigService = inject(GlobalConfigService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _taskAttachmentService = inject(TaskAttachmentService);
   private readonly _issueService = inject(IssueService);
   private readonly _store = inject(Store);
@@ -435,12 +437,25 @@ export class FocusModeMainComponent {
   }
 
   finishCurrentTask(): void {
-    const isSessionInProgress = this._isInProgress() || this.isSessionRunning();
     const task = this.displayedTask();
+    const id = task?.id;
+    if (!id) {
+      this._finishCurrentTask(id);
+      return;
+    }
+    this._taskBlockingService
+      .confirmComplete(id)
+      .pipe(takeUntilDestroyed(this._destroyRef))
+      .subscribe((isConfirmed) => {
+        if (isConfirmed) this._finishCurrentTask(id);
+      });
+  }
+
+  private _finishCurrentTask(id: string | undefined): void {
+    const isSessionInProgress = this._isInProgress() || this.isSessionRunning();
 
     this._store.dispatch(completeTask());
 
-    const id = task?.id;
     if (id) {
       this._store.dispatch(
         TaskSharedActions.updateTask({
