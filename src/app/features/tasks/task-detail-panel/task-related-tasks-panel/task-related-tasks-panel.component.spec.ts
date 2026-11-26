@@ -50,12 +50,11 @@ describe('TaskRelatedTasksPanelComponent', () => {
   const setup = async (
     tasks: Task[],
     sourceId: string,
-    archivedTasks: Task[] = [],
     projects: Project[] = [],
   ): Promise<void> => {
     const taskState = stateOf(tasks);
     const mockStore = {
-      select: (selector: unknown, props?: { taskId: string; archivedTasks?: Task[] }) =>
+      select: (selector: unknown, props?: { taskId: string }) =>
         selector === selectAllProjects
           ? of(projects)
           : selector === selectAllTasks
@@ -63,12 +62,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
             : of(selectRelatedTasks.projector(taskState, props ?? { taskId: sourceId })),
       dispatch: () => undefined,
     };
-    mockTaskService = jasmine.createSpyObj('TaskService', [
-      'update',
-      'add',
-      'getArchivedTasks',
-    ]);
-    mockTaskService.getArchivedTasks.and.returnValue(Promise.resolve(archivedTasks));
+    mockTaskService = jasmine.createSpyObj('TaskService', ['update', 'add']);
     mockNavigate = jasmine.createSpyObj('NavigateToTaskService', ['navigate']);
 
     await TestBed.configureTestingModule({
@@ -153,7 +147,6 @@ describe('TaskRelatedTasksPanelComponent', () => {
         createMockTask({ id: 'c', title: 'SamePlace', projectId: 'p1' }),
       ],
       'a',
-      [],
       [otherProject],
     );
 
@@ -428,11 +421,11 @@ describe('TaskRelatedTasksPanelComponent', () => {
       title: 'Source',
       relationships: [rel('c', 'blocks')],
     });
-    await setup([source], 'a', [createMockTask({ id: 'c', title: 'Old' })]);
+    // 'c' is not in the live task state, as an archived target is not.
+    await setup([source], 'a');
 
     expect(rows()).toHaveSize(0);
     expect(source.relationships).toEqual([rel('c', 'blocks')]);
-    expect(mockTaskService.getArchivedTasks).not.toHaveBeenCalled();
   });
 
   describe('creating a task from the picker', () => {
