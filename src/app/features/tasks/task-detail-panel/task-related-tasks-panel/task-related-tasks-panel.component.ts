@@ -18,7 +18,7 @@ import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
 import { TaskRelationshipProjectIconComponent } from '../../task-relationship-project-icon/task-relationship-project-icon.component';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
-import { Task, TaskRelationship } from '../../task.model';
+import { Task } from '../../task.model';
 import { TaskService } from '../../task.service';
 import { TaskBlockingService } from '../../task-blocking.service';
 import {
@@ -35,10 +35,6 @@ import {
 import { selectAllTasks } from '../../store/task.selectors';
 import { selectRelatedTasks } from '../../store/task-relationship.selectors';
 import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
-
-/** The reading of a copy this task holds, i.e. stored relative to this task. */
-const readsInverse = (relationship: TaskRelationship, isDirected: boolean): boolean =>
-  getHolderRelationshipReading(relationship, isDirected);
 
 @Component({
   selector: 'task-related-tasks-panel',
@@ -135,7 +131,8 @@ export class TaskRelatedTasksPanelComponent {
         const storedType = this._typesById()[relationship.typeId];
         return (
           storedType?.id === related.typeId &&
-          readsInverse(relationship, !!storedType.inverseLabel) === related.isReversed
+          getHolderRelationshipReading(relationship, !!storedType.inverseLabel) ===
+            related.isReversed
         );
       });
       // The icon marks a different project, like the related rows in task

@@ -5,6 +5,7 @@ import {
   DestroyRef,
   inject,
   input,
+  OnInit,
   output,
   signal,
 } from '@angular/core';
@@ -56,7 +57,7 @@ import {
     MatTooltip,
   ],
 })
-export class RelationshipTypeSettingsComponent {
+export class RelationshipTypeSettingsComponent implements OnInit {
   private readonly _store = inject(Store);
   private readonly _matDialog = inject(MatDialog);
   private readonly _typeService = inject(TaskRelationshipTypeService);
@@ -104,7 +105,7 @@ export class RelationshipTypeSettingsComponent {
     return merged;
   });
 
-  constructor() {
+  ngOnInit(): void {
     // Archived tasks keep their relationship after a type is deleted, and a
     // restored task reads through the current type definition, so archived use
     // must freeze directionality like a live task does. Archives live outside

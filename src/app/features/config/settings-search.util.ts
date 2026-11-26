@@ -20,6 +20,9 @@ export interface SettingsSearchTarget {
 /** Index of the Time & Tracking tab in the config page's `mat-tab-group`. */
 export const SETTINGS_TIME_TRACKING_TAB_INDEX = 2;
 
+/** Index of the Tasks tab in the config page's `mat-tab-group`. */
+export const SETTINGS_TASKS_TAB_INDEX = 1;
+
 /** Index of the Plugins tab in the config page's `mat-tab-group`. */
 export const SETTINGS_PLUGINS_TAB_INDEX = 4;
 
@@ -76,7 +79,7 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
   {
     labelKey: T.GCF.SOUND.TITLE,
     tabLabelKey: T.PS.TABS.TASKS,
-    tabIndex: 1,
+    tabIndex: SETTINGS_TASKS_TAB_INDEX,
     scrollSelector: '.sound-section',
   },
   {
@@ -88,14 +91,14 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
   {
     labelKey: T.F.TASK.RELATED_TASKS.SETTINGS_TITLE,
     tabLabelKey: T.PS.TABS.TASKS,
-    tabIndex: 1,
+    tabIndex: SETTINGS_TASKS_TAB_INDEX,
     scrollSelector: `.section-${RELATIONSHIP_TYPES_SECTION_KEY}`,
     sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
   },
   {
     labelKey: T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE,
     tabLabelKey: T.PS.TABS.TASKS,
-    tabIndex: 1,
+    tabIndex: SETTINGS_TASKS_TAB_INDEX,
     scrollSelector: `.section-${RELATIONSHIP_TYPES_SECTION_KEY}`,
     sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
   },

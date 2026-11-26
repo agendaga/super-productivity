@@ -8,6 +8,7 @@ import {
   LegacyTaskRelationshipLabel,
 } from '../task-relationship-type/task-relationship-type.const';
 import { T } from '../../t.const';
+import { compareTaskRelationshipTypes } from '../task-relationship-type/task-relationship-type.util';
 
 /** Type definitions by id, as stored in the relationship type entity. */
 export type TaskRelationshipTypeLookup = Readonly<
@@ -16,12 +17,12 @@ export type TaskRelationshipTypeLookup = Readonly<
 
 /**
  * A label ready to render: a translation key while the type still carries one
- * of the seeded default labels, otherwise the stored literal.
+ * of the seeded default labels, otherwise the stored literal. Exactly one of
+ * the two is set.
  */
-export interface TaskRelationshipLabel {
-  key?: string;
-  text?: string;
-}
+export type TaskRelationshipLabel =
+  | { key: string; text?: undefined }
+  | { text: string; key?: undefined };
 
 export interface RelatedTask {
   task: Task;
@@ -84,7 +85,7 @@ export const buildTaskRelationshipPickerOptions = (
 ): TaskRelationshipPickerOption[] =>
   types
     .filter((type) => isIncludeBlocking || type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID)
-    .sort((a, b) => a.modified - b.modified || a.id.localeCompare(b.id))
+    .sort(compareTaskRelationshipTypes)
     .flatMap((type) => {
       const forward: TaskRelationshipPickerOption = {
         key: `${type.id}:f`,
@@ -132,6 +133,79 @@ const readsInverse = (
     : getOtherEndpointReading(isDirected, holderReading);
 };
 
+/**
+ * Resolves one scanned endpoint pair into a `RelatedTask`, applying the
+ * display rules both related-task views share. Unknown type ids (deleted type,
+ * or a type from a newer client) are not displayed, but the stored
+ * relationship is kept. A merged type resolves to its group's winner, so
+ * `type.id` is the vocabulary id to show and dedupe. Duplicates collapse by
+ * `taskRelationshipDedupeKey` against `seen`, which tracks the keys already
+ * shown to the viewer, so the first scan pass to produce a key wins. Returns
+ * `undefined` when the pair is not displayed.
+ */
+const toRelatedTask = (
+  viewerTaskId: string,
+  relatedTask: Task,
+  relationship: TaskRelationship,
+  viewerHoldsCopy: boolean,
+  types: TaskRelationshipTypeLookup,
+  seen: Set<string>,
+): RelatedTask | undefined => {
+  if (viewerTaskId === relatedTask.id) return undefined;
+  const type = types[relationship.typeId];
+  if (!type) return undefined;
+  const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
+  const key = taskRelationshipDedupeKey(relatedTask.id, type.id, isReversed);
+  if (seen.has(key)) return undefined;
+  seen.add(key);
+  return {
+    task: relatedTask,
+    typeId: type.id,
+    isReversed,
+    label: getTaskRelationshipLabel(type, isReversed),
+  };
+};
+
+/**
+ * Walks every live task's stored relationships from both endpoints' view, in
+ * two passes over the task state: pass one reads each relationship from the
+ * holder's copy (the viewer holds what it stores), pass two from the target's
+ * (it reads the same fact the other way round). Keeping the passes separate
+ * puts a viewer's own links before the ones other tasks store about it — the
+ * established display order. Parented tasks and targets outside the task state
+ * are skipped without changing the stored relationships. `onPair` receives
+ * (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) positionally, so
+ * scanning allocates nothing per pair.
+ */
+const forEachStoredRelationshipPair = (
+  taskState: TaskState,
+  onPair: (
+    viewerTaskId: string,
+    relatedTask: Task,
+    relationship: TaskRelationship,
+    viewerHoldsCopy: boolean,
+  ) => void,
+): void => {
+  for (let pass = 0; pass < 2; pass++) {
+    const viewerHoldsCopy = pass === 0;
+    for (const id of taskState.ids) {
+      const holder = taskState.entities[id];
+      if (!holder || holder.parentId) continue;
+      for (const relationship of holder.relationships ?? []) {
+        const target = taskState.entities[relationship.targetTaskId];
+        if (target && !target.parentId) {
+          onPair(
+            viewerHoldsCopy ? holder.id : target.id,
+            viewerHoldsCopy ? target : holder,
+            relationship,
+            viewerHoldsCopy,
+          );
+        }
+      }
+    }
+  }
+};
+
 export const getRelatedTasksByTaskId = (
   taskState: TaskState,
   types: TaskRelationshipTypeLookup,
@@ -139,66 +213,31 @@ export const getRelatedTasksByTaskId = (
   const relatedTasksByTaskId = new Map<string, RelatedTask[]>();
   const seenByTaskId = new Map<string, Set<string>>();
 
-  const add = (
-    viewerTaskId: string,
-    relatedTask: Task,
-    relationship: TaskRelationship,
-    viewerHoldsCopy: boolean,
-  ): void => {
-    if (viewerTaskId === relatedTask.id) return;
-    const type = types[relationship.typeId];
-    // Unknown type ids (deleted type, or a type from a newer client) are not
-    // displayed, but the stored relationship is kept. A merged type resolves to
-    // its group's winner, so `type.id` is the vocabulary id to show and dedupe.
-    if (!type) return;
-    const typeId = type.id;
-
-    const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
-    let seen = seenByTaskId.get(viewerTaskId);
-    if (!seen) {
-      seen = new Set();
-      seenByTaskId.set(viewerTaskId, seen);
-    }
-    const key = taskRelationshipDedupeKey(relatedTask.id, typeId, isReversed);
-    if (seen.has(key)) return;
-    seen.add(key);
-
-    let relatedTasks = relatedTasksByTaskId.get(viewerTaskId);
-    if (!relatedTasks) {
-      relatedTasks = [];
-      relatedTasksByTaskId.set(viewerTaskId, relatedTasks);
-    }
-    relatedTasks.push({
-      task: relatedTask,
-      typeId,
-      isReversed,
-      label: getTaskRelationshipLabel(type, isReversed),
-    });
-  };
-
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-
-    for (const relationship of holder.relationships ?? []) {
-      const target = taskState.entities[relationship.targetTaskId];
-      if (target && !target.parentId) {
-        add(holder.id, target, relationship, true);
+  forEachStoredRelationshipPair(
+    taskState,
+    (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) => {
+      let seen = seenByTaskId.get(viewerTaskId);
+      if (!seen) {
+        seen = new Set();
+        seenByTaskId.set(viewerTaskId, seen);
       }
-    }
-  }
-
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-
-    for (const relationship of holder.relationships ?? []) {
-      const target = taskState.entities[relationship.targetTaskId];
-      if (target && !target.parentId) {
-        add(target.id, holder, relationship, false);
+      const related = toRelatedTask(
+        viewerTaskId,
+        relatedTask,
+        relationship,
+        viewerHoldsCopy,
+        types,
+        seen,
+      );
+      if (!related) return;
+      let relatedTasks = relatedTasksByTaskId.get(viewerTaskId);
+      if (!relatedTasks) {
+        relatedTasks = [];
+        relatedTasksByTaskId.set(viewerTaskId, relatedTasks);
       }
-    }
-  }
+      relatedTasks.push(related);
+    },
+  );
 
   return relatedTasksByTaskId;
 };
@@ -465,42 +504,24 @@ export const getRelatedTasks = (
 
   const result: RelatedTask[] = [];
   const seen = new Set<string>();
-  const add = (
-    task: Task,
-    relationship: TaskRelationship,
-    viewerHoldsCopy: boolean,
-  ): void => {
-    if (task.id === taskId) return;
-    const type = types[relationship.typeId];
-    if (!type) return;
-    const typeId = type.id;
-    const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
-    const key = taskRelationshipDedupeKey(task.id, typeId, isReversed);
-    if (seen.has(key)) return;
-    seen.add(key);
-    result.push({
-      task,
-      typeId,
-      isReversed,
-      label: getTaskRelationshipLabel(type, isReversed),
-    });
-  };
-
-  for (const relationship of source.relationships ?? []) {
-    const target = taskState.entities[relationship.targetTaskId];
-    if (target && !target.parentId) add(target, relationship, true);
-  }
-
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-    if (holder.id === taskId) continue;
-    for (const relationship of holder.relationships ?? []) {
-      if (relationship.targetTaskId === taskId) {
-        add(holder, relationship, false);
-      }
-    }
-  }
+  forEachStoredRelationshipPair(
+    taskState,
+    (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) => {
+      // Only this task's own copies (pass one) and the copies other tasks hold
+      // about it (pass two) are displayed; the rest of the scan is skipped
+      // per pair, so no per-viewer container beyond `result` is built.
+      if (viewerTaskId !== taskId) return;
+      const related = toRelatedTask(
+        viewerTaskId,
+        relatedTask,
+        relationship,
+        viewerHoldsCopy,
+        types,
+        seen,
+      );
+      if (related) result.push(related);
+    },
+  );
 
   return result;
 };

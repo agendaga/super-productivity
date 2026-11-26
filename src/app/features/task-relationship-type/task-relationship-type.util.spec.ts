@@ -51,6 +51,17 @@ describe('sortTaskRelationshipTypes', () => {
       'z-custom',
     ]);
   });
+
+  // Code-unit order, not locale order: the same deterministic rule the
+  // vocabulary's label-collision tie-break uses.
+  it('breaks modified ties by code-unit id order, so an uppercase id sorts first', () => {
+    const sorted = sortTaskRelationshipTypes([
+      TYPE('a-custom', 'alpha', undefined, 5),
+      TYPE('A-custom', 'Alpha', undefined, 5),
+    ]);
+
+    expect(sorted.map((type) => type.id)).toEqual(['A-custom', 'a-custom']);
+  });
 });
 
 describe('validateTaskRelationshipTypeDraft', () => {

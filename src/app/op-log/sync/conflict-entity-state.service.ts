@@ -20,8 +20,7 @@ import {
   OpType,
 } from '../core/operation.types';
 import { toLwwUpdateActionType } from '../core/lww-update-action-types';
-import { TAG_DELETE_WINS_MARKER } from '../../features/tag/store/tag.actions';
-import { TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER } from '../../features/task-relationship-type/store/task-relationship-type.actions';
+import { stripDeleteWinsMarker } from './delete-wins.registry';
 import { OpLog } from '../../core/log';
 import { getOpEntityIds } from '../util/get-op-entity-ids.util';
 import { toEntityKey } from '../util/entity-key.util';
@@ -183,21 +182,14 @@ export class ConflictEntityStateService {
         // A task delete carries `TaskWithSubTasks`; `subTasks` is no task field.
         // A tag or relationship-type delete's `{ id, <deleteWins> }` payload is
         // read as the entity; the delete-wins marker is no entity field, so it
-        // must not survive into a recreated row (#11489, #17).
+        // must not survive into a recreated row (#11489, #17). The strip is
+        // shared with the delete-wins classifier (`delete-wins.registry.ts`).
         toBaseEntity: (entity, entityType) => {
-          if (entityType === 'TAG' && TAG_DELETE_WINS_MARKER in entity) {
-            const tag = { ...entity };
-            delete tag[TAG_DELETE_WINS_MARKER];
-            return tag;
-          }
-          if (
-            entityType === 'TASK_RELATIONSHIP_TYPE' &&
-            TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER in entity
-          ) {
-            const type = { ...entity };
-            delete type[TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER];
-            return type;
-          }
+          const withoutDeleteWinsMarker = stripDeleteWinsMarker(
+            entity,
+            entityType as EntityType,
+          );
+          if (withoutDeleteWinsMarker !== entity) return withoutDeleteWinsMarker;
           if (entityType !== 'TASK' || !('subTasks' in entity)) return entity;
           const task = { ...entity };
           delete task['subTasks'];

@@ -20,13 +20,25 @@ export const cleanTaskRelationshipTypeLabel = (label: string): string =>
   label.trim().replace(/\s+/g, ' ');
 
 /**
+ * Sort key shared by every view that orders relationship types (settings list,
+ * picker): defaults (modified 0) first, then by creation, with the id as a
+ * deterministic tie-break. The id comparison is JavaScript code-unit order —
+ * NOT locale-aware — so every replica sorts identically regardless of locale,
+ * the same rule the label-collision winner selection follows
+ * (`task-relationship-type.vocabulary.ts`).
+ */
+export const compareTaskRelationshipTypes = (
+  a: TaskRelationshipType,
+  b: TaskRelationshipType,
+): number => a.modified - b.modified || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
  * Picker and settings order: defaults (modified 0) first, then by creation,
  * with the id as a deterministic tie-break.
  */
 export const sortTaskRelationshipTypes = (
   types: readonly TaskRelationshipType[],
-): TaskRelationshipType[] =>
-  [...types].sort((a, b) => a.modified - b.modified || a.id.localeCompare(b.id));
+): TaskRelationshipType[] => [...types].sort(compareTaskRelationshipTypes);
 
 /**
  * Validates a draft against the vocabulary before anything is dispatched.

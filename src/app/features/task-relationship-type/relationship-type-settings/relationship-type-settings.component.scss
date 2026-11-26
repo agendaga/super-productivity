@@ -3,22 +3,22 @@
 }
 
 .relationship-types__hint {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s);
   color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .relationship-types {
-  margin: 0 0 12px;
+  margin: 0 0 calc(var(--s) + var(--s-half));
   padding: 0;
   list-style: none;
 }
 
 .relationship-types__item {
   display: flex;
-  gap: 8px;
+  gap: var(--s);
   align-items: center;
-  padding: 4px 0;
+  padding: var(--s-half) 0;
   border-bottom: 1px solid var(--extra-border-color, rgba(0, 0, 0, 0.12));
 }
 
@@ -26,12 +26,12 @@
   display: flex;
   flex: 1;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--s-half);
   min-width: 0;
 }
 
 .relationship-types__label {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .relationship-types__inverse {
@@ -44,11 +44,11 @@
 
 .relationship-types__usage {
   color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
 .relationship-types__empty {
-  padding: 4px 0;
+  padding: var(--s-half) 0;
   color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
 }
