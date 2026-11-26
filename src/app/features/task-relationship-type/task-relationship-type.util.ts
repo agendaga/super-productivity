@@ -7,30 +7,42 @@ export interface TaskRelationshipTypeDraft {
   inverseLabel?: string;
 }
 
+/** Trims and collapses internal whitespace: the raw text a user typed. */
+const collapseLabelWhitespace = (label: string): string =>
+  label.trim().replace(/\s+/g, ' ');
+
 /**
  * Labels compare after trimming and collapsing internal whitespace, case-
  * insensitively: "Blocked By", "blocked  by" and "blocked by" are the same
  * label. Stored labels keep the user's capitalization.
  */
 export const normalizeTaskRelationshipTypeLabel = (label: string): string =>
-  label.trim().replace(/\s+/g, ' ').toLowerCase();
+  collapseLabelWhitespace(label).toLowerCase();
 
 /** The label a user typed, ready to store: trimmed and single-spaced. */
 export const cleanTaskRelationshipTypeLabel = (label: string): string =>
-  label.trim().replace(/\s+/g, ' ');
+  collapseLabelWhitespace(label);
+
+/**
+ * Ties break by id in JavaScript code-unit order — NOT locale-aware — so every
+ * replica orders (and derives) identically regardless of locale. Shared by the
+ * display sort and the label-collision winner selection in
+ * `task-relationship-type.vocabulary.ts`.
+ */
+export const compareTaskRelationshipTypeId = (
+  a: { id: string },
+  b: { id: string },
+): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * Sort key shared by every view that orders relationship types (settings list,
  * picker): defaults (modified 0) first, then by creation, with the id as a
- * deterministic tie-break. The id comparison is JavaScript code-unit order —
- * NOT locale-aware — so every replica sorts identically regardless of locale,
- * the same rule the label-collision winner selection follows
- * (`task-relationship-type.vocabulary.ts`).
+ * deterministic tie-break.
  */
 export const compareTaskRelationshipTypes = (
   a: TaskRelationshipType,
   b: TaskRelationshipType,
-): number => a.modified - b.modified || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+): number => a.modified - b.modified || compareTaskRelationshipTypeId(a, b);
 
 /**
  * Picker and settings order: defaults (modified 0) first, then by creation,

@@ -1,6 +1,7 @@
 import { TaskRelationshipType } from './task-relationship-type.model';
 import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
 import {
+  compareTaskRelationshipTypeId,
   normalizeTaskRelationshipTypeLabel,
   sortTaskRelationshipTypes,
 } from './task-relationship-type.util';
@@ -51,11 +52,12 @@ export interface TaskRelationshipTypeVocabulary {
  * payload and survives the LWW path unchanged, so every replica holds the same
  * value per id. `modified` cannot be used: the LWW reducer re-stamps it with the
  * local application time on each device, which would let two devices pick
- * different winners for one label group. The id comparison is code-unit based
- * (not locale-aware), so the tie-break is identical everywhere too.
+ * different winners for one label group. The id tie-break is the shared
+ * code-unit comparison (`compareTaskRelationshipTypeId`), so it is identical
+ * everywhere too.
  */
 const compareTypeIdentity = (a: TaskRelationshipType, b: TaskRelationshipType): number =>
-  (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
 
 export const buildTaskRelationshipTypeVocabulary = (
   storedTypes: readonly TaskRelationshipType[],
