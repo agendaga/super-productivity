@@ -20,6 +20,7 @@ import {
 import { T } from '../../../t.const';
 import { BehaviorSubject, of } from 'rxjs';
 import { TaskService } from '../../tasks/task.service';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { TaskCopy } from '../../tasks/task.model';
 import { FocusMainUIState, FocusModeMode } from '../focus-mode.model';
 import { FocusModeConfig } from '../../config/global-config.model';
@@ -28,6 +29,7 @@ describe('FocusModeBreakComponent', () => {
   let component: FocusModeBreakComponent;
   let mockStore: jasmine.SpyObj<Store>;
   let mockTaskService: jasmine.SpyObj<any>;
+  let mockTaskBlockingService: jasmine.SpyObj<TaskBlockingService>;
   let mockFocusModeService: {
     timeRemaining: Signal<number>;
     progress: Signal<number>;
@@ -57,6 +59,11 @@ describe('FocusModeBreakComponent', () => {
     );
     mockTaskService.currentTaskId.and.returnValue(mockCurrentTaskId);
 
+    mockTaskBlockingService = jasmine.createSpyObj('TaskBlockingService', [
+      'confirmComplete',
+    ]);
+    mockTaskBlockingService.confirmComplete.and.returnValue(of(true));
+
     mockFocusModeService = {
       timeRemaining: signal(300000),
       progress: signal(0.5),
@@ -74,6 +81,7 @@ describe('FocusModeBreakComponent', () => {
         { provide: Store, useValue: mockStore },
         { provide: FocusModeService, useValue: mockFocusModeService },
         { provide: TaskService, useValue: mockTaskService },
+        { provide: TaskBlockingService, useValue: mockTaskBlockingService },
       ],
     });
 
@@ -195,10 +203,33 @@ describe('FocusModeBreakComponent', () => {
 
       component.finishCurrentTask();
 
+      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(mockTask.id);
       expect(mockStore.dispatch).toHaveBeenCalledWith(completeTask());
       expect(mockStore.dispatch).toHaveBeenCalledWith(
         jasmine.objectContaining({ type: TaskSharedActions.updateTask.type }),
       );
+      expect(component.isTaskSelectorOpen()).toBe(true);
+    });
+
+    it('finishCurrentTask leaves a blocked task alone when the confirmation is declined', () => {
+      currentTaskSubject.next(mockTask);
+      mockTaskBlockingService.confirmComplete.and.returnValue(of(false));
+
+      component.finishCurrentTask();
+
+      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(mockTask.id);
+      expect(mockStore.dispatch).not.toHaveBeenCalledWith(completeTask());
+      expect(mockStore.dispatch).not.toHaveBeenCalledWith(
+        jasmine.objectContaining({ type: TaskSharedActions.updateTask.type }),
+      );
+      expect(component.isTaskSelectorOpen()).toBe(false);
+    });
+
+    it('finishCurrentTask still ends the break when no task is tracked', () => {
+      component.finishCurrentTask();
+
+      expect(mockTaskBlockingService.confirmComplete).not.toHaveBeenCalled();
+      expect(mockStore.dispatch).toHaveBeenCalledWith(completeTask());
       expect(component.isTaskSelectorOpen()).toBe(true);
     });
 
