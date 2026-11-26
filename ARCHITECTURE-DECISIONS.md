@@ -660,7 +660,10 @@ display.
 definitions shared across projects, devices, and backups. Existing types are
 defaults, not privileged built-ins; users may rename or delete them. Types may
 be symmetric (one label) or directed (forward and inverse labels);
-directionality is immutable while a type has relationships. Labels are unique
+directionality is immutable while a type has relationships — enforced locally
+only: the lock reads this device's live and archived usage, so relationships on
+an unsynced remote device do not freeze the direction until they arrive. Labels
+are unique
 case-insensitively across all types. Custom labels display verbatim regardless
 of locale; default labels may remain translated until edited. Relationship
 types are descriptive only and do not trigger workflow behavior.
@@ -677,8 +680,12 @@ working under the winner's label and direction, without an extra operation, a
 stored rewrite, or a cross-entity conflict. A confirmed deletion removes the
 type, the rest of its label-collision group, and all relationships using any of
 them from live tasks, and wins over an offline relationship addition so the
-deleted type or link cannot be resurrected by sync. Archived tasks may keep an
-inert reference: the read path hides relationships whose type id no longer
+deleted type or link cannot be resurrected by sync. That guarantee comes from
+replay-order stripping plus read-path hiding, not conflict precedence: the
+delete op strips the relationships in the same reducer pass, the read path
+hides a relationship whose type id is gone, and only the type row itself
+carries a delete-wins marker for a concurrent row edit. Archived tasks may keep
+an inert reference: the read path hides relationships whose type id no longer
 exists, and archives are written by separate operations.
 
 **Rationale**:
