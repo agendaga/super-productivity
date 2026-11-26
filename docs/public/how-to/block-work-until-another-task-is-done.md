@@ -20,7 +20,7 @@ A task is blocked while a task it links to with **blocked by** is not done. The 
 
 ## Prerequisites
 
-- Related tasks turned on under **Settings › Features › Related tasks**.
+- The **Related tasks** feature turned on. It starts switched off: enable it under **Settings › App Features › Related tasks**.
 - The prompt turned on. **Settings › Tasks › Relationship types** holds **Ask before completing blocked tasks**, which is on by default.
 
 ---

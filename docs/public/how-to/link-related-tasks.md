@@ -8,7 +8,7 @@ domain: super-productivity
 
 > **How-to guide**: Shows how to link two tasks and manage the relationship types you pick from.
 
-Relationship types are a shared vocabulary: you label a link once, and every task that uses that type shows the same label.
+Relationship types are a shared vocabulary: you label a link once, and the app shows that type's label at each end — a directed type reads "depends on" on one task and "depended on" on the other.
 
 > [!NOTE]
 > Not released yet: relationship types and the blocked-by check ship in the first stable release after v20.1.0.
@@ -20,7 +20,7 @@ Relationship types are a shared vocabulary: you label a link once, and every tas
 
 ## Prerequisites
 
-- Related tasks turned on under **Settings › Features › Related tasks**. Without it, no relationship UI appears.
+- The **Related tasks** feature turned on. It starts switched off: enable it under **Settings › App Features › Related tasks**. Without it, no relationship UI appears.
 - Two tasks in the same project or in different projects. Relationships work across projects.
 
 ---
@@ -66,7 +66,7 @@ Two devices that create types offline can end up with the same label. When they 
 
 ### A label that should follow your language
 
-Labels you type stay exactly as typed, in every app language. Unedited built-in labels are translated.
+Labels you type are shown as stored — never translated — in every app language. The app trims leading and trailing spaces and collapses repeated spaces when it saves a label. Unedited built-in labels are translated.
 
 ## Related
 
