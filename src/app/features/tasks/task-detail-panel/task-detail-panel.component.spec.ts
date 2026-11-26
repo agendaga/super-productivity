@@ -57,7 +57,6 @@ describe('TaskDetailPanelComponent', () => {
         'setSelectedId',
         'focusTaskIfPossible',
         'addSubTaskTo',
-        'getArchivedTasks',
         'getByIdWithSubTaskData$',
       ],
       {
@@ -65,7 +64,6 @@ describe('TaskDetailPanelComponent', () => {
         selectedTaskId: jasmine.createSpy().and.returnValue(null),
       },
     );
-    mockTaskService.getArchivedTasks.and.returnValue(Promise.resolve([]));
     mockTaskService.getByIdWithSubTaskData$.and.returnValue(of(undefined));
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
       isShowList: jasmine.createSpy().and.returnValue(true),
