@@ -6,7 +6,6 @@ import { TranslateModule } from '@ngx-translate/core';
 import { of } from 'rxjs';
 import { NavigateToTaskService } from '../../../../core-ui/navigate-to-task/navigate-to-task.service';
 import { TaskService } from '../../task.service';
-import { TaskArchiveOrchestratorService } from '../../task-archive-orchestrator.service';
 import { Task, TaskRelationship, TaskState } from '../../task.model';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import { selectAllTasks } from '../../store/task.selectors';
@@ -46,18 +45,16 @@ const stateOf = (tasks: Task[]): TaskState => ({
 describe('TaskRelatedTasksPanelComponent', () => {
   let fixture: ComponentFixture<TaskRelatedTasksPanelComponent>;
   let mockTaskService: jasmine.SpyObj<TaskService>;
-  let mockArchiveOrchestrator: jasmine.SpyObj<TaskArchiveOrchestratorService>;
   let mockNavigate: jasmine.SpyObj<NavigateToTaskService>;
 
   const setup = async (
     tasks: Task[],
     sourceId: string,
-    archivedTasks: Task[] = [],
     projects: Project[] = [],
   ): Promise<void> => {
     const taskState = stateOf(tasks);
     const mockStore = {
-      select: (selector: unknown, props?: { taskId: string; archivedTasks?: Task[] }) =>
+      select: (selector: unknown, props?: { taskId: string }) =>
         selector === selectAllProjects
           ? of(projects)
           : selector === selectAllTasks
@@ -66,13 +63,6 @@ describe('TaskRelatedTasksPanelComponent', () => {
       dispatch: () => undefined,
     };
     mockTaskService = jasmine.createSpyObj('TaskService', ['update', 'add']);
-    mockArchiveOrchestrator = jasmine.createSpyObj(
-      'TaskArchiveOrchestratorService',
-      ['getArchivedTasks'],
-    );
-    mockArchiveOrchestrator.getArchivedTasks.and.returnValue(
-      Promise.resolve(archivedTasks),
-    );
     mockNavigate = jasmine.createSpyObj('NavigateToTaskService', ['navigate']);
 
     await TestBed.configureTestingModule({
@@ -80,7 +70,6 @@ describe('TaskRelatedTasksPanelComponent', () => {
       providers: [
         { provide: Store, useValue: mockStore },
         { provide: TaskService, useValue: mockTaskService },
-        { provide: TaskArchiveOrchestratorService, useValue: mockArchiveOrchestrator },
         { provide: NavigateToTaskService, useValue: mockNavigate },
       ],
     })
@@ -158,7 +147,6 @@ describe('TaskRelatedTasksPanelComponent', () => {
         createMockTask({ id: 'c', title: 'SamePlace', projectId: 'p1' }),
       ],
       'a',
-      [],
       [otherProject],
     );
 
@@ -433,11 +421,11 @@ describe('TaskRelatedTasksPanelComponent', () => {
       title: 'Source',
       relationships: [rel('c', 'blocks')],
     });
-    await setup([source], 'a', [createMockTask({ id: 'c', title: 'Old' })]);
+    // 'c' is not in the live task state, as an archived target is not.
+    await setup([source], 'a');
 
     expect(rows()).toHaveSize(0);
     expect(source.relationships).toEqual([rel('c', 'blocks')]);
-    expect(mockArchiveOrchestrator.getArchivedTasks).not.toHaveBeenCalled();
   });
 
   describe('creating a task from the picker', () => {

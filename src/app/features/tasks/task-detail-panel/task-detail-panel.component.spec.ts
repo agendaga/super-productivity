@@ -47,7 +47,6 @@ import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel/task-
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { T } from '../../../t.const';
 import { NavigateToTaskService } from '../../../core-ui/navigate-to-task/navigate-to-task.service';
-import { TaskArchiveOrchestratorService } from '../task-archive-orchestrator.service';
 
 const MOCK_TASK: TaskWithSubTasks = {
   ...(DEFAULT_TASK as TaskWithSubTasks),
@@ -64,7 +63,6 @@ describe('TaskDetailPanelComponent', () => {
   let mockClipboardImageService: jasmine.SpyObj<ClipboardImageService>;
   let mockAttachmentService: jasmine.SpyObj<TaskAttachmentService>;
   let mockTaskService: jasmine.SpyObj<TaskService>;
-  let mockArchiveOrchestrator: jasmine.SpyObj<TaskArchiveOrchestratorService>;
   let isXs: WritableSignal<boolean>;
   let currentNavigation: WritableSignal<Navigation | null>;
   let todayDateStr: WritableSignal<string>;
@@ -98,13 +96,6 @@ describe('TaskDetailPanelComponent', () => {
         taskDetailPanelTargetPanel$: of(null),
         selectedTaskId: jasmine.createSpy().and.returnValue(null),
       },
-    );
-    mockArchiveOrchestrator = jasmine.createSpyObj(
-      'TaskArchiveOrchestratorService',
-      ['getArchivedTasks'],
-    );
-    mockArchiveOrchestrator.getArchivedTasks.and.returnValue(
-      Promise.resolve([]),
     );
     mockTaskService.getByIdWithSubTaskData$.and.returnValue(of(undefined));
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
@@ -185,7 +176,6 @@ describe('TaskDetailPanelComponent', () => {
           useValue: jasmine.createSpyObj('SnackService', ['open']),
         },
         { provide: NavigateToTaskService, useValue: { navigate: () => undefined } },
-        { provide: TaskArchiveOrchestratorService, useValue: mockArchiveOrchestrator },
       ],
     })
       .overrideComponent(TaskContextMenuComponent, {
