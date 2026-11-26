@@ -31,6 +31,7 @@ const setup = async (
     dialogResult?: unknown;
     confirmResult?: boolean;
     isBlockingEnabled?: boolean;
+    isArchivedLoadStuck?: boolean;
   } = {},
 ): Promise<{
   fixture: ComponentFixture<RelationshipTypeSettingsComponent>;
@@ -105,10 +106,12 @@ const setup = async (
         provide: TaskArchiveService,
         useValue: {
           load: () =>
-            Promise.resolve({
-              ids: Object.keys(archivedEntities),
-              entities: archivedEntities,
-            }),
+            options.isArchivedLoadStuck
+              ? new Promise(() => undefined)
+              : Promise.resolve({
+                  ids: Object.keys(archivedEntities),
+                  entities: archivedEntities,
+                }),
         },
       },
     ],
@@ -142,6 +145,19 @@ const itemIds = (
       '.relationship-types__item',
     ) as NodeListOf<Element>,
   ).map((item) => item.getAttribute('data-type-id') as string);
+
+/** Clicks the edit button and waits for the archived-usage read that gates the dialog open. */
+const clickEdit = async (
+  fixture: ComponentFixture<RelationshipTypeSettingsComponent>,
+  typeId: string,
+): Promise<void> => {
+  (
+    fixture.nativeElement.querySelector(
+      `[data-type-id="${typeId}"] .relationship-types__edit`,
+    ) as HTMLElement
+  ).click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 describe('RelationshipTypeSettingsComponent', () => {
   it('lists only user types in picker order, never the built-in kind', async () => {
@@ -212,11 +228,7 @@ describe('RelationshipTypeSettingsComponent', () => {
       dialogResult: { forwardLabel: 'requires', inverseLabel: 'required by' },
     });
 
-    (
-      fixture.nativeElement.querySelector(
-        '[data-type-id="custom"] .relationship-types__edit',
-      ) as HTMLElement
-    ).click();
+    await clickEdit(fixture, 'custom');
 
     const [, config] = dialogOpen.calls.mostRecent().args;
     expect(config.data.type).toEqual(USER_TYPES[1]);
@@ -233,11 +245,7 @@ describe('RelationshipTypeSettingsComponent', () => {
       dialogResult: undefined,
     });
 
-    (
-      fixture.nativeElement.querySelector(
-        '[data-type-id="custom"] .relationship-types__edit',
-      ) as HTMLElement
-    ).click();
+    await clickEdit(fixture, 'custom');
 
     expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked).toBe(true);
   });
@@ -248,13 +256,17 @@ describe('RelationshipTypeSettingsComponent', () => {
       dialogResult: undefined,
     });
 
-    (
-      fixture.nativeElement.querySelector(
-        '[data-type-id="related-to"] .relationship-types__edit',
-      ) as HTMLElement
-    ).click();
+    await clickEdit(fixture, 'related-to');
 
     expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked).toBe(true);
+  });
+
+  it('keeps the editor closed until the archived-usage read settles', async () => {
+    const { fixture, dialogOpen } = await setup({ isArchivedLoadStuck: true });
+
+    await clickEdit(fixture, 'custom');
+
+    expect(dialogOpen).not.toHaveBeenCalled();
   });
 
   it('confirms before deleting and states that relationships go too', async () => {

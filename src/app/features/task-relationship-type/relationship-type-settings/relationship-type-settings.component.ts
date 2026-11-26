@@ -80,6 +80,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
   private readonly _archivedUsageByStoredTypeId = signal<ReadonlyMap<string, number>>(
     new Map(),
   );
+  private _archivedUsageLoad?: Promise<void>;
 
   /** Whether the built-in `blocked by` kind is offered and enforced. */
   readonly isBlockingEnabled = computed(
@@ -110,7 +111,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     // restored task reads through the current type definition, so archived use
     // must freeze directionality like a live task does. Archives live outside
     // the store, so read them once per visit.
-    void this._taskArchiveService
+    this._archivedUsageLoad = this._taskArchiveService
       .load()
       .then((archive) => {
         const usage = new Map<string, number>();
@@ -145,10 +146,16 @@ export class RelationshipTypeSettingsComponent implements OnInit {
   }
 
   editType(type: TaskRelationshipType): void {
-    this._openDialog({
-      type,
-      types: this._vocabulary().types,
-      isDirectionLocked: this.usageCount(type.id) > 0,
+    // Archived usage loads once per visit and the lock is snapshot at open, so
+    // wait for the read (or its failure) before opening: otherwise an editor
+    // opened during the load could change a direction archived relationships
+    // already froze.
+    void (this._archivedUsageLoad ?? Promise.resolve()).then(() => {
+      this._openDialog({
+        type,
+        types: this._vocabulary().types,
+        isDirectionLocked: this.usageCount(type.id) > 0,
+      });
     });
   }
 
