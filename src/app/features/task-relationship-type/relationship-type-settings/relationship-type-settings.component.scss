@@ -4,7 +4,7 @@
 
 .relationship-types__hint {
   margin: 0 0 var(--s);
-  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  color: var(--text-color-muted);
   font-size: var(--font-size-sm);
 }
 
@@ -19,7 +19,7 @@
   gap: var(--s);
   align-items: center;
   padding: var(--s-half) 0;
-  border-bottom: 1px solid var(--extra-border-color, rgba(0, 0, 0, 0.12));
+  border-bottom: 1px solid var(--extra-border-color);
 }
 
 .relationship-types__labels {
@@ -35,7 +35,7 @@
 }
 
 .relationship-types__inverse {
-  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  color: var(--text-color-muted);
 }
 
 .relationship-types__inverse::before {
@@ -43,12 +43,12 @@
 }
 
 .relationship-types__usage {
-  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  color: var(--text-color-muted);
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
 .relationship-types__empty {
   padding: var(--s-half) 0;
-  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  color: var(--text-color-muted);
 }

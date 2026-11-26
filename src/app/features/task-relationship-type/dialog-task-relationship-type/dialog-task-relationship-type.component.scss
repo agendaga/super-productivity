@@ -10,12 +10,12 @@ mat-form-field {
 
 .relationship-type-dialog__hint {
   margin: var(--s-half) 0 calc(var(--s) + var(--s-half));
-  color: var(--text-color-muted, rgba(0, 0, 0, 0.6));
+  color: var(--text-color-muted);
   font-size: var(--font-size-sm);
 }
 
 .relationship-type-dialog__error {
   margin: var(--s-half) 0 0;
-  color: var(--warn-color, #c62828);
+  color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
