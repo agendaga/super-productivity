@@ -1249,8 +1249,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
       // check is synchronous when nothing blocks; a cancellation leaves the row
       // and focus untouched.
       this._taskBlockingService
-        .confirmComplete(taskId)
-        .pipe(takeUntilDestroyed(this._destroyRef))
+        .confirmComplete(taskId, this._destroyRef)
         .subscribe((isConfirmed) => {
           if (!isConfirmed) return;
           this.focusNext(true, true);

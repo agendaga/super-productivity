@@ -444,8 +444,7 @@ export class FocusModeMainComponent {
       return;
     }
     this._taskBlockingService
-      .confirmComplete(id)
-      .pipe(takeUntilDestroyed(this._destroyRef))
+      .confirmComplete(id, this._destroyRef)
       .subscribe((isConfirmed) => {
         if (isConfirmed) this._finishCurrentTask(id);
       });

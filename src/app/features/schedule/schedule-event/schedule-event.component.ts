@@ -3,6 +3,7 @@ import {
   Component,
   AfterViewInit,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   input,
@@ -86,6 +87,7 @@ const FIVE_MINUTES_IN_MS = 5 * 60 * 1000;
 })
 export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
   private _store = inject(Store);
+  private readonly _destroyRef = inject(DestroyRef);
   private _elRef = inject(ElementRef);
   private _matDialog = inject(MatDialog);
   private _dateTimeFormatService = inject(DateTimeFormatService);
@@ -502,8 +504,7 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
     if (!t) return;
 
     this._taskBlockingService
-      .confirmComplete(t.id)
-      .pipe(first())
+      .confirmComplete(t.id, this._destroyRef)
       .subscribe((isConfirmed) => {
         if (!isConfirmed) return;
         this._store.dispatch(

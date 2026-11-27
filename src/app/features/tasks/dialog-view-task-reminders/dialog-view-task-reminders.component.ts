@@ -1,4 +1,5 @@
 import {
+  DestroyRef,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
@@ -113,6 +114,7 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
   private _projectService = inject(ProjectService);
   private _matDialog = inject(MatDialog);
   private _store = inject(Store);
+  private readonly _destroyRef = inject(DestroyRef);
   private _reminderService = inject(ReminderService);
   private _dateService = inject(DateService);
   private _globalConfigService = inject(GlobalConfigService);
@@ -581,8 +583,7 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
 
   markTaskAsDone(task: TaskWithReminderData): void {
     this._taskBlockingService
-      .confirmComplete(task.id)
-      .pipe(first())
+      .confirmComplete(task.id, this._destroyRef)
       .subscribe((isConfirmed) => {
         if (!isConfirmed) return;
         this._taskService.setDone(task.id);

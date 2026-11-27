@@ -1,4 +1,5 @@
-import { inject, Injectable, Signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, Signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
 import { map, Observable, of } from 'rxjs';
@@ -69,9 +70,15 @@ export class TaskBlockingService {
    * Resolves `true` when the completion may proceed. Opens the confirmation
    * naming the blockers otherwise; every in-app completion path uses this so
    * they cannot drift apart.
+   *
+   * Components pass their `DestroyRef` so the shared confirm-then-act shape
+   * carries the same cancellation discipline everywhere: a confirmation that
+   * outlives its component is dropped instead of dispatched from a dead
+   * component. Callers composing the gate into larger streams omit it.
    */
-  confirmComplete(taskId: string): Observable<boolean> {
-    return this.confirmCompleteMany([taskId]);
+  confirmComplete(taskId: string, destroyRef?: DestroyRef): Observable<boolean> {
+    const confirmed = this.confirmCompleteMany([taskId]);
+    return destroyRef ? confirmed.pipe(takeUntilDestroyed(destroyRef)) : confirmed;
   }
 
   /** Batch form: one confirmation for every blocker across `taskIds`. */

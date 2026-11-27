@@ -2,6 +2,7 @@ import { TaskMultiDragService } from '../task-multi-drag.service';
 import { TaskGroupDragPreviewComponent } from '../task-group-drag-preview/task-group-drag-preview.component';
 import {
   AfterViewInit,
+  DestroyRef,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -129,6 +130,7 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
   private _taskBlockingService = inject(TaskBlockingService);
   private _workContextService = inject(WorkContextService);
   private _store = inject(Store);
+  private readonly _destroyRef = inject(DestroyRef);
   private _sectionService = inject(SectionService);
   private _issueService = inject(IssueService);
   private _taskViewCustomizerService = inject(TaskViewCustomizerService);
@@ -717,19 +719,21 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     // task blocks it; the move (and the effect that stamps isDone) is dispatched
     // only after the user confirms.
     if (target === 'DONE' && draggedTask && !draggedTask.isDone && !isBlockedConfirmed) {
-      this._taskBlockingService.confirmComplete(taskId).subscribe((isConfirmed) => {
-        if (!isConfirmed) return;
-        this._move(
-          taskId,
-          src,
-          target,
-          srcListId,
-          targetListId,
-          newOrderedIds,
-          draggedTask,
-          true,
-        );
-      });
+      this._taskBlockingService
+        .confirmComplete(taskId, this._destroyRef)
+        .subscribe((isConfirmed) => {
+          if (!isConfirmed) return;
+          this._move(
+            taskId,
+            src,
+            target,
+            srcListId,
+            targetListId,
+            newOrderedIds,
+            draggedTask,
+            true,
+          );
+        });
       return;
     }
 

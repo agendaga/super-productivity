@@ -203,7 +203,10 @@ describe('FocusModeBreakComponent', () => {
 
       component.finishCurrentTask();
 
-      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(mockTask.id);
+      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(
+        mockTask.id,
+        jasmine.anything(),
+      );
       expect(mockStore.dispatch).toHaveBeenCalledWith(completeTask());
       expect(mockStore.dispatch).toHaveBeenCalledWith(
         jasmine.objectContaining({ type: TaskSharedActions.updateTask.type }),
@@ -217,7 +220,10 @@ describe('FocusModeBreakComponent', () => {
 
       component.finishCurrentTask();
 
-      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(mockTask.id);
+      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(
+        mockTask.id,
+        jasmine.anything(),
+      );
       expect(mockStore.dispatch).not.toHaveBeenCalledWith(completeTask());
       expect(mockStore.dispatch).not.toHaveBeenCalledWith(
         jasmine.objectContaining({ type: TaskSharedActions.updateTask.type }),

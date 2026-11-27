@@ -14,6 +14,7 @@ import {
   input,
   Input,
   OnDestroy,
+  DestroyRef,
   output,
   signal,
   viewChild,
@@ -144,6 +145,7 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   private readonly _issueSyncState = inject(IssueSyncStateService);
   private readonly _plainspaceHandoff = inject(PlainspaceHandoffService);
   private readonly _store = inject(Store);
+  private readonly _destroyRef = inject(DestroyRef);
   private readonly _dateAdapter = inject(DateAdapter);
   private readonly _tagService = inject(TagService);
   private readonly _translateService = inject(TranslateService);
@@ -682,8 +684,7 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this._taskBlockingService
-      .confirmComplete(this.task.id)
-      .pipe(take(1))
+      .confirmComplete(this.task.id, this._destroyRef)
       .subscribe((isConfirmed) => {
         if (isConfirmed) this._taskService.setDone(this.task.id);
       });
