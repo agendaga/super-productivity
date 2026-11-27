@@ -370,14 +370,18 @@ test.describe('@supersync Task relationship type convergence (#18)', () => {
         // A keeps the type directed and renames both labels; B turns the same
         // type symmetric. A mixed result would be a directed label with no
         // inverse, or B's forward label with A's inverse.
+        //
+        // The id must not be the built-in `blocks` kind: the settings list
+        // never renders a row for it, so the UI assertion below would not find
+        // an element even though the records converge.
         const editedByA: StoredType = {
-          id: 'blocks',
+          id: 'concurrent-edit',
           forwardLabel: 'blocks A',
           inverseLabel: 'blocked by A',
           modified: 1_700_000_010_000,
         };
         const editedByB: StoredType = {
-          id: 'blocks',
+          id: 'concurrent-edit',
           forwardLabel: 'blocks B',
           modified: 1_700_000_010_500,
         };
@@ -390,11 +394,11 @@ test.describe('@supersync Task relationship type convergence (#18)', () => {
           readTypes(clientA),
           readTypes(clientB),
         ]);
-        expect(definitionOf(typesB['blocks']), 'B converged on A').toEqual(
-          definitionOf(typesA['blocks']),
+        expect(definitionOf(typesB['concurrent-edit']), 'B converged on A').toEqual(
+          definitionOf(typesA['concurrent-edit']),
         );
 
-        const winner = typesA['blocks'];
+        const winner = typesA['concurrent-edit'];
         expect(winner).toBeTruthy();
         if (winner.forwardLabel === 'blocks A') {
           expect(winner.inverseLabel, 'A won as a complete directed definition').toBe(
@@ -407,7 +411,7 @@ test.describe('@supersync Task relationship type convergence (#18)', () => {
 
         // The vocabulary shows exactly the winning definition.
         await openRelationshipTypesSection(clientA.page);
-        await expect(settingsTypeItem(clientA.page, 'blocks')).toContainText(
+        await expect(settingsTypeItem(clientA.page, 'concurrent-edit')).toContainText(
           winner.forwardLabel,
         );
       } finally {
