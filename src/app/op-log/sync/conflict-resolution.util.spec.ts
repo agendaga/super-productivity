@@ -209,6 +209,28 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     ).toBe(false);
   });
 
+  it('keeps delete-wins for a multi-entity delete declaring its collision group (#18)', () => {
+    // The delete of a collision winner declares the whole group on the op
+    // (`entityIds`), so a concurrent sibling edit is grouped with it. The
+    // classifier keys on the AUTHENTICATED payload `id` matching the primary
+    // `entityId`, not on the footprint size — that grouping is what makes the
+    // delete win the sibling row instead of wedging on the multi-entity stop.
+    expect(
+      isDeleteWinsOperation(
+        typeDelete({
+          entityIds: ['blocks', 'merged'],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      LWW_PLANNING_OPTIONS.isDeleteWinsAction(
+        typeDelete({
+          entityIds: ['blocks', 'merged'],
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('picks a marked type delete as the replacement base, latest wins', () => {
     const update = typeDelete({
       id: 'upd',

@@ -190,6 +190,23 @@ describe('taskRelationshipTypeReducer', () => {
         isPersistent: true,
         entityType: 'TASK_RELATIONSHIP_TYPE',
         entityId: 'custom',
+        // No siblings: the footprint is the single id, wire-identical to a
+        // plain single-entity delete and not a multi-entity op.
+        entityIds: ['custom'],
+        opType: OpType.Delete,
+      });
+      expect(
+        TaskRelationshipTypeActions.deleteTaskRelationshipType({
+          id: 'winner',
+          additionalIds: ['merged-a', 'merged-b'],
+        }).meta,
+      ).toEqual({
+        isPersistent: true,
+        entityType: 'TASK_RELATIONSHIP_TYPE',
+        entityId: 'winner',
+        // The cascade footprint is DECLARED: conflict detection groups a
+        // concurrent edit of a collision sibling with the delete (#18).
+        entityIds: ['winner', 'merged-a', 'merged-b'],
         opType: OpType.Delete,
       });
     });

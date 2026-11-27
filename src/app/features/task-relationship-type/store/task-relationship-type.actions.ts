@@ -54,8 +54,15 @@ export const TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER = 'taskRelationshipTypeDe
  * `additionalIds` carries the rest of the type's label-collision group: the
  * vocabulary shows only the group's winner, so deleting it must also remove the
  * merged records or one of them would reappear the moment the winner is gone.
- * They are derived members, not separately declared entities, and ride in the
- * action payload so every replaying client removes exactly the same ids.
+ * They ride in the action payload so every replaying client removes exactly the
+ * same ids, and they are DECLARED on the op (`meta.entityIds`, as
+ * `moveToArchive` declares its subtask cascade): conflict detection groups by
+ * declared entity, so a concurrent edit of a collision sibling must meet the
+ * delete or a replaying device would re-create the sibling record the cascade
+ * removed (`setOne` upserts) and the devices would diverge. The delete-wins
+ * marker resolves that crossing on every declared id. Without siblings the
+ * footprint is the single id — wire-identical to the plain single-entity
+ * delete, and not a multi-entity op.
  */
 export const deleteTaskRelationshipType = createAction(
   '[RelationshipType] Delete RelationshipType',
@@ -66,6 +73,7 @@ export const deleteTaskRelationshipType = createAction(
       isPersistent: true,
       entityType: 'TASK_RELATIONSHIP_TYPE',
       entityId: payload.id,
+      entityIds: [payload.id, ...(payload.additionalIds ?? [])],
       opType: OpType.Delete,
     } satisfies PersistentActionMeta,
   }),

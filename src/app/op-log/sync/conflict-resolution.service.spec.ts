@@ -1793,6 +1793,131 @@ describe('ConflictResolutionService', () => {
         });
       });
 
+      /**
+       * #18: a relationship-type delete declares its label-collision group
+       * (`meta.entityIds`), so a concurrent rename of a collision SIBLING is
+       * grouped with the delete on that sibling's row. The marked delete wins
+       * the whole row in both directions — the replacement keeps the multi-
+       * entity scope (never rewritten to a single-entity op) and a remote win
+       * applies the atomic row and rejects the local rename as a unit.
+       */
+      describe('relationship type delete-wins over a collision sibling (#18)', () => {
+        const PRIMARY_ID = 'collision-newer';
+        const SIBLING_ID = 'collision-older';
+
+        const createMarkedGroupDelete = (
+          id: string,
+          clientId: string,
+          timestamp: number,
+        ): Operation => ({
+          ...createOpWithTimestamp(id, clientId, timestamp, OpType.Delete, PRIMARY_ID),
+          actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
+          entityType: 'TASK_RELATIONSHIP_TYPE',
+          entityIds: [PRIMARY_ID, SIBLING_ID],
+          payload: {
+            actionPayload: {
+              id: PRIMARY_ID,
+              additionalIds: [SIBLING_ID],
+              taskRelationshipTypeDeleteWins: true,
+            },
+            entityChanges: [],
+          },
+        });
+        const createSiblingRename = (
+          id: string,
+          clientId: string,
+          timestamp: number,
+        ): Operation => ({
+          ...createOpWithTimestamp(id, clientId, timestamp, OpType.Update, SIBLING_ID),
+          actionType: ActionType.RELATIONSHIP_TYPE_UPDATE,
+          entityType: 'TASK_RELATIONSHIP_TYPE',
+          payload: {
+            actionPayload: {
+              taskRelationshipType: {
+                id: SIBLING_ID,
+                forwardLabel: 'Renamed',
+                modified: timestamp,
+                createdAt: 1_000,
+              },
+            },
+            entityChanges: [],
+          },
+        });
+        const siblingConflict = (
+          localOps: Operation[],
+          remoteOps: Operation[],
+        ): EntityConflict => ({
+          entityType: 'TASK_RELATIONSHIP_TYPE',
+          entityId: SIBLING_ID,
+          localOps,
+          remoteOps,
+          suggestedResolution: 'manual',
+        });
+
+        it('re-emits a local marked group delete with its full sibling scope intact', async () => {
+          const groupDelete = createMarkedGroupDelete(
+            'local-group-delete',
+            'client-a',
+            1_000,
+          );
+          const siblingRename = createSiblingRename(
+            'remote-sibling-rename',
+            'client-b',
+            2_000,
+          );
+
+          const result = await service.autoResolveConflictsLWW([
+            siblingConflict([groupDelete], [siblingRename]),
+          ]);
+
+          const replacementDelete = getFirstMixedLocalOp();
+          expect(replacementDelete.opType).toBe(OpType.Delete);
+          expect(replacementDelete.actionType).toBe(ActionType.RELATIONSHIP_TYPE_DELETE);
+          expect(replacementDelete.entityId).toBe(PRIMARY_ID);
+          // The cascade row keeps its whole footprint: a single-entity rewrite
+          // would stop conflict detection from grouping sibling edits with it.
+          expect(replacementDelete.entityIds).toEqual([PRIMARY_ID, SIBLING_ID]);
+          expect(replacementDelete.payload).toEqual(groupDelete.payload);
+          expect(replacementDelete.timestamp).toBe(groupDelete.timestamp);
+          expect(replacementDelete.vectorClock[TEST_CLIENT_ID]).toBeGreaterThanOrEqual(1);
+          expect(mockOpLogStore.markRejected).toHaveBeenCalledWith([
+            'remote-sibling-rename',
+          ]);
+          expect(result.localWinOpsCreated).toBe(1);
+        });
+
+        it('applies a remote marked group delete and rejects the local sibling rename', async () => {
+          const siblingRename = createSiblingRename(
+            'local-sibling-rename',
+            'client-a',
+            2_000,
+          );
+          const groupDelete = createMarkedGroupDelete(
+            'remote-group-delete',
+            'client-b',
+            1_000,
+          );
+          mockOperationApplier.applyOperations.and.resolveTo({
+            appliedOps: [groupDelete],
+          });
+
+          const result = await service.autoResolveConflictsLWW([
+            siblingConflict([siblingRename], [groupDelete]),
+          ]);
+
+          expect(mockOpLogStore.appendBatchSkipDuplicates).toHaveBeenCalledWith(
+            [groupDelete],
+            'remote',
+            { pendingApply: true },
+          );
+          expect(mockOpLogStore.markRejected).toHaveBeenCalledWith([
+            'local-sibling-rename',
+          ]);
+          expect(getMixedLocalOps()).toEqual([]);
+          expect(result.localWinOpsCreated).toBe(0);
+        });
+      });
+
       it('restamps a converted remote update to the current schema version (#8990)', async () => {
         // Conversion wraps an older-schema remote update in the v3-only
         // replacement envelope; the stored row's version must match its

@@ -22,6 +22,7 @@ import { toEntityKey } from '../util/entity-key.util';
 import { getOpEntityIds, isMultiEntityOperation } from '../util/get-op-entity-ids.util';
 import { CLIENT_ID_PROVIDER } from '../util/client-id.provider';
 import { UnsupportedMultiEntityConflictError } from '../core/errors/sync-errors';
+import { isMarkerDeleteWinsOperation } from './delete-wins.registry';
 import { foldSyncTimeSpentDeltas, isSyncTimeSpentOp } from './fold-sync-time-spent.util';
 import type { Task } from '../../features/tasks/task.model';
 import { hasOpaqueChanges, mergeChangedFields } from './conflict-disjoint-merge.util';
@@ -508,6 +509,19 @@ export class ConflictResolutionPlannerService {
    * plain rejection for ordering rows, atomic replay for remote rows. The
    * remaining blocked set (updateTasks, legacy addTagToTask, …) is pinned in
    * `testing/integration/unsupported-multi-entity-conflict.integration.spec.ts`.
+   *
+   * A multi-entity MARKED delete-wins op (a relationship-type delete carrying
+   * its label-collision group in `meta.entityIds`) is likewise admitted: it
+   * resolves whole-row on every entity it declares — a delete-wins win keeps
+   * the full scope (`_createReplacementDeleteOp` re-emits the op with its
+   * `entityIds` and a dominating clock; a remote win applies the atomic row and
+   * rejects the local side as a unit), no resolution path ever splits it
+   * partially (no decomposable fields, no scoped-plan/bulk-delete preserve),
+   * and the frontier guard falls back to whole-row timestamp LWW exactly as for
+   * a single-entity marked delete. A marked delete that LOSES is rejected as a
+   * unit like any losing bulk row; a same-side op re-creating one of its
+   * declared ids after the delete stays the documented frontier residual
+   * (creates mint fresh ids, so the app cannot re-add a deleted cascade id).
    */
   private _assertMultiEntityPlansAreSafe(
     plans: LwwConflictResolutionPlan<EntityConflict>[],
@@ -519,7 +533,8 @@ export class ConflictResolutionPlannerService {
           op.actionType !== ActionType.TASK_SHARED_MOVE_TO_ARCHIVE &&
           !INDEPENDENT_MULTI_DELETE_ACTIONS.has(op.actionType) &&
           !isResolvableTodayListAction(op.actionType) &&
-          !isRoundTimePayloadValidForStaticFields(op),
+          !isRoundTimePayloadValidForStaticFields(op) &&
+          !isMarkerDeleteWinsOperation(op),
       );
       if (unsafeRemoteOp) {
         throw new UnsupportedMultiEntityConflictError(
@@ -535,7 +550,8 @@ export class ConflictResolutionPlannerService {
           op.actionType !== ActionType.TASK_SHARED_MOVE_TO_ARCHIVE &&
           !INDEPENDENT_MULTI_DELETE_ACTIONS.has(op.actionType) &&
           !DECOMPOSABLE_MULTI_ACTION_FIELDS.has(op.actionType) &&
-          !isResolvableTodayListAction(op.actionType),
+          !isResolvableTodayListAction(op.actionType) &&
+          !isMarkerDeleteWinsOperation(op),
       );
       if (unsafeLocalOp) {
         throw new UnsupportedMultiEntityConflictError(
