@@ -16,6 +16,7 @@ import { MatIcon } from '@angular/material/icon';
 import { MatSlideToggle } from '@angular/material/slide-toggle';
 import { MatTooltip } from '@angular/material/tooltip';
 import { Store } from '@ngrx/store';
+import { Log } from '../../../core/log';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { T } from '../../../t.const';
 import { CollapsibleComponent } from '../../../ui/collapsible/collapsible.component';
@@ -124,6 +125,10 @@ export class RelationshipTypeSettingsComponent implements OnInit {
       })
       .catch(() => {
         // A missing archive must not break settings; live usage still gates.
+        Log.warn(
+          'RelationshipTypeSettingsComponent: archive read failed; archived ' +
+            'usage is not counted for the direction lock.',
+        );
       });
   }
 
@@ -142,19 +147,23 @@ export class RelationshipTypeSettingsComponent implements OnInit {
   }
 
   addType(): void {
-    this._openDialog({ types: this._vocabulary().types, isDirectionLocked: false });
+    this._openDialog({
+      types: this._vocabulary().types,
+      isDirectionLocked: signal(false),
+    });
   }
 
   editType(type: TaskRelationshipType): void {
-    // Archived usage loads once per visit and the lock is snapshot at open, so
-    // wait for the read (or its failure) before opening: otherwise an editor
+    // Archived usage loads once per visit and the lock is snapshotted at open,
+    // so wait for the read (or its failure) before opening: otherwise an editor
     // opened during the load could change a direction archived relationships
-    // already froze.
+    // already froze. The lock itself is reactive, so a relationship that syncs
+    // in while the dialog is open locks the direction live.
     void (this._archivedUsageLoad ?? Promise.resolve()).then(() => {
       this._openDialog({
         type,
         types: this._vocabulary().types,
-        isDirectionLocked: this.usageCount(type.id) > 0,
+        isDirectionLocked: computed(() => this.usageCount(type.id) > 0),
       });
     });
   }

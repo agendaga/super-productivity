@@ -218,7 +218,7 @@ describe('RelationshipTypeSettingsComponent', () => {
     const [component, config] = dialogOpen.calls.mostRecent().args;
     expect(component).toBe(DialogTaskRelationshipTypeComponent);
     expect(config.data.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE, ...USER_TYPES]);
-    expect(config.data.isDirectionLocked).toBe(false);
+    expect(config.data.isDirectionLocked()).toBe(false);
     expect(typeService.addType).toHaveBeenCalledOnceWith({ forwardLabel: 'depends on' });
     expect(typeService.updateType).not.toHaveBeenCalled();
   });
@@ -232,7 +232,7 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     const [, config] = dialogOpen.calls.mostRecent().args;
     expect(config.data.type).toEqual(USER_TYPES[1]);
-    expect(config.data.isDirectionLocked).toBe(false);
+    expect(config.data.isDirectionLocked()).toBe(false);
     expect(typeService.updateType).toHaveBeenCalledOnceWith(USER_TYPES[1], {
       forwardLabel: 'requires',
       inverseLabel: 'required by',
@@ -247,7 +247,7 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     await clickEdit(fixture, 'custom');
 
-    expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked).toBe(true);
+    expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked()).toBe(true);
   });
 
   it('locks direction when only archived tasks use the type', async () => {
@@ -258,7 +258,7 @@ describe('RelationshipTypeSettingsComponent', () => {
 
     await clickEdit(fixture, 'related-to');
 
-    expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked).toBe(true);
+    expect(dialogOpen.calls.mostRecent().args[1].data.isDirectionLocked()).toBe(true);
   });
 
   it('keeps the editor closed until the archived-usage read settles', async () => {

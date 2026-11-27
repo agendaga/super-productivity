@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { TranslateModule } from '@ngx-translate/core';
@@ -36,8 +37,11 @@ const setup = async (
         provide: MAT_DIALOG_DATA,
         useValue: {
           types: [BLOCKING_TASK_RELATIONSHIP_TYPE, USER_TYPE],
-          isDirectionLocked: false,
+          isDirectionLocked: signal(false),
           ...data,
+          ...(data.isDirectionLocked !== undefined
+            ? { isDirectionLocked: signal(data.isDirectionLocked) }
+            : {}),
         },
       },
       { provide: MatDialogRef, useValue: { close } },

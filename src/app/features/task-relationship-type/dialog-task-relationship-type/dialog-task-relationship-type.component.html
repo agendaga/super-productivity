@@ -23,13 +23,13 @@
     <mat-checkbox
       class="relationship-type-dialog__directed"
       [checked]="isDirected()"
-      [disabled]="isDirectionLocked"
+      [disabled]="isDirectionLocked()"
       (change)="onDirectedChange($event.checked)"
     >
       {{ T.F.TASK.RELATED_TASKS.IS_DIRECTED | translate }}
     </mat-checkbox>
 
-    @if (isDirectionLocked) {
+    @if (isDirectionLocked()) {
       <p class="relationship-type-dialog__hint">
         {{ T.F.TASK.RELATED_TASKS.DIRECTION_LOCKED | translate }}
       </p>

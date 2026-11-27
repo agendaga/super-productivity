@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   signal,
+  Signal,
 } from '@angular/core';
 import {
   MAT_DIALOG_DATA,
@@ -29,8 +30,12 @@ export interface TaskRelationshipTypeDialogData {
   /** Absent when adding. */
   type?: TaskRelationshipType;
   types: readonly TaskRelationshipType[];
-  /** Set once a relationship uses the type: symmetry cannot change any more. */
-  isDirectionLocked: boolean;
+  /**
+   * Set while a relationship uses the type: symmetry cannot change any more.
+   * A signal so a relationship that syncs in while the dialog is open locks
+   * the direction live instead of at open time.
+   */
+  isDirectionLocked: Signal<boolean>;
 }
 
 @Component({
@@ -61,7 +66,7 @@ export class DialogTaskRelationshipTypeComponent {
   readonly forwardLabel = signal(this.data.type?.forwardLabel ?? '');
   readonly inverseLabel = signal(this.data.type?.inverseLabel ?? '');
   readonly isDirected = signal(!!this.data.type?.inverseLabel);
-  readonly isDirectionLocked = this.data.isDirectionLocked;
+  readonly isDirectionLocked = computed(() => this.data.isDirectionLocked());
 
   private readonly _isTouched = signal(false);
 
