@@ -7,6 +7,7 @@ import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions'
 import { setCurrentTask, toggleStart, unsetCurrentTask } from './task.actions';
 import { selectTaskFeatureState } from './task.selectors';
 import {
+  selectAppFeaturesConfig,
   selectConfigFeatureState,
   selectTasksConfig,
 } from '../../config/store/global-config.reducer';
@@ -18,6 +19,7 @@ import { GlobalConfigState, TasksConfig } from '../../config/global-config.model
 import { WorkContextType } from '../../work-context/work-context.model';
 import { selectTodayTaskIds } from '../../work-context/store/work-context.selectors';
 import { DateService } from '../../../core/date/date.service';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../../task-relationship-type/task-relationship-type.const';
 
 describe('TaskInternalEffects', () => {
   let effects: TaskInternalEffects;
@@ -104,6 +106,10 @@ describe('TaskInternalEffects', () => {
               value: createTasksConfig({ isAutoMarkParentAsDone: true }),
             },
             { selector: selectTaskFeatureState, value: createTaskState([]) },
+            {
+              selector: selectAppFeaturesConfig,
+              value: DEFAULT_GLOBAL_CONFIG.appFeatures,
+            },
             { selector: selectConfigFeatureState, value: createConfigState() },
             { selector: selectTodayTaskIds, value: [] },
           ],
@@ -373,6 +379,56 @@ describe('TaskInternalEffects', () => {
           task: { id: 'sub2', changes: { isDone: true } },
         }),
       );
+    });
+
+    it('should NOT mark a blocked parent as done: the user completes it explicitly and the gate asks', (done) => {
+      const parentTask = createTask('parent', {
+        subTaskIds: ['sub1', 'sub2'],
+        isDone: false,
+        relationships: [
+          {
+            targetTaskId: 'blocker',
+            typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+            reversed: true,
+          },
+        ],
+      });
+      const subTask1 = createTask('sub1', { parentId: 'parent', isDone: true });
+      const subTask2 = createTask('sub2', { parentId: 'parent', isDone: true });
+      // `blocker` is not in the state: an unknown target is not displayed and
+      // does not block, so it must be a real open task.
+      const blocker = createTask('blocker', { isDone: false });
+
+      store.overrideSelector(
+        selectTasksConfig,
+        createTasksConfig({ isAutoMarkParentAsDone: true }),
+      );
+      store.overrideSelector(
+        selectTaskFeatureState,
+        createTaskState([parentTask, subTask1, subTask2, blocker]),
+      );
+      store.overrideSelector(selectAppFeaturesConfig, {
+        ...DEFAULT_GLOBAL_CONFIG.appFeatures,
+        isRelatedTasksEnabled: true,
+        isBlockedByRelationshipsEnabled: true,
+      });
+      store.refreshState();
+
+      let emitted = false;
+      effects.onAllSubTasksDone$.subscribe(() => {
+        emitted = true;
+      });
+
+      actions$.next(
+        TaskSharedActions.updateTask({
+          task: { id: 'sub2', changes: { isDone: true } },
+        }),
+      );
+
+      setTimeout(() => {
+        expect(emitted).toBe(false);
+        done();
+      }, 0);
     });
 
     it('should NOT mark parent as done when config is disabled', (done) => {

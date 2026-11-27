@@ -12,6 +12,7 @@ import { select, Store } from '@ngrx/store';
 import { filter, map, mergeMap, withLatestFrom } from 'rxjs/operators';
 import { selectTaskFeatureState } from './task.selectors';
 import {
+  selectAppFeaturesConfig,
   selectConfigFeatureState,
   selectTasksConfig,
 } from '../../config/store/global-config.reducer';
@@ -27,6 +28,7 @@ import {
 import { DateService } from '../../../core/date/date.service';
 import { filterOutTodayTag } from '../../../root-store/meta/task-shared-meta-reducers/task-shared-helpers';
 import { fastArrayCompare } from '../../../util/fast-array-compare';
+import { getBlockingTasks } from '../task-relationship.util';
 
 @Injectable()
 export class TaskInternalEffects {
@@ -41,6 +43,7 @@ export class TaskInternalEffects {
       withLatestFrom(
         this._store$.pipe(select(selectTasksConfig)),
         this._store$.pipe(select(selectTaskFeatureState)),
+        this._store$.pipe(select(selectAppFeaturesConfig)),
       ),
       filter(
         ([{ task }, tasksCfg, state]) =>
@@ -49,7 +52,7 @@ export class TaskInternalEffects {
           !!task.changes.isDone &&
           !!state.entities[task.id as string]?.parentId,
       ),
-      filter(([action, miscCfg, state]) => {
+      filter(([action, miscCfg, state, appFeatures]) => {
         const task = state.entities[action.task.id];
         if (!task || !task.parentId) {
           return false;
@@ -58,6 +61,16 @@ export class TaskInternalEffects {
         // Marking a done parent done again would only stamp a new `doneOn`,
         // which turns a won't-do parent into a completed one.
         if (parent.isDone) {
+          return false;
+        }
+        // Auto-completing a parent is the app completing a task, so it must not
+        // silently finish one the blocking rule guards. When open blockers keep
+        // the parent blocked, leave it open: the user completes it explicitly,
+        // and that path asks first (TaskBlockingService).
+        const isBlockingActive =
+          appFeatures?.isRelatedTasksEnabled === true &&
+          appFeatures?.isBlockedByRelationshipsEnabled !== false;
+        if (isBlockingActive && getBlockingTasks(state, parent.id).length > 0) {
           return false;
         }
         const subTasks = parent.subTaskIds.map((id) => state.entities[id] as Task);
