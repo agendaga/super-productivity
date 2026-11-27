@@ -65,6 +65,10 @@ Link the task with **blocked by** once per blocker. The prompt lists every block
 
 Reopening a blocker blocks the linked task again, because being blocked is worked out from the current done state each time, not stored on the task.
 
+### Automatic parent completion
+
+With **Automatically mark parent task as completed when all subtasks are completed** (Settings › Tasks) on, a blocked parent stays open when its last subtask finishes. Complete the parent yourself, and the prompt asks first.
+
 ## Related
 
 - [Link related tasks](link-related-tasks.md) — other relationship types, and managing the vocabulary
