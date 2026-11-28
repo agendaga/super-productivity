@@ -6,7 +6,10 @@ import {
   validateTaskRelationshipTypeDraft,
 } from './task-relationship-type.util';
 import { T } from '../../t.const';
-import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
+import {
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
+  BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+} from './task-relationship-type.const';
 
 const TYPE = (
   id: string,
@@ -53,13 +56,18 @@ describe('sortTaskRelationshipTypes', () => {
     ]);
   });
 
-  it('sorts types without a creation stamp (e.g. synced legacy rows) first, by id', () => {
+  it('sorts legacy rows without a creation stamp after the built-in kind, by id', () => {
     const sorted = sortTaskRelationshipTypes([
-      TYPE('z-custom', 'zeta'),
-      TYPE('a-custom', 'alpha', undefined, 100),
+      TYPE('z-legacy', 'zeta'),
+      BLOCKING_TASK_RELATIONSHIP_TYPE,
+      TYPE('a-legacy', 'alpha'),
     ]);
 
-    expect(sorted.map((type) => type.id)).toEqual(['z-custom', 'a-custom']);
+    expect(sorted.map((type) => type.id)).toEqual([
+      BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+      'a-legacy',
+      'z-legacy',
+    ]);
   });
 
   // Code-unit order, not locale order: the same deterministic rule the

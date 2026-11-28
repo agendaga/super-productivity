@@ -120,7 +120,16 @@ export const mergeMarkedDeleteWinsOps = (
     for (const op of markerDeletes) {
       for (const id of getOpEntityIds(op)) entityIds.add(id);
     }
-    return { ...latest, entityIds: [...entityIds] };
+    // Keep the single-entity wire shape: `entityIds: [id]` beside `entityId`
+    // is exactly the "both declarations" shape `getOpEntityIds` calls
+    // legacy/malformed, and a plain tag delete never carried it.
+    if (entityIds.size <= 1) return latest;
+    return {
+      ...latest,
+      // Code-unit order, not log order: the same footprint in the same order
+      // on every client, whatever order the local ops arrived in.
+      entityIds: [...entityIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    };
   }
   if (deletes.length === 1) {
     return deletes[0];

@@ -29,7 +29,7 @@ import { DateService } from '../../../core/date/date.service';
 import { filterOutTodayTag } from '../../../root-store/meta/task-shared-meta-reducers/task-shared-helpers';
 import { fastArrayCompare } from '../../../util/fast-array-compare';
 import { getBlockingTasks } from '../task-relationship.util';
-import { isTaskBlockingEnabled } from '../task-blocking.service';
+import { isTaskBlockingEnabled } from '../task-relationship.util';
 
 @Injectable()
 export class TaskInternalEffects {

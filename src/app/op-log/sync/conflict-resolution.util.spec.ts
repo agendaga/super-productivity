@@ -127,6 +127,9 @@ describe('tag delete-wins classifier (#11489)', () => {
     expect(mergeMarkedDeleteWinsOps([older, newer])?.id).toBe('del-new');
     expect(mergeMarkedDeleteWinsOps([tieB, tieA])?.id).toBe('del-b');
     expect(mergeMarkedDeleteWinsOps([tieA, tieB])?.id).toBe('del-b');
+    // A single-entity delete keeps its wire shape: no `entityIds` mirror of
+    // `entityId` (the shape getOpEntityIds calls legacy/malformed).
+    expect(mergeMarkedDeleteWinsOps([newer, older])?.entityIds).toBeUndefined();
   });
 });
 
@@ -264,9 +267,9 @@ describe('task relationship type delete-wins classifier (#17)', () => {
 
     const merged = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
     expect(merged?.id).toBe('del-b');
-    expect(new Set(merged?.entityIds ?? [])).toEqual(
-      new Set(['blocks', 'sib-a', 'sib-b']),
-    );
+    // Sorted code-unit order, not log order: the same footprint in the same
+    // order on every client.
+    expect(merged?.entityIds).toEqual(['blocks', 'sib-a', 'sib-b']);
     expect(mergeMarkedDeleteWinsOps([knowsB, knowsA])?.id).toBe('del-b');
   });
 });

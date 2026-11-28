@@ -1,4 +1,5 @@
 import { TaskRelationshipType } from './task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from './task-relationship-type.const';
 import { T } from '../../t.const';
 
 /** Everything a user edits: the labels, and (by presence of the inverse) symmetry. */
@@ -36,16 +37,23 @@ export const compareTaskRelationshipTypeId = (
 
 /**
  * Sort key shared by every view that orders relationship types (settings list,
- * picker): the built-in kind (no `createdAt`) first, then by the definition's
- * creation stamp, with the id as a deterministic tie-break. `createdAt`, not
- * `modified`: every device derives the same order from the synced payload,
- * while `modified` is a per-replica stamp that would let lists diverge.
+ * picker). The built-in kind leads by rule, not by sort-key side effect — a
+ * legacy row without a creation stamp would otherwise tie it at 0 and could
+ * sort ahead of it by id. Then by the definition's creation stamp, with the id
+ * as a deterministic tie-break. `createdAt`, not `modified`: every device
+ * derives the same order from the synced payload, while `modified` is a
+ * per-replica stamp that would let lists diverge.
  */
 export const compareTaskRelationshipTypes = (
   a: TaskRelationshipType,
   b: TaskRelationshipType,
-): number =>
-  (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
+): number => {
+  const byBuiltInKind =
+    Number(b.id === BLOCKING_TASK_RELATIONSHIP_TYPE_ID) -
+    Number(a.id === BLOCKING_TASK_RELATIONSHIP_TYPE_ID);
+  if (byBuiltInKind) return byBuiltInKind;
+  return (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
+};
 
 /**
  * Picker and settings order: the built-in kind first, then by creation, with

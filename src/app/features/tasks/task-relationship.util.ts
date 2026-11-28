@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskState } from './task.model';
+import { AppFeaturesConfig } from '../config/global-config.model';
 import { TaskRelationshipType } from '../task-relationship-type/task-relationship-type.model';
 import {
   BLOCKING_TASK_RELATIONSHIP_TYPE,
@@ -550,3 +551,15 @@ export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] =
         !related.task.isDone,
     )
     .map((related) => related.task);
+
+/**
+ * The one enablement predicate for the blocking rule: related tasks on, and
+ * the `blocked by` switch not off. Lives beside `getBlockingTasks` — the rule
+ * it gates — so the service and the auto-complete effect share one source and
+ * neither has to import an `@Injectable` service module.
+ */
+export const isTaskBlockingEnabled = (
+  features: AppFeaturesConfig | undefined | null,
+): boolean =>
+  features?.isRelatedTasksEnabled === true &&
+  features?.isBlockedByRelationshipsEnabled !== false;

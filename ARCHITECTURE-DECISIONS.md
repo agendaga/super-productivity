@@ -666,7 +666,9 @@ an unsynced remote device do not freeze the direction until they arrive. Labels
 are unique
 case-insensitively across all types. Custom labels display verbatim regardless
 of locale; default labels may remain translated until edited. Relationship
-types are descriptive only and do not trigger workflow behavior.
+types are descriptive only and do not trigger workflow behavior. _(This clause
+is superseded by [Decision #13](#13-built-in-blocking-kind-with-a-derived-completion-gate):
+the built-in `blocked by` kind gates completion.)_
 
 Concurrent edits to one type resolve by the op log's last-write-wins rule —
 the later timestamp, with a deterministic op-id tie-break when timestamps are

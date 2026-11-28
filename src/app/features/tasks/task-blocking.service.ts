@@ -11,18 +11,7 @@ import {
 } from './dialog-blocked-task/dialog-blocked-task.component';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { Task, TaskState } from './task.model';
-import { getBlockingTasks } from './task-relationship.util';
-
-/**
- * The one enablement predicate for the blocking rule: related tasks on, and
- * the `blocked by` switch not off. Shared with the auto-complete effect so a
- * third flag change cannot split the two call sites.
- */
-export const isTaskBlockingEnabled = (
-  features: AppFeaturesConfig | undefined | null,
-): boolean =>
-  features?.isRelatedTasksEnabled === true &&
-  features?.isBlockedByRelationshipsEnabled !== false;
+import { getBlockingTasks, isTaskBlockingEnabled } from './task-relationship.util';
 
 /**
  * The one place that answers "may this task be completed?" for user intents.

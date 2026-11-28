@@ -30,8 +30,8 @@ export interface TaskRelationshipType {
   /**
    * Creation/edit time. Display-only: the LWW path re-stamps it with the local
    * application time on every device, so it must never decide identity or
-   * conflict winners. It orders the picker (defaults keep `0`, so they sort
-   * before user-created types).
+   * conflict winners, and it orders no list (list order keys on `createdAt`,
+   * see `compareTaskRelationshipTypes`).
    */
   modified: number;
   /**
