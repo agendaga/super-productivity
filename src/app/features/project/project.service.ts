@@ -275,14 +275,17 @@ export class ProjectService {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  /** Mark a project's unfinished tasks done via the normal per-task action. */
-  async markTasksDone(tasks: Task[]): Promise<void> {
+  /** Mark a project's unfinished tasks done via the normal per-task action.
+   *  Resolves `false` when the blocking gate cancelled the completion, so the
+   *  caller aborts instead of completing the project around open tasks. */
+  async markTasksDone(tasks: Task[]): Promise<boolean> {
     const isConfirmed = await firstValueFrom(
       this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id)),
     );
-    if (!isConfirmed) return;
+    if (!isConfirmed) return false;
     tasks.forEach((task) => this._taskService.setDone(task.id));
     await new Promise((resolve) => setTimeout(resolve, 0));
+    return true;
   }
 
   reopen(projectId: string, project?: Pick<Project, 'isHiddenFromMenu'>): void {

@@ -12,12 +12,13 @@ const TYPE = (
   id: string,
   forwardLabel: string,
   inverseLabel?: string,
-  modified = 1,
+  createdAt?: number,
 ): TaskRelationshipType => ({
   id,
   forwardLabel,
   ...(inverseLabel ? { inverseLabel } : {}),
-  modified,
+  modified: 1,
+  ...(createdAt !== undefined ? { createdAt } : {}),
 });
 
 const TYPES: TaskRelationshipType[] = [
@@ -36,12 +37,12 @@ describe('task relationship type labels', () => {
 });
 
 describe('sortTaskRelationshipTypes', () => {
-  it('keeps defaults first, then creation order, with the id as tie-break', () => {
+  it('keeps the built-in kind first, then creation order, with the id as tie-break', () => {
     const sorted = sortTaskRelationshipTypes([
-      TYPE('z-custom', 'zeta', undefined, 5),
-      TYPE('depends-on', 'depends on', 'depended on', 0),
-      TYPE('a-custom', 'alpha', undefined, 5),
-      TYPE('related-to', 'related to', undefined, 0),
+      TYPE('z-custom', 'zeta', undefined, 500),
+      TYPE('depends-on', 'depends on', 'depended on', 100),
+      TYPE('a-custom', 'alpha', undefined, 500),
+      TYPE('related-to', 'related to', undefined, 100),
     ]);
 
     expect(sorted.map((type) => type.id)).toEqual([
@@ -52,9 +53,18 @@ describe('sortTaskRelationshipTypes', () => {
     ]);
   });
 
+  it('sorts types without a creation stamp (e.g. synced legacy rows) first, by id', () => {
+    const sorted = sortTaskRelationshipTypes([
+      TYPE('z-custom', 'zeta'),
+      TYPE('a-custom', 'alpha', undefined, 100),
+    ]);
+
+    expect(sorted.map((type) => type.id)).toEqual(['z-custom', 'a-custom']);
+  });
+
   // Code-unit order, not locale order: the same deterministic rule the
   // vocabulary's label-collision tie-break uses.
-  it('breaks modified ties by code-unit id order, so an uppercase id sorts first', () => {
+  it('breaks creation ties by code-unit id order, so an uppercase id sorts first', () => {
     const sorted = sortTaskRelationshipTypes([
       TYPE('a-custom', 'alpha', undefined, 5),
       TYPE('A-custom', 'Alpha', undefined, 5),

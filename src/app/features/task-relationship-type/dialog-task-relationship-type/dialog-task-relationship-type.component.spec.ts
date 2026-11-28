@@ -142,4 +142,56 @@ describe('DialogTaskRelationshipTypeComponent', () => {
 
     expect(component.errorKey()).toBe(T.F.TASK.RELATED_TASKS.INVERSE_LABEL_REQUIRED);
   });
+
+  it('clamps a symmetric draft back when the lock arrives after the toggle', async () => {
+    // The lock only disables the checkbox reactively; a direction toggled
+    // before usage arrives still sits in the draft. Saving must not change the
+    // directionality of a type that became in use meanwhile.
+    const { fixture, close } = await setup({ type: USER_TYPE, isDirectionLocked: true });
+    const component = fixture.componentInstance;
+    component.onDirectedChange(false);
+    fixture.detectChanges();
+
+    component.close(true);
+
+    // Renamed forward label saves; the inverse label is kept: still directed.
+    expect(close).toHaveBeenCalledOnceWith({
+      forwardLabel: 'depends on',
+      inverseLabel: 'depended on',
+    });
+  });
+
+  it('clamps a directed draft back when a symmetric type became in use', async () => {
+    const symmetricType: TaskRelationshipType = {
+      id: 'related',
+      forwardLabel: 'related to',
+      modified: 1,
+    };
+    const { fixture, close } = await setup({
+      type: symmetricType,
+      isDirectionLocked: true,
+    });
+    const component = fixture.componentInstance;
+    component.onDirectedChange(true);
+    component.inverseLabel.set('related from');
+    fixture.detectChanges();
+
+    component.close(true);
+
+    expect(close).toHaveBeenCalledOnceWith({ forwardLabel: 'related to' });
+  });
+
+  it('still saves an inverse-label rename of a locked directed type', async () => {
+    const { fixture, close } = await setup({ type: USER_TYPE, isDirectionLocked: true });
+    const component = fixture.componentInstance;
+    component.inverseLabel.set('depended upon');
+    fixture.detectChanges();
+
+    component.close(true);
+
+    expect(close).toHaveBeenCalledOnceWith({
+      forwardLabel: 'depends on',
+      inverseLabel: 'depended upon',
+    });
+  });
 });

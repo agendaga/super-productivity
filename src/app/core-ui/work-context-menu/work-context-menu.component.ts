@@ -275,8 +275,11 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
     // Resolve unfinished work via the normal per-task actions BEFORE completing,
     // so every downstream effect (issue sync, reminders, repeat-cfg) and
     // per-entity conflict detection fires naturally. Completion itself is then a
-    // plain single-entity project flag flip.
-    await this._applyResolution(resolution, info);
+    // plain single-entity project flag flip. A cancelled blocking gate aborts
+    // the whole completion: marking nothing done means the project stays open.
+    if (!(await this._applyResolution(resolution, info))) {
+      return;
+    }
 
     // Recompute after resolution so the stats reflect the final task list.
     let statsInfo = info;
@@ -308,15 +311,19 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
     this._openCelebrationDialog(project, stats);
   }
 
+  /** Resolves `false` when the chosen resolution was cancelled by the user. */
   private async _applyResolution(
     resolution: ResolveUnfinishedTasksChoice | undefined,
     info: ProjectCompletionInfo,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (resolution === 'inbox') {
       await this._projectService.moveTasksToInbox(info.topLevelTasksWithUnfinishedWork);
-    } else if (resolution === 'markDone') {
-      await this._projectService.markTasksDone(info.unfinishedTasks);
+      return true;
     }
+    if (resolution === 'markDone') {
+      return this._projectService.markTasksDone(info.unfinishedTasks);
+    }
+    return true;
   }
 
   private _openCelebrationDialog(project: Project, stats: ProjectCompletionStats): void {

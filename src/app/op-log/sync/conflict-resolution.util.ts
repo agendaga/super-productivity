@@ -95,20 +95,32 @@ export const mergeMarkedDeleteWinsOps = (
 ): Operation | undefined => {
   const deletes = localOps.filter(isProjectDeleteWinsOperation);
   if (deletes.length === 0) {
-    // A marked tag or relationship-type delete cascades by entity id alone
-    // (`{ id }` payload), so any same-entity delete is a complete replacement.
-    // Take the LATEST one: the replacement keeps its timestamp, which released
-    // clients compare by LWW, and an earlier one may predate a re-create. Ties
-    // break by op id.
+    // A marked tag or relationship-type delete is the replacement base: take
+    // the LATEST one, whose timestamp released clients compare by LWW, and an
+    // earlier one may predate a re-create. Ties break by op id.
+    //
+    // Two tabs share one op log (web build) and each computed its cascade
+    // footprint from what it had read at dispatch time, so same-entity deletes
+    // can declare different collision siblings. The replacement therefore
+    // carries the UNION of their `entityIds`, or the sibling only an earlier
+    // delete knew survives on a client that receives just the replacement.
+    // Payloads of same-entity marker deletes are identical (authenticated
+    // `{ id }` plus marker), so only the footprint is widened.
+    const markerDeletes = localOps.filter(isMarkerDeleteWinsOperation);
     let latest: Operation | undefined;
-    for (const op of localOps.filter(isMarkerDeleteWinsOperation)) {
+    for (const op of markerDeletes) {
       const isLater =
         !latest ||
         op.timestamp > latest.timestamp ||
         (op.timestamp === latest.timestamp && op.id > latest.id);
       if (isLater) latest = op;
     }
-    return latest;
+    if (!latest) return undefined;
+    const entityIds = new Set<string>();
+    for (const op of markerDeletes) {
+      for (const id of getOpEntityIds(op)) entityIds.add(id);
+    }
+    return { ...latest, entityIds: [...entityIds] };
   }
   if (deletes.length === 1) {
     return deletes[0];

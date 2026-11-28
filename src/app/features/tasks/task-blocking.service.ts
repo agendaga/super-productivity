@@ -14,6 +14,17 @@ import { Task, TaskState } from './task.model';
 import { getBlockingTasks } from './task-relationship.util';
 
 /**
+ * The one enablement predicate for the blocking rule: related tasks on, and
+ * the `blocked by` switch not off. Shared with the auto-complete effect so a
+ * third flag change cannot split the two call sites.
+ */
+export const isTaskBlockingEnabled = (
+  features: AppFeaturesConfig | undefined | null,
+): boolean =>
+  features?.isRelatedTasksEnabled === true &&
+  features?.isBlockedByRelationshipsEnabled !== false;
+
+/**
  * The one place that answers "may this task be completed?" for user intents.
  *
  * Being blocked is derived from the stored relationships plus the blocker's
@@ -50,11 +61,7 @@ export class TaskBlockingService {
 
   /** Whether the blocking rule and the built-in picker option are active. */
   isEnabled(): boolean {
-    const features = this._getAppFeatures();
-    return (
-      features?.isRelatedTasksEnabled === true &&
-      features?.isBlockedByRelationshipsEnabled !== false
-    );
+    return isTaskBlockingEnabled(this._getAppFeatures());
   }
 
   /**

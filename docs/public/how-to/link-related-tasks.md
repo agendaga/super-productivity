@@ -30,7 +30,6 @@ Relationship types are a shared vocabulary: you label a link once, and the app s
 1. **Add a relationship type**
 
    Open **Settings › Tasks › Relationship types**, a collapsed section at the bottom of the Tasks settings, and choose **Add relationship type**.
-
    - A symmetric type has one label, read the same from both tasks, such as "related to".
    - A directed type has a forward and an inverse label, such as "depends on" and "depended on". Turn on **Directed (two labels)** to add the inverse.
 
@@ -48,9 +47,9 @@ Relationship types are a shared vocabulary: you label a link once, and the app s
 
    Edit the type in the same settings section. Renaming keeps every existing link and shows the new label.
 
-   Deleting a type asks for confirmation, then removes the type and every relationship that uses it. Archived tasks keep a hidden reference that the app no longer displays.
+   Deleting a type asks for confirmation, then removes the type and every live relationship that uses it. Archived tasks keep a hidden reference that the app no longer displays.
 
-   **If the direction is locked**: a type's direction cannot change while a relationship uses it, because that would flip the meaning of links you already made. There is no in-place way to change it, and deleting the type also deletes every relationship that uses it — so only delete and re-create the type if you are prepared to build those links again. The lock sees this device's live and archived tasks only, so a relationship that has not synced here yet does not lock the direction until it arrives.
+   **If the direction is locked**: a type's direction cannot change while a relationship uses it, because that would flip the meaning of links you already made. There is no in-place way to change it, and deleting the type also deletes every live relationship that uses it — so only delete and re-create the type if you are prepared to build those links again. The lock sees this device's live and archived tasks only, so a relationship that has not synced here yet does not lock the direction until it arrives.
 
 ---
 

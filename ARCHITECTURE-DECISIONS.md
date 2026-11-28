@@ -668,9 +668,11 @@ case-insensitively across all types. Custom labels display verbatim regardless
 of locale; default labels may remain translated until edited. Relationship
 types are descriptive only and do not trigger workflow behavior.
 
-Concurrent edits to one type resolve through the op log's own ordering — causal
-order, never device wall clocks — to the newer complete definition. Distinct
-offline additions with non-colliding labels both survive. If two records collide
+Concurrent edits to one type resolve by the op log's last-write-wins rule —
+the later timestamp, with a deterministic op-id tie-break when timestamps are
+equal — to the newer complete definition; only the label-collision winner below
+is chosen without wall clocks, from the records' own `createdAt` stamps.
+Distinct offline additions with non-colliding labels both survive. If two records collide
 on any label (forward or inverse, case-insensitively), the vocabulary is
 **derived, not rewritten**: colliding records form one group, the group's winner
 is the record with the greatest creation stamp (`createdAt`), then the greatest

@@ -29,6 +29,7 @@ import { DateService } from '../../../core/date/date.service';
 import { filterOutTodayTag } from '../../../root-store/meta/task-shared-meta-reducers/task-shared-helpers';
 import { fastArrayCompare } from '../../../util/fast-array-compare';
 import { getBlockingTasks } from '../task-relationship.util';
+import { isTaskBlockingEnabled } from '../task-blocking.service';
 
 @Injectable()
 export class TaskInternalEffects {
@@ -67,9 +68,7 @@ export class TaskInternalEffects {
         // silently finish one the blocking rule guards. When open blockers keep
         // the parent blocked, leave it open: the user completes it explicitly,
         // and that path asks first (TaskBlockingService).
-        const isBlockingActive =
-          appFeatures?.isRelatedTasksEnabled === true &&
-          appFeatures?.isBlockedByRelationshipsEnabled !== false;
+        const isBlockingActive = isTaskBlockingEnabled(appFeatures);
         if (isBlockingActive && getBlockingTasks(state, parent.id).length > 0) {
           return false;
         }

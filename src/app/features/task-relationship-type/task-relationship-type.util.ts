@@ -36,17 +36,20 @@ export const compareTaskRelationshipTypeId = (
 
 /**
  * Sort key shared by every view that orders relationship types (settings list,
- * picker): defaults (modified 0) first, then by creation, with the id as a
- * deterministic tie-break.
+ * picker): the built-in kind (no `createdAt`) first, then by the definition's
+ * creation stamp, with the id as a deterministic tie-break. `createdAt`, not
+ * `modified`: every device derives the same order from the synced payload,
+ * while `modified` is a per-replica stamp that would let lists diverge.
  */
 export const compareTaskRelationshipTypes = (
   a: TaskRelationshipType,
   b: TaskRelationshipType,
-): number => a.modified - b.modified || compareTaskRelationshipTypeId(a, b);
+): number =>
+  (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
 
 /**
- * Picker and settings order: defaults (modified 0) first, then by creation,
- * with the id as a deterministic tie-break.
+ * Picker and settings order: the built-in kind first, then by creation, with
+ * the id as a deterministic tie-break.
  */
 export const sortTaskRelationshipTypes = (
   types: readonly TaskRelationshipType[],

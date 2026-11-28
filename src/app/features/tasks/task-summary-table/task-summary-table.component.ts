@@ -1,8 +1,16 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  output,
+} from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Task } from '../task.model';
 import { isWontDoTask } from '../util/is-wont-do-task';
 import { TaskArchiveOrchestratorService } from '../task-archive-orchestrator.service';
+import { TaskBlockingService } from '../task-blocking.service';
 import { T } from '../../../t.const';
 import { DateService } from 'src/app/core/date/date.service';
 import { DialogViewArchivedTaskComponent } from '../dialog-view-archived-task/dialog-view-archived-task.component';
@@ -51,6 +59,8 @@ export class TaskSummaryTableComponent {
   private _taskArchiveOrchestrator = inject(TaskArchiveOrchestratorService);
   private _dateService = inject(DateService);
   private _matDialog = inject(MatDialog);
+  private _taskBlockingService = inject(TaskBlockingService);
+  private readonly _destroyRef = inject(DestroyRef);
 
   readonly flatTasks = input<Task[]>([]);
   readonly day = input<string>(this._dateService.todayStr());
@@ -84,12 +94,22 @@ export class TaskSummaryTableComponent {
   }
 
   toggleTaskDone(task: Task): void {
-    this._taskArchiveOrchestrator.updateEverywhere(task.id, {
-      isDone: !task.isDone,
-    });
-    // task.isDone
-    //   ? this._taskService.setUnDone(task.id)
-    //   : this._taskService.setDone(task.id);
+    if (task.isDone) {
+      this._setDoneEverywhere(task, false);
+      return;
+    }
+    // Completing from the summary is a user intent like any other: ask first
+    // when another task blocks it, and only stamp `isDone` after confirmation.
+    this._taskBlockingService
+      .confirmComplete(task.id, this._destroyRef)
+      .subscribe((isConfirmed) => {
+        if (!isConfirmed) return;
+        this._setDoneEverywhere(task, true);
+      });
+  }
+
+  private _setDoneEverywhere(task: Task, isDone: boolean): void {
+    this._taskArchiveOrchestrator.updateEverywhere(task.id, { isDone });
     this.updated.emit();
   }
 }

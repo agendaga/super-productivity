@@ -98,7 +98,19 @@ export class DialogTaskRelationshipTypeComponent {
       return;
     }
     if (this.errorKey()) return;
-    const draft = this._draft();
+    let draft = this._draft();
+    // The direction lock is reactive, but a direction toggled just before a
+    // relationship syncs in leaves a stale draft behind. A type in use cannot
+    // change directionality any more: clamp the saved draft to the stored
+    // shape, so a rename still saves while the direction change is refused.
+    if (this.data.type && this.isDirectionLocked()) {
+      const wasDirected = !!this.data.type.inverseLabel;
+      if (wasDirected && draft.inverseLabel === undefined) {
+        draft = { ...draft, inverseLabel: this.data.type.inverseLabel };
+      } else if (!wasDirected && draft.inverseLabel !== undefined) {
+        draft = { forwardLabel: draft.forwardLabel };
+      }
+    }
     this._matDialogRef.close({
       forwardLabel: draft.forwardLabel,
       ...(draft.inverseLabel !== undefined ? { inverseLabel: draft.inverseLabel } : {}),

@@ -98,7 +98,7 @@ describe('WorkContextMenuComponent', () => {
       }),
     );
     mockProjectService.moveTasksToInbox.and.returnValue(Promise.resolve());
-    mockProjectService.markTasksDone.and.returnValue(Promise.resolve());
+    mockProjectService.markTasksDone.and.returnValue(Promise.resolve(true));
     mockProjectService.getByIdLive$.and.returnValue(
       of({ id: 'project-123', title: 'Demo project' } as any),
     );
@@ -282,6 +282,19 @@ describe('WorkContextMenuComponent', () => {
       expect(mockProjectService.markTasksDone).toHaveBeenCalledBefore(
         mockProjectService.complete,
       );
+    });
+
+    it('aborts the completion when the blocking gate cancels the markDone resolution', async () => {
+      mockProjectService.getCompletionInfo.and.returnValue(Promise.resolve(undoneInfo));
+      resolveResult$ = of('markDone');
+      mockProjectService.markTasksDone.and.returnValue(Promise.resolve(false));
+
+      await component.completeProject();
+
+      // The gate was declined: nothing was marked done, so completing the
+      // project would archive it around its still-open tasks.
+      expect(mockProjectService.complete).not.toHaveBeenCalled();
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
     });
 
     it('does not move unfinished tasks when Inbox is chosen but confirmation is cancelled', async () => {

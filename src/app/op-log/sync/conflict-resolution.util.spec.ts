@@ -244,4 +244,29 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     expect(mergeMarkedDeleteWinsOps([newer, older])?.id).toBe('del-new');
     expect(mergeMarkedDeleteWinsOps([typeDelete({}, { id: 'blocks' })])).toBeUndefined();
   });
+
+  it('unions the collision-group footprints of same-entity marked deletes (two tabs)', () => {
+    // Two tabs share one op log (web build). Each computed its cascade
+    // footprint from what it had read at dispatch time, so each delete knows a
+    // different collision sibling. The single winning replacement must carry
+    // the union, or the sibling only the earlier op knew survives the delete
+    // on a client that receives just the replacement.
+    const knowsA = typeDelete({
+      id: 'del-a',
+      timestamp: 1_000,
+      entityIds: ['blocks', 'sib-a'],
+    });
+    const knowsB = typeDelete({
+      id: 'del-b',
+      timestamp: 2_000,
+      entityIds: ['blocks', 'sib-b'],
+    });
+
+    const merged = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
+    expect(merged?.id).toBe('del-b');
+    expect(new Set(merged?.entityIds ?? [])).toEqual(
+      new Set(['blocks', 'sib-a', 'sib-b']),
+    );
+    expect(mergeMarkedDeleteWinsOps([knowsB, knowsA])?.id).toBe('del-b');
+  });
 });
