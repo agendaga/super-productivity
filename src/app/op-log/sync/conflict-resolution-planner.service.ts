@@ -43,6 +43,20 @@ import {
   isResolvableTodayListAction,
 } from './conflict-resolution.util';
 
+/**
+ * The multi-entity admissions every conflict side shares. The side-specific
+ * excusals stay visible at their call site in `_assertMultiEntityPlansAreSafe`
+ * because they differ deliberately: a remote round-time op is validated for
+ * its static fields, while a local decomposable op is scoped down to one row
+ * per id.
+ */
+const isUnsafeMultiEntityBase = (op: Operation): boolean =>
+  isMultiEntityOperation(op) &&
+  op.actionType !== ActionType.TASK_SHARED_MOVE_TO_ARCHIVE &&
+  !INDEPENDENT_MULTI_DELETE_ACTIONS.has(op.actionType) &&
+  !isResolvableTodayListAction(op.actionType) &&
+  !isMarkerDeleteWinsOperation(op);
+
 /** Log detail for an LWW plan; only timestamp wins carry the compared timestamps. */
 const describeLwwPlan = (plan: LwwConflictResolutionPlan<EntityConflict>): string =>
   plan.localMaxTimestamp === undefined
@@ -529,12 +543,7 @@ export class ConflictResolutionPlannerService {
     for (const plan of plans) {
       const unsafeRemoteOp = plan.conflict.remoteOps.find(
         (op) =>
-          isMultiEntityOperation(op) &&
-          op.actionType !== ActionType.TASK_SHARED_MOVE_TO_ARCHIVE &&
-          !INDEPENDENT_MULTI_DELETE_ACTIONS.has(op.actionType) &&
-          !isResolvableTodayListAction(op.actionType) &&
-          !isRoundTimePayloadValidForStaticFields(op) &&
-          !isMarkerDeleteWinsOperation(op),
+          isUnsafeMultiEntityBase(op) && !isRoundTimePayloadValidForStaticFields(op),
       );
       if (unsafeRemoteOp) {
         throw new UnsupportedMultiEntityConflictError(
@@ -546,12 +555,8 @@ export class ConflictResolutionPlannerService {
 
       const unsafeLocalOp = plan.conflict.localOps.find(
         (op) =>
-          isMultiEntityOperation(op) &&
-          op.actionType !== ActionType.TASK_SHARED_MOVE_TO_ARCHIVE &&
-          !INDEPENDENT_MULTI_DELETE_ACTIONS.has(op.actionType) &&
-          !DECOMPOSABLE_MULTI_ACTION_FIELDS.has(op.actionType) &&
-          !isResolvableTodayListAction(op.actionType) &&
-          !isMarkerDeleteWinsOperation(op),
+          isUnsafeMultiEntityBase(op) &&
+          !DECOMPOSABLE_MULTI_ACTION_FIELDS.has(op.actionType),
       );
       if (unsafeLocalOp) {
         throw new UnsupportedMultiEntityConflictError(

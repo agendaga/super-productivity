@@ -41,7 +41,7 @@ A task is blocked while a task it links to with **blocked by** is not done. The 
 
    Completing a blocked task opens **Task is blocked**, which names the unfinished blocker or blockers. Choose **Complete anyway** to finish it now, or cancel and finish the blocker first.
 
-   The check covers the checkbox, drag-to-done, bulk completion, project completion, Focus Mode including the break screen, the schedule, the reminders dialog, and the context menu.
+   The check covers the checkbox, drag-to-done, the planner row, the daily-summary table, bulk completion, project completion, Focus Mode including the break screen, the schedule, the reminders dialog, and the context menu.
 
    **If no prompt appears**: the path has no dialog surface, so the task completes without asking. The Android widget and notification actions, the local REST API, app links, and reminder notifications behave this way. They count as explicit overrides, not as a missing check.
 

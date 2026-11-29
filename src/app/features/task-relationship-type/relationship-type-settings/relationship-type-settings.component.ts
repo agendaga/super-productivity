@@ -29,10 +29,16 @@ import {
   TaskRelationshipLabel,
 } from '../../tasks/task-relationship.util';
 import { TaskRelationshipType } from '../task-relationship-type.model';
-import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../task-relationship-type.const';
+import {
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
+  BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+} from '../task-relationship-type.const';
 import { TaskRelationshipTypeService } from '../task-relationship-type.service';
 import { TaskRelationshipTypeDraft } from '../task-relationship-type.util';
-import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship-type.reducer';
+import {
+  selectTaskRelationshipTypeEntities,
+  selectTaskRelationshipTypeVocabulary,
+} from '../store/task-relationship-type.reducer';
 import {
   DialogTaskRelationshipTypeComponent,
   TaskRelationshipTypeDialogData,
@@ -75,6 +81,9 @@ export class RelationshipTypeSettingsComponent implements OnInit {
   private readonly _vocabulary = this._store.selectSignal(
     selectTaskRelationshipTypeVocabulary,
   );
+  private readonly _storedEntities = this._store.selectSignal(
+    selectTaskRelationshipTypeEntities,
+  );
   private readonly _liveUsage = this._store.selectSignal(
     selectRelationshipTypeUsageByTypeId,
   );
@@ -95,6 +104,22 @@ export class RelationshipTypeSettingsComponent implements OnInit {
       (type) => type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
     ),
   );
+
+  /**
+   * Validation vocabulary: the built-in kind plus EVERY stored user record,
+   * winners and hidden collision losers alike. Validating against the visible
+   * winners only would let a new type adopt a hidden loser's label, join that
+   * collision group as its newest record and flip the winner — silently
+   * relabeling relationships the local uniqueness rule was supposed to
+   * protect.
+   */
+  readonly validationTypes = computed<readonly TaskRelationshipType[]>(() => [
+    BLOCKING_TASK_RELATIONSHIP_TYPE,
+    ...Object.values(this._storedEntities() ?? {}).filter(
+      (type): type is TaskRelationshipType =>
+        type !== undefined && type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+    ),
+  ]);
 
   readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
     const merged = new Map(this._liveUsage());
@@ -148,7 +173,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
 
   addType(): void {
     this._openDialog({
-      types: this._vocabulary().types,
+      types: this.validationTypes(),
       isDirectionLocked: signal(false),
     });
   }
@@ -162,7 +187,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     void (this._archivedUsageLoad ?? Promise.resolve()).then(() => {
       this._openDialog({
         type,
-        types: this._vocabulary().types,
+        types: this.validationTypes(),
         isDirectionLocked: computed(() => this.usageCount(type.id) > 0),
       });
     });

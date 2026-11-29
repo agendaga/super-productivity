@@ -29,6 +29,12 @@ import {
 export interface TaskRelationshipTypeDialogData {
   /** Absent when adding. */
   type?: TaskRelationshipType;
+  /**
+   * The validation vocabulary: the built-in kind plus every stored user
+   * record, winners and hidden collision losers alike. A hidden loser's label
+   * must still reject a draft — adopting it would join that group as its
+   * newest record and flip the winner.
+   */
   types: readonly TaskRelationshipType[];
   /**
    * Set while a relationship uses the type: symmetry cannot change any more.

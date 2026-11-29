@@ -8,7 +8,10 @@ import { of } from 'rxjs';
 import { RelationshipTypeSettingsComponent } from './relationship-type-settings.component';
 import { TaskArchiveService } from '../../archive/task-archive.service';
 import { TaskRelationshipTypeService } from '../task-relationship-type.service';
-import { selectTaskRelationshipTypeVocabulary } from '../store/task-relationship-type.reducer';
+import {
+  selectTaskRelationshipTypeEntities,
+  selectTaskRelationshipTypeVocabulary,
+} from '../store/task-relationship-type.reducer';
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
@@ -19,8 +22,8 @@ import { GlobalConfigService } from '../../config/global-config.service';
 import { T } from '../../../t.const';
 
 const USER_TYPES: TaskRelationshipType[] = [
-  { id: 'related-to', forwardLabel: 'related to', modified: 0 },
-  { id: 'custom', forwardLabel: 'custom', modified: 5 },
+  { id: 'related-to', forwardLabel: 'related to', modified: 0, createdAt: 10 },
+  { id: 'custom', forwardLabel: 'custom', modified: 5, createdAt: 20 },
 ];
 
 const setup = async (
@@ -32,6 +35,7 @@ const setup = async (
     confirmResult?: boolean;
     isBlockingEnabled?: boolean;
     isArchivedLoadStuck?: boolean;
+    storedEntities?: Record<string, TaskRelationshipType | undefined>;
   } = {},
 ): Promise<{
   fixture: ComponentFixture<RelationshipTypeSettingsComponent>;
@@ -90,7 +94,14 @@ const setup = async (
               ? vocabulary
               : selector === selectRelationshipTypeUsageByTypeId
                 ? liveUsage
-                : signal(undefined),
+                : selector === selectTaskRelationshipTypeEntities
+                  ? signal(
+                      options.storedEntities ??
+                        Object.fromEntries(
+                          (options.types ?? USER_TYPES).map((type) => [type.id, type]),
+                        ),
+                    )
+                  : signal(undefined),
         },
       },
       { provide: MatDialog, useValue: { open: dialogOpen } },
@@ -221,6 +232,32 @@ describe('RelationshipTypeSettingsComponent', () => {
     expect(config.data.isDirectionLocked()).toBe(false);
     expect(typeService.addType).toHaveBeenCalledOnceWith({ forwardLabel: 'depends on' });
     expect(typeService.updateType).not.toHaveBeenCalled();
+  });
+
+  it('validates against stored hidden collision losers, not only visible winners', async () => {
+    // A loser record stays stored but hidden. A draft adopting its label
+    // would join that collision group as the newest record and flip the
+    // winner — the local uniqueness rule must reject it up front.
+    const { fixture, dialogOpen } = await setup({
+      types: USER_TYPES,
+      storedEntities: {
+        'related-to': USER_TYPES[0],
+        'hidden-loser': { id: 'hidden-loser', forwardLabel: 'hidden label', modified: 1 },
+      },
+    });
+
+    (
+      fixture.nativeElement.querySelector('.relationship-types__add') as HTMLElement
+    ).click();
+
+    const [, config] = dialogOpen.calls.mostRecent().args;
+    expect(config.data.types.map((type: TaskRelationshipType) => type.id)).toContain(
+      'hidden-loser',
+    );
+    // The visible list still shows winners only.
+    expect(
+      fixture.nativeElement.querySelectorAll('.relationship-types__item').length,
+    ).toBe(USER_TYPES.length);
   });
 
   it('renames an unused type and lets its direction change', async () => {

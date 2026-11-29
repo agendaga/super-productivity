@@ -81,6 +81,16 @@ export const isDeleteWinsOperation = (operation: Operation): boolean =>
   isProjectDeleteWinsOperation(operation) || isMarkerDeleteWinsOperation(operation);
 
 /**
+ * The deterministic "which local op becomes the replacement" order every
+ * merge in this file shares: the later timestamp wins, a true tie breaks by
+ * the greater op id.
+ */
+const isLaterOp = (candidate: Operation, incumbent: Operation | undefined): boolean =>
+  !incumbent ||
+  candidate.timestamp > incumbent.timestamp ||
+  (candidate.timestamp === incumbent.timestamp && candidate.id > incumbent.id);
+
+/**
  * Concurrent tabs can capture more than one marked `deleteProject` for the same
  * project before syncing, and the local store has applied EVERY one's cascade
  * (the task reducer removes entities by explicit `allTaskIds`, not by
@@ -109,11 +119,7 @@ export const mergeMarkedDeleteWinsOps = (
     const markerDeletes = localOps.filter(isMarkerDeleteWinsOperation);
     let latest: Operation | undefined;
     for (const op of markerDeletes) {
-      const isLater =
-        !latest ||
-        op.timestamp > latest.timestamp ||
-        (op.timestamp === latest.timestamp && op.id > latest.id);
-      if (isLater) latest = op;
+      if (isLaterOp(op, latest)) latest = op;
     }
     if (!latest) return undefined;
     const entityIds = new Set<string>();
@@ -219,12 +225,7 @@ export const getLatestTaskProjectMoveEntityIds = (
   for (const operation of operations) {
     const entityIds = getTaskProjectMoveEntityIds(operation);
     if (!entityIds) continue;
-    if (
-      !latest ||
-      operation.timestamp > latest.operation.timestamp ||
-      (operation.timestamp === latest.operation.timestamp &&
-        operation.id > latest.operation.id)
-    ) {
+    if (isLaterOp(operation, latest?.operation)) {
       latest = { operation, entityIds };
     }
   }

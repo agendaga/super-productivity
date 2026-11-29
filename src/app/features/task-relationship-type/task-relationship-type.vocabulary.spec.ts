@@ -155,7 +155,7 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
   });
 
   it('sorts the winning definitions in picker order after the built-in kind', () => {
-    const created = type('custom', 'custom', { modified: 3 });
+    const created = type('custom', 'custom', { createdAt: 3 });
     const defaulted = type('depends-on', 'depends on');
 
     const vocabulary = buildTaskRelationshipTypeVocabulary([created, defaulted]);
