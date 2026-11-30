@@ -3,7 +3,12 @@ import {
   LWW_PLANNING_OPTIONS,
   mergeMarkedDeleteWinsOps,
 } from './conflict-resolution.util';
-import { ActionType, Operation, OpType } from '../core/operation.types';
+import {
+  ActionType,
+  extractActionPayload,
+  Operation,
+  OpType,
+} from '../core/operation.types';
 import {
   deleteTag,
   deleteTags,
@@ -271,5 +276,53 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     // order on every client.
     expect(merged?.entityIds).toEqual(['blocks', 'sib-a', 'sib-b']);
     expect(mergeMarkedDeleteWinsOps([knowsB, knowsA])?.id).toBe('del-b');
+    // No payload carries `additionalIds`, so the merge widens the footprint
+    // only and the base payload is preserved untouched.
+    expect(merged?.payload).toEqual(knowsB.payload);
+  });
+
+  it('unions the collision siblings in the replacement payload too (two tabs)', () => {
+    // The reducers remove rows by `action.additionalIds`, not by the declared
+    // footprint (`entityIds`), so the replacement payload must carry the same
+    // union the footprint does: a client that receives just the replacement
+    // would otherwise resurrect the sibling only the earlier delete's payload
+    // had removed.
+    const knowsA = typeDelete(
+      {
+        id: 'del-a',
+        timestamp: 1_000,
+        entityIds: ['blocks', 'sib-a'],
+      },
+      {
+        id: 'blocks',
+        additionalIds: ['sib-a'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+    const knowsB = typeDelete(
+      {
+        id: 'del-b',
+        timestamp: 2_000,
+        entityIds: ['blocks', 'sib-b'],
+      },
+      {
+        id: 'blocks',
+        additionalIds: ['sib-b'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+
+    const mergedAB = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
+    const mergedBA = mergeMarkedDeleteWinsOps([knowsB, knowsA]);
+    // Order-independent: both merges yield the same replacement op.
+    for (const merged of [mergedAB, mergedBA]) {
+      expect(merged?.id).toBe('del-b');
+      expect(merged?.entityIds).toEqual(['blocks', 'sib-a', 'sib-b']);
+      expect(extractActionPayload(merged?.payload)).toEqual({
+        id: 'blocks',
+        additionalIds: ['sib-a', 'sib-b'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      });
+    }
   });
 });

@@ -91,6 +91,12 @@ const isLaterOp = (candidate: Operation, incumbent: Operation | undefined): bool
   (candidate.timestamp === incumbent.timestamp && candidate.id > incumbent.id);
 
 /**
+ * Code-unit order, not log order: the same id array in the same order on
+ * every client, whatever order the local ops arrived in.
+ */
+const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
  * Concurrent tabs can capture more than one marked `deleteProject` for the same
  * project before syncing, and the local store has applied EVERY one's cascade
  * (the task reducer removes entities by explicit `allTaskIds`, not by
@@ -114,8 +120,17 @@ export const mergeMarkedDeleteWinsOps = (
     // can declare different collision siblings. The replacement therefore
     // carries the UNION of their `entityIds`, or the sibling only an earlier
     // delete knew survives on a client that receives just the replacement.
-    // Payloads of same-entity marker deletes are identical (authenticated
-    // `{ id }` plus marker), so only the footprint is widened.
+    //
+    // Their payloads are not identical either: a relationship-type delete
+    // rides its label-collision group in `additionalIds`
+    // (`deleteTaskRelationshipType`), and the replay reducers remove rows by
+    // `action.additionalIds` (`relationshipTypeSharedMetaReducer`,
+    // `task-relationship-type.reducer`), while tag deletes carry none. The
+    // replacement therefore also carries the UNION of every delete's
+    // `additionalIds`, matching the widened footprint — else the sibling only
+    // an earlier delete's payload knew survives on a client that receives just
+    // the replacement. Deletes without the field contribute nothing, so a
+    // merge over sibling-less deletes still widens the footprint only.
     const markerDeletes = localOps.filter(isMarkerDeleteWinsOperation);
     let latest: Operation | undefined;
     for (const op of markerDeletes) {
@@ -123,19 +138,32 @@ export const mergeMarkedDeleteWinsOps = (
     }
     if (!latest) return undefined;
     const entityIds = new Set<string>();
+    const additionalIds = new Set<string>();
     for (const op of markerDeletes) {
       for (const id of getOpEntityIds(op)) entityIds.add(id);
+      const opAdditionalIds = extractActionPayload(op.payload)['additionalIds'];
+      if (Array.isArray(opAdditionalIds)) {
+        opAdditionalIds.forEach((id) => additionalIds.add(id as string));
+      }
     }
     // Keep the single-entity wire shape: `entityIds: [id]` beside `entityId`
     // is exactly the "both declarations" shape `getOpEntityIds` calls
     // legacy/malformed, and a plain tag delete never carried it.
     if (entityIds.size <= 1) return latest;
-    return {
-      ...latest,
-      // Code-unit order, not log order: the same footprint in the same order
-      // on every client, whatever order the local ops arrived in.
-      entityIds: [...entityIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    const sortedEntityIds = [...entityIds].sort(compareIds);
+    if (additionalIds.size === 0) {
+      return { ...latest, entityIds: sortedEntityIds };
+    }
+    // Preserve the multi-entity vs flat payload shape the base op was
+    // captured with; only `additionalIds` inside the action payload widens.
+    const mergedActionPayload: Record<string, unknown> = {
+      ...extractActionPayload(latest.payload),
+      additionalIds: [...additionalIds].sort(compareIds),
     };
+    const mergedPayload = isMultiEntityPayload(latest.payload)
+      ? { ...latest.payload, actionPayload: mergedActionPayload }
+      : mergedActionPayload;
+    return { ...latest, entityIds: sortedEntityIds, payload: mergedPayload };
   }
   if (deletes.length === 1) {
     return deletes[0];

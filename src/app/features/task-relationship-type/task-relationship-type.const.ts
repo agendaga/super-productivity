@@ -35,6 +35,21 @@ export const BLOCKING_TASK_RELATIONSHIP_TYPE: TaskRelationshipType = {
 };
 
 /**
+ * One stored label literal and the stable type id it maps onto. The labels
+ * are stored data literals, not identifiers.
+ */
+const LEGACY_LABEL_TO_TYPE_ID: readonly (readonly [
+  label: LegacyTaskRelationshipLabel,
+  id: string,
+])[] = [
+  ['related to', 'related-to'],
+  ['blocks', BLOCKING_TASK_RELATIONSHIP_TYPE_ID],
+  ['blocked by', BLOCKING_TASK_RELATIONSHIP_TYPE_ID],
+  ['causes', 'causes'],
+  ['caused by', 'causes'],
+];
+
+/**
  * Maps the label literal a pre-type-id relationship stored in
  * `TaskRelationship.type` onto a stable type id.
  *
@@ -44,14 +59,6 @@ export const BLOCKING_TASK_RELATIONSHIP_TYPE: TaskRelationshipType = {
  */
 export const LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL: Readonly<
   Record<LegacyTaskRelationshipLabel, string>
-> = {
-  // These keys are stored data literals, not identifiers.
-  // eslint-disable-next-line @typescript-eslint/naming-convention
-  'related to': 'related-to',
-  blocks: BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
-  // eslint-disable-next-line @typescript-eslint/naming-convention
-  'blocked by': BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
-  causes: 'causes',
-  // eslint-disable-next-line @typescript-eslint/naming-convention
-  'caused by': 'causes',
-};
+> = Object.fromEntries(LEGACY_LABEL_TO_TYPE_ID) as Readonly<
+  Record<LegacyTaskRelationshipLabel, string>
+>;
