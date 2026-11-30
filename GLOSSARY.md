@@ -23,7 +23,7 @@ For a directed relationship, the task whose perspective uses the inverse label.
 The relationship label from the other task's perspective, for example `blocks` read from the target is `blocked by`. Either label can be chosen when creating the relationship; both describe the same fact, which is never counted twice.
 
 **Blocked by**:
-The inverse label of `blocks`: the task's work waits on another task. Informational only; it changes no behavior.
+The inverse label of `blocks`: the task's work waits on another task. Completing a blocked task asks first, and the user may still complete it.
 
 **Related task**:
 A task that has a task relationship with the task currently in view.
