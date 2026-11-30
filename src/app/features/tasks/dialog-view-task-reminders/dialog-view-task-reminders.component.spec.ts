@@ -1,5 +1,5 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
-import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -782,7 +782,7 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
     expect(dispatchedClearIds().sort()).toEqual(['task-1', 'task-3']);
   });
 
-  it('markSingleAsDone adds the task to the dismissed set so destroy is a no-op', async () => {
+  it('markSingleAsDone adds the task to the dismissed set so destroy is a no-op', fakeAsync(() => {
     const reminder = buildReminder('task-1', {
       isDeadline: true,
       deadlineDay: '2026-04-25',
@@ -793,18 +793,17 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
     });
     const component = createComponent([reminder], [task]);
 
+    // Completion waits for the blocking confirmation even when nothing blocks.
     component.markSingleAsDone();
-    // Completion now awaits the blocking confirmation even when nothing blocks.
-    await Promise.resolve();
-    await Promise.resolve();
+    flush();
     dispatchSpy.calls.reset();
 
     component.ngOnDestroy();
 
     expect(dispatchedClearIds()).toEqual([]);
-  });
+  }));
 
-  it('markAllTasksAsDone adds every task to the dismissed set so destroy is a no-op', async () => {
+  it('markAllTasksAsDone adds every task to the dismissed set so destroy is a no-op', () => {
     const r1 = buildReminder('task-1', { isDeadline: true, deadlineDay: '2026-04-25' });
     const r2 = buildReminder('task-2', { isDeadline: true, deadlineDay: '2026-04-26' });
     const component = createComponent(
@@ -815,7 +814,7 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
       ],
     );
 
-    await component.markAllTasksAsDone();
+    component.markAllTasksAsDone();
     dispatchSpy.calls.reset();
 
     component.ngOnDestroy();

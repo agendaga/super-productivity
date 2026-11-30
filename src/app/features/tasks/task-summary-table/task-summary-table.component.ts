@@ -59,7 +59,7 @@ export class TaskSummaryTableComponent {
   private _taskArchiveOrchestrator = inject(TaskArchiveOrchestratorService);
   private _dateService = inject(DateService);
   private _matDialog = inject(MatDialog);
-  private _taskBlockingService = inject(TaskBlockingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _destroyRef = inject(DestroyRef);
 
   readonly flatTasks = input<Task[]>([]);

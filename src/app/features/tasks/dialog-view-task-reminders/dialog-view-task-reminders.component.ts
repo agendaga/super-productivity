@@ -1,13 +1,14 @@
 import {
-  DestroyRef,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   inject,
   OnDestroy,
   viewChildren,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -20,16 +21,16 @@ import {
 import { Task, TaskWithReminderData } from '../task.model';
 import { TaskService } from '../task.service';
 import { TaskBlockingService } from '../task-blocking.service';
-import {
-  BehaviorSubject,
-  combineLatest,
-  firstValueFrom,
-  Observable,
-  of,
-  Subscription,
-} from 'rxjs';
+import { BehaviorSubject, combineLatest, Observable, of, Subscription } from 'rxjs';
 import { ReminderService } from '../../reminder/reminder.service';
-import { distinctUntilChanged, first, map, switchMap, takeWhile } from 'rxjs/operators';
+import {
+  concatMap,
+  distinctUntilChanged,
+  first,
+  map,
+  switchMap,
+  takeWhile,
+} from 'rxjs/operators';
 import { T } from '../../../t.const';
 import { standardListAnimation } from '../../../ui/animations/standard-list.ani';
 import { ProjectService } from '../../project/project.service';
@@ -494,21 +495,29 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
 
   markSingleAsDone(): void {
     this._subs.add(
-      this.tasks$.pipe(first()).subscribe(async (tasks) => {
-        if (tasks.length === 1) {
-          const task = tasks[0];
-          const isConfirmed = await firstValueFrom(
-            this._taskBlockingService.confirmComplete(task.id),
-          );
-          if (!isConfirmed) return;
+      this.tasks$
+        .pipe(
+          first(),
+          switchMap((tasks) => {
+            if (tasks.length !== 1) {
+              return of(undefined);
+            }
+            const task = tasks[0];
+            return this._taskBlockingService
+              .confirmComplete(task.id, this._destroyRef)
+              .pipe(map((isConfirmed) => ({ task, isConfirmed })));
+          }),
+        )
+        .subscribe((res) => {
+          if (!res?.isConfirmed) return;
+          const { task } = res;
           this._taskService.setDone(task.id);
           if (task.isDeadlineReminder) {
             this._clearDeadlineReminder(task);
           }
           this._dismissedReminderIds.add(task.id);
           this._finalizeBulkAction();
-        }
-      }),
+        }),
     );
   }
 
@@ -594,25 +603,37 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
       });
   }
 
-  async markAllAsDone(): Promise<void> {
-    await this.markAllTasksAsDone();
+  markAllAsDone(): void {
+    this.markAllTasksAsDone();
   }
 
-  async markAllTasksAsDone(): Promise<void> {
-    const tasks = await this._getTasksFromList();
-    const isConfirmed = await firstValueFrom(
-      this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id)),
+  markAllTasksAsDone(): void {
+    this._subs.add(
+      this.tasks$
+        .pipe(
+          first(),
+          concatMap((tasks) =>
+            this._taskBlockingService
+              .confirmCompleteMany(tasks.map((task) => task.id))
+              .pipe(
+                takeUntilDestroyed(this._destroyRef),
+                map((isConfirmed) => ({ tasks, isConfirmed })),
+              ),
+          ),
+        )
+        .subscribe(({ tasks, isConfirmed }) => {
+          if (!isConfirmed) return;
+          this._prepareForBulkAction();
+          tasks.forEach((task) => {
+            this._taskService.setDone(task.id);
+            if (task.isDeadlineReminder) {
+              this._clearDeadlineReminder(task);
+            }
+            this._dismissedReminderIds.add(task.id);
+          });
+          this._finalizeBulkAction();
+        }),
     );
-    if (!isConfirmed) return;
-    this._prepareForBulkAction();
-    tasks.forEach((task) => {
-      this._taskService.setDone(task.id);
-      if (task.isDeadlineReminder) {
-        this._clearDeadlineReminder(task);
-      }
-      this._dismissedReminderIds.add(task.id);
-    });
-    this._finalizeBulkAction();
   }
 
   private _reconcileWithStore(tasks: Task[]): void {

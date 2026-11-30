@@ -9,24 +9,10 @@ import {
 import { RootState } from '../../root-state';
 
 /**
- * Deletes a relationship type and the relationships that use it in one reducer
- * pass, so one user intent becomes one operation.
- *
- * `additionalIds` are the rest of the type's label-collision group: the
- * vocabulary shows only the group's winner, so a delete removes the merged
- * records too. Their relationships were resolving to the winner, so they are
- * stripped in the same pass. The ids ride in the action payload, so every
- * replaying client removes exactly the same set instead of recomputing a group
- * from state that concurrent ops may have changed.
- *
- * Only `TASK_RELATIONSHIP_TYPE:<id>` is declared on the op: like the tag
- * cascade, rewriting the affected task entities is derived state that every
- * replaying client reproduces, and declaring those tasks would turn one intent
- * into an unadmitted multi-entity crossing.
- *
- * Archived tasks keep their stored relationship: the read path hides a
- * relationship whose type id is gone, so it can never surface, and archived
- * entities are separate ops that a reducer pass cannot touch.
+ * Deletes a relationship type, the rest of its label-collision group
+ * (`additionalIds`), and every relationship using them in one reducer pass, so
+ * one user intent becomes one operation. See ARCHITECTURE-DECISIONS.md
+ * Decision #12 for the design.
  */
 const handleRelationshipTypeDeletion = (
   state: RootState,

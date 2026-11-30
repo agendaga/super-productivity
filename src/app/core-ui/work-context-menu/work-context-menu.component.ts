@@ -39,6 +39,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MatIcon } from '@angular/material/icon';
 import { INBOX_PROJECT } from '../../features/project/project.const';
 import { SnackService } from '../../core/snack/snack.service';
+import { TaskBlockingService } from '../../features/tasks/task-blocking.service';
 import { WorkContextMarkdownService } from '../../features/work-context/work-context-markdown.service';
 import { ShareService, ShareSupport } from '../../core/share/share.service';
 import { Store } from '@ngrx/store';
@@ -80,6 +81,7 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
   private _workContextService = inject(WorkContextService);
   private _router = inject(Router);
   private _snackService = inject(SnackService);
+  private _taskBlockingService = inject(TaskBlockingService);
   private _markdownService = inject(WorkContextMarkdownService);
   private _shareService = inject(ShareService);
   private _cd = inject(ChangeDetectorRef);
@@ -321,7 +323,19 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
       return true;
     }
     if (resolution === 'markDone') {
-      return this._projectService.markTasksDone(info.unfinishedTasks);
+      // The blocking gate runs here, not inside ProjectService: core-ui may
+      // import tasks/ where the project feature may not (#8299). A declined
+      // gate aborts completion before anything is marked done.
+      const isConfirmed = await firstValueFrom(
+        this._taskBlockingService.confirmCompleteMany(
+          info.unfinishedTasks.map((task) => task.id),
+        ),
+      );
+      if (!isConfirmed) {
+        return false;
+      }
+      await this._projectService.markTasksDone(info.unfinishedTasks);
+      return true;
     }
     return true;
   }

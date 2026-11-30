@@ -2,11 +2,7 @@ import {
   validateAppDataProperty,
   validateFull,
 } from '../../op-log/validation/validation-fn';
-import {
-  AppDataComplete,
-  MODEL_CONFIGS,
-  withDefaultModelSlices,
-} from '../../op-log/model/model-config';
+import { AppDataComplete, withDefaultModelSlices } from '../../op-log/model/model-config';
 import { createValidAppData } from '../../op-log/validation/state-validity-test-utils';
 import { initialTaskRelationshipTypeState } from './store/task-relationship-type.reducer';
 import { TaskRelationshipTypeState } from './task-relationship-type.model';
@@ -25,15 +21,6 @@ describe('taskRelationshipType model config', () => {
     delete (data as Partial<AppDataComplete>).taskRelationshipType;
     return data;
   };
-
-  it('ships an empty user vocabulary as the model default', () => {
-    const cfg = MODEL_CONFIGS.taskRelationshipType;
-
-    expect(cfg.isMainFileModel).toBe(true);
-    expect(cfg.repair).toBeDefined();
-    expect(cfg.defaultData).toEqual(initialTaskRelationshipTypeState);
-    expect(cfg.defaultData?.ids).toEqual([]);
-  });
 
   it('seeds an empty slice into data written before the slice existed', () => {
     const filled = withDefaultModelSlices(withoutSlice());

@@ -105,7 +105,7 @@ import { IssueSyncStateService } from '../../issue/two-way-sync/issue-sync-state
 })
 export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   private _taskService = inject(TaskService);
-  private _taskBlockingService = inject(TaskBlockingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private _cd = inject(ChangeDetectorRef);
   private _destroyRef = inject(DestroyRef);
   private _elementRef = inject(ElementRef);

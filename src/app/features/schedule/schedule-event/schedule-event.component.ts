@@ -93,7 +93,7 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
   private _dateTimeFormatService = inject(DateTimeFormatService);
   private _translateService = inject(TranslateService);
   private _taskService = inject(TaskService);
-  private _taskBlockingService = inject(TaskBlockingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private _calEventActions = inject(CalendarEventActionsService);
   private _ngZone = inject(NgZone);
   readonly titleHasLinks = computed(() => {

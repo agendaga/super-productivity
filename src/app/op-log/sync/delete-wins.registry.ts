@@ -9,28 +9,9 @@ import { TAG_DELETE_WINS_MARKER } from '../../features/tag/store/tag.actions';
 import { TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER } from '../../features/task-relationship-type/store/task-relationship-type.actions';
 
 /**
- * The marker-based single-entity delete-wins cases — #11489 for tags, #17 for
- * relationship types — as one registry, so classification and marker stripping
- * are derived from one implementation (AGENTS.md sync rule 12: generic paths).
- * A marked single-entity delete wins over a concurrent edit of that entity,
- * like a marked project delete.
- *
- * Unlike projects there is no schema barrier: a released client ignores the
- * marker and resolves by timestamp exactly as before, which only leaves
- * today's membership divergence, never data loss (ARCHITECTURE-DECISIONS.md
- * #7). The marker is therefore the only discriminator. Bulk deletes
- * (`deleteTags` and friends) declare several ids and stay LWW: they are never
- * stamped, and the action type is checked as well. The relationship-type entry
- * exists because without it an offline rename could resurrect a vocabulary
- * entry the user removed, together with every relationship pointing at it.
- *
- * Classification alone does not decide the winner: the shared planner's
- * frontier guard (`hasFrontierDeleteWins` in @sp/sync-core) returns the entity
- * to timestamp LWW when a same-side op causally after the delete re-creates it
- * (a Create or an LWW Update). Projects are classified separately
- * (`isProjectDeleteWinsOperation` in `conflict-resolution.util.ts`): they are
- * the only case with a schema barrier, and they gate on `projectId` instead of
- * the entity `id`.
+ * Marker-based single-entity delete-wins as one registry (#11489, #17), so
+ * classification and marker stripping share one implementation. See
+ * ARCHITECTURE-DECISIONS.md Decision #12 for the design.
  */
 interface DeleteWinsMarkerConfig {
   entityType: EntityType;

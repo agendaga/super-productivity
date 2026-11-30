@@ -7,34 +7,10 @@ import {
 } from './task-relationship-type.util';
 
 /**
- * The relationship vocabulary as it should be read: the built-in blocking kind,
- * one winning definition per user label-collision group, plus the mapping every
- * stored type id resolves through.
- *
- * The blocking kind is code-owned and is never stored as an entity, so it
- * cannot collide with a user type or be deleted. A stored record that reuses
- * its id (written by a pre-release build that seeded defaults as rows) is
- * ignored: the built-in definition wins, and relationships already stored under
- * that id keep resolving.
- *
- * A collision can only be produced offline, because the dialog rejects a label
- * that exists locally. When two user records collide, the vocabulary is
- * derived instead of rewritten:
- *
- * - records are grouped into connected components by any shared label
- *   (forward or inverse, compared case-insensitively), so a directed record
- *   can bridge two groups;
- * - the component's winner is the record with the greatest `createdAt`, then
- *   the greatest id in JavaScript code-unit order. Both keys are carried in the
- *   definition payload and are not rewritten by the sync layer, so they agree on
- *   every replica;
- * - every other record in the component is merged into the winner for reads,
- *   but is not deleted or rewritten.
- *
- * The projection is a pure function of the records every replica already has,
- * so all devices derive the same vocabulary without a new operation, a new
- * cross-entity write, or a merge step. Relationships stored under a merged id
- * resolve to the winner through `typeByTypeId`.
+ * The relationship vocabulary as it should be read: the built-in blocking kind
+ * plus one winning definition per user label-collision group, derived purely
+ * from the stored records. See ARCHITECTURE-DECISIONS.md Decision #12 for the
+ * design.
  */
 export interface TaskRelationshipTypeVocabulary {
   /** The built-in kind, then winning user definitions in picker order. */

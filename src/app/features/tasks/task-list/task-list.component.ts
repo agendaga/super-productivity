@@ -127,7 +127,7 @@ export interface DropModelDataForList {
 export class TaskListComponent implements OnDestroy, AfterViewInit {
   readonly multiDrag = inject(TaskMultiDragService);
   private _taskService = inject(TaskService);
-  private _taskBlockingService = inject(TaskBlockingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private _workContextService = inject(WorkContextService);
   private _store = inject(Store);
   private readonly _destroyRef = inject(DestroyRef);
