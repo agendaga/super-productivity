@@ -691,8 +691,19 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   }
 
   // Finishing as won't do still marks the task done; only the reason differs.
+  // So the same completion gate as a plain done applies first; on an already
+  // done task it is a relabel only, nothing completes here.
   setWontDo(): void {
-    this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
+    if (this.task.isDone) {
+      this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
+      return;
+    }
+    this._taskBlockingService
+      .confirmComplete(this.task.id, this._destroyRef)
+      .subscribe((isConfirmed) => {
+        if (isConfirmed)
+          this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
+      });
   }
 
   addToMyDay(): void {

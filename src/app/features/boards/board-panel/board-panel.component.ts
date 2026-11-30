@@ -525,17 +525,22 @@ export class BoardPanelComponent implements TaskCardList, ViewTaskListHost {
       if (this._destroyRef.destroyed) return false;
       this.multiSelect.setBulkFeedbackSuppressed(true);
       try {
+        const movingIds: string[] = [];
         for (const original of tasks) {
           // A preceding parent/project move can change the next selected task.
           const task = await firstValueFrom(
             this.store.select(selectTaskById, { id: original.id }),
           );
           const changes = task && changesFor(task);
-          if (task && changes) await this._changes.applyTaskChanges(task, changes);
+          if (task && changes) {
+            const isApplied = await this._changes.applyTaskChanges(task, changes);
+            if (isApplied) movingIds.push(task.id);
+          }
         }
+        // Every move asked and every completion declined: nothing changes.
+        if (!movingIds.length) return false;
         // Flush captured task operations before the dependent panel-order write.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        const movingIds = tasks.map((task) => task.id);
         this._placeInOrder(movingIds, index);
         if (schedule) {
           // Panel placement may have moved a parent and its children to a new
@@ -601,7 +606,8 @@ export class BoardPanelComponent implements TaskCardList, ViewTaskListHost {
     if (!task || !changes) {
       return;
     }
-    await this._changes.applyTaskChanges(task, changes);
+    const isApplied = await this._changes.applyTaskChanges(task, changes);
+    if (!isApplied) return;
     if (changes.isAskForSchedule) {
       this.scheduleTask(task);
     }
