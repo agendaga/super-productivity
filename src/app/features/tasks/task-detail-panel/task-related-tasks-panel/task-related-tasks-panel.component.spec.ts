@@ -463,6 +463,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       title: 'Source',
       relationships: [rel('c', 'blocks')],
     });
+    // 'c' is not in the live task state, as an archived target is not.
     await setup([source], 'a');
 
     expect(rows()).toHaveSize(0);
