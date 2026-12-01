@@ -114,7 +114,9 @@ describe('TaskDetailPanelComponent', () => {
       'pipe',
     ]);
     mockStore.select.and.returnValue(of([]));
-    mockStore.selectSignal.and.returnValue(signal(buildTaskRelationshipTypeVocabulary([])));
+    mockStore.selectSignal.and.returnValue(
+      signal(buildTaskRelationshipTypeVocabulary([])),
+    );
     mockStore.pipe.and.returnValue(of([]));
 
     await TestBed.configureTestingModule({

@@ -23,13 +23,7 @@ export interface DialogBlockedTaskData {
   selector: 'dialog-blocked-task',
   templateUrl: './dialog-blocked-task.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    MatDialogTitle,
-    MatDialogContent,
-    MatDialogActions,
-    MatButton,
-    TranslatePipe,
-  ],
+  imports: [MatDialogTitle, MatDialogContent, MatDialogActions, MatButton, TranslatePipe],
 })
 export class DialogBlockedTaskComponent {
   private readonly _matDialogRef =
