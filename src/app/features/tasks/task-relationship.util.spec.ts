@@ -1,12 +1,15 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
-import { Task, TaskState } from './task.model';
+import { Task, TaskRelationship, TaskState } from './task.model';
 import {
   buildTaskRelationshipPickerOptions,
   createRelatedTaskId,
   getBlockingTasks,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
+  getStoredFactReading,
   getTaskRelationshipLabel,
+  holdsFact,
+  isStoredFact,
   normalizeTaskRelationship,
   sanitizeTaskRelationships,
   TaskRelationshipTypeLookup,
@@ -168,6 +171,90 @@ describe('getTaskRelationshipLabel', () => {
 
   it('renders a custom label verbatim', () => {
     expect(getTaskRelationshipLabel(CUSTOM, false)).toEqual({ text: 'depends on' });
+  });
+});
+
+describe('stored fact resolution', () => {
+  const rel = (
+    targetTaskId: string,
+    typeId: string,
+    reversed?: boolean,
+  ): TaskRelationship => ({
+    targetTaskId,
+    typeId,
+    ...(reversed ? { reversed: true } : {}),
+  });
+
+  const fact = (isReversed: boolean): { typeId: string; isReversed: boolean } => ({
+    typeId: 'blocks',
+    isReversed,
+  });
+
+  describe('getStoredFactReading', () => {
+    it('reads the holder copy as held and the other endpoint inverted', () => {
+      const relationship = rel('z', 'blocks', true);
+
+      expect(getStoredFactReading(relationship, TYPES, true)).toEqual({
+        typeId: 'blocks',
+        isReversed: true,
+      });
+      expect(getStoredFactReading(relationship, TYPES, false)).toEqual({
+        typeId: 'blocks',
+        isReversed: false,
+      });
+    });
+
+    it('resolves a stored id through the lookup to its winner id', () => {
+      const merged: TaskRelationshipTypeLookup = {
+        legacy_collides: { ...CAUSES, id: 'causes' },
+      };
+
+      expect(getStoredFactReading(rel('z', 'legacy_collides'), merged, true)).toEqual({
+        typeId: 'causes',
+        isReversed: false,
+      });
+    });
+
+    it('returns undefined for an unknown type id instead of a reading', () => {
+      expect(getStoredFactReading(rel('z', 'gone'), TYPES, true)).toBeUndefined();
+    });
+  });
+
+  describe('isStoredFact / holdsFact', () => {
+    it('matches the fact only for the same target, type and direction', () => {
+      expect(isStoredFact(rel('z', 'blocks'), 'z', fact(false), TYPES, true)).toBeTrue();
+      expect(
+        isStoredFact(rel('z', 'blocks', true), 'z', fact(false), TYPES, true),
+      ).toBeFalse();
+      expect(isStoredFact(rel('a', 'blocks'), 'z', fact(false), TYPES, true)).toBeFalse();
+      expect(isStoredFact(rel('z', 'causes'), 'z', fact(false), TYPES, true)).toBeFalse();
+    });
+
+    it('does not match an unknown stored type id', () => {
+      expect(isStoredFact(rel('z', 'gone'), 'z', fact(false), TYPES, true)).toBeFalse();
+    });
+
+    it('scans an endpoint for either stored copy of the fact', () => {
+      expect(
+        holdsFact(
+          [rel('y', 'blocks', true), rel('z', 'blocks')],
+          'z',
+          fact(false),
+          TYPES,
+          true,
+        ),
+      ).toBeTrue();
+      expect(
+        holdsFact(
+          [rel('y', 'blocks', true), rel('z', 'causes')],
+          'z',
+          fact(false),
+          TYPES,
+          true,
+        ),
+      ).toBeFalse();
+      expect(holdsFact(undefined, 'z', fact(false), TYPES, true)).toBeFalse();
+    });
   });
 });
 

@@ -57,10 +57,6 @@ const DEFAULT_LABEL_KEYS: Readonly<
   },
 };
 
-const DEFAULT_TYPES_BY_ID = new Map<string, TaskRelationshipType>([
-  [BLOCKING_TASK_RELATIONSHIP_TYPE.id, BLOCKING_TASK_RELATIONSHIP_TYPE],
-]);
-
 const LEGACY_INVERSE_LABELS: ReadonlySet<string> = new Set(['blocked by', 'caused by']);
 
 export const getTaskRelationshipLabel = (
@@ -70,10 +66,14 @@ export const getTaskRelationshipLabel = (
   const isInverse = isReversed && !!type.inverseLabel;
   const label = isInverse ? (type.inverseLabel as string) : type.forwardLabel;
 
-  const defaultType = DEFAULT_TYPES_BY_ID.get(type.id);
   const keys = DEFAULT_LABEL_KEYS[type.id];
-  const defaultLabel = isInverse ? defaultType?.inverseLabel : defaultType?.forwardLabel;
   const key = isInverse ? keys?.inverse : keys?.forward;
+  // `DEFAULT_LABEL_KEYS` only holds the built-in kind, so its owned labels are
+  // the seeded defaults to compare against: translate while unedited, render
+  // verbatim once renamed.
+  const defaultLabel = isInverse
+    ? BLOCKING_TASK_RELATIONSHIP_TYPE.inverseLabel
+    : BLOCKING_TASK_RELATIONSHIP_TYPE.forwardLabel;
   if (key && defaultLabel === label) {
     return { key };
   }
@@ -133,6 +133,63 @@ const readsInverse = (
     ? holderReading
     : getOtherEndpointReading(isDirected, holderReading);
 };
+
+/** A fact as one endpoint reads it: the vocabulary id to compare and the reading. */
+export interface TaskRelationshipFact {
+  /** A merged type resolves to its group's winner id, so this is what compares. */
+  typeId: string;
+  isReversed: boolean;
+}
+
+/**
+ * The fact one stored relationship describes, as read by the endpoint holding
+ * the copy (`viewerHoldsCopy`): `undefined` for an unknown type id (deleted
+ * type, or a type from a newer client), which callers hide instead of
+ * displaying. This is the single resolution point for "which endpoint holds
+ * which reading of a stored fact" — display rows, removal filters and picker
+ * exclusion all read through it.
+ */
+export const getStoredFactReading = (
+  relationship: TaskRelationship,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): TaskRelationshipFact | undefined => {
+  const type = types[relationship.typeId];
+  if (!type) return undefined;
+  return {
+    typeId: type.id,
+    isReversed: readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel),
+  };
+};
+
+/** Whether one stored relationship describes the given fact, as that end reads it. */
+export const isStoredFact = (
+  relationship: TaskRelationship,
+  targetTaskId: string,
+  fact: TaskRelationshipFact,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): boolean => {
+  if (relationship.targetTaskId !== targetTaskId) return false;
+  const reading = getStoredFactReading(relationship, types, viewerHoldsCopy);
+  return (
+    reading !== undefined &&
+    reading.typeId === fact.typeId &&
+    reading.isReversed === fact.isReversed
+  );
+};
+
+/** Whether one endpoint's stored copies include the given fact. */
+export const holdsFact = (
+  relationships: readonly TaskRelationship[] | undefined,
+  targetTaskId: string,
+  fact: TaskRelationshipFact,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): boolean =>
+  (relationships ?? []).some((relationship) =>
+    isStoredFact(relationship, targetTaskId, fact, types, viewerHoldsCopy),
+  );
 
 /**
  * Resolves one scanned endpoint pair into a `RelatedTask`, applying the
@@ -450,40 +507,10 @@ export const getUnlinkableTaskIds = ({
 
       // Each endpoint reads the copies it holds, and the other endpoint's
       // copies read inverted, so either end's copy excludes the pick.
-      const sourceFacts = [
-        ...(source.relationships ?? [])
-          .filter((relationship) => relationship.targetTaskId === target.id)
-          .flatMap((relationship) => {
-            const resolved = types[relationship.typeId];
-            return resolved
-              ? [
-                  {
-                    typeId: resolved.id,
-                    isReversed: readsInverse(true, relationship, !!resolved.inverseLabel),
-                  },
-                ]
-              : [];
-          }),
-        ...(target.relationships ?? [])
-          .filter((relationship) => relationship.targetTaskId === source.id)
-          .flatMap((relationship) => {
-            const resolved = types[relationship.typeId];
-            return resolved
-              ? [
-                  {
-                    typeId: resolved.id,
-                    isReversed: readsInverse(
-                      false,
-                      relationship,
-                      !!resolved.inverseLabel,
-                    ),
-                  },
-                ]
-              : [];
-          }),
-      ];
-      return sourceFacts.some(
-        (fact) => fact.typeId === type.id && fact.isReversed === isReversed,
+      const fact: TaskRelationshipFact = { typeId: type.id, isReversed };
+      return (
+        holdsFact(source.relationships, target.id, fact, types, true) ||
+        holdsFact(target.relationships, source.id, fact, types, false)
       );
     })
     .map((target) => target.id);

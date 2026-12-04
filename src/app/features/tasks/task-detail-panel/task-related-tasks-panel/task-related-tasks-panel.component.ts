@@ -25,10 +25,10 @@ import {
   buildTaskRelationshipPickerOptions,
   createRelatedTaskId,
   getCanonicalTaskRelationship,
-  getHolderRelationshipReading,
-  getOtherEndpointReading,
   getUnlinkableTaskIds,
+  holdsFact,
   isSameRelationship,
+  isStoredFact,
   RelatedTask,
   taskRelationshipDedupeKey,
 } from '../../task-relationship.util';
@@ -121,20 +121,19 @@ export class TaskRelatedTasksPanelComponent {
     const task = this.task();
     const projectsById = new Map(this._projects().map((p) => [p.id, p]));
     return this._relatedTasks().map((related) => {
-      // Whether this task stores a copy of the displayed fact. Matching on the
-      // reading from this end (rather than rebuilding the holder's form) also
-      // finds a copy a pre-canonicalization build left on the higher-ID end.
-      // Stored ids resolve through the vocabulary, so a copy created before its
-      // type was merged into a collision winner still counts as this fact.
-      const isStoredHere = (task.relationships ?? []).some((relationship) => {
-        if (relationship.targetTaskId !== related.task.id) return false;
-        const storedType = this._typesById()[relationship.typeId];
-        return (
-          storedType?.id === related.typeId &&
-          getHolderRelationshipReading(relationship, !!storedType.inverseLabel) ===
-            related.isReversed
-        );
-      });
+      // Whether this task stores a copy of the displayed fact, read from this
+      // end's perspective (`holdsFact`). Matching on the reading from this end
+      // (rather than rebuilding the holder's form) also finds a copy a
+      // pre-canonicalization build left on the higher-ID end. Stored ids
+      // resolve through the vocabulary, so a copy created before its type was
+      // merged into a collision winner still counts as this fact.
+      const isStoredHere = holdsFact(
+        task.relationships,
+        related.task.id,
+        { typeId: related.typeId, isReversed: related.isReversed },
+        this._typesById(),
+        true,
+      );
       // The icon marks a different project, like the related rows in task
       // lists: a same-project relation reads plain, no marker by its title.
       const project =
@@ -179,12 +178,7 @@ export class TaskRelatedTasksPanelComponent {
       type,
       option.isReversed,
     );
-    const holder = this._allTasks().find(
-      (candidate) => candidate.id === canonical.holderTaskId,
-    );
-    if (!holder) {
-      throw new Error(`Task relationship holder not found: ${canonical.holderTaskId}`);
-    }
+    const holder = this._getHolderOrThrow(this._allTasks(), canonical.holderTaskId);
     if (
       !(holder.relationships ?? []).some((relationship) =>
         isSameRelationship(relationship, canonical.relationship),
@@ -225,6 +219,15 @@ export class TaskRelatedTasksPanelComponent {
     this._navigateToTaskService.navigate(related.task.id, false);
   }
 
+  /** The one throw-on-missing-holder edge, shared by both write paths. */
+  private _getHolderOrThrow(tasks: readonly Task[], id: string): Task {
+    const holder = tasks.find((candidate) => candidate.id === id);
+    if (!holder) {
+      throw new Error(`Task relationship holder not found: ${id}`);
+    }
+    return holder;
+  }
+
   removeRelationship(row: {
     related: RelatedTask;
     isStoredHere: boolean;
@@ -241,19 +244,14 @@ export class TaskRelatedTasksPanelComponent {
     const task = this.task();
     const type = this._typesById()[row.typeId];
     if (!type) return;
-    const isDirected = !!type.inverseLabel;
     const otherTaskId = row.related.task.id;
 
     if (row.isStoredHere) {
-      const relationships = (task.relationships ?? []).filter((relationship) => {
-        if (relationship.targetTaskId !== otherTaskId) return true;
-        const storedType = this._typesById()[relationship.typeId];
-        if (!storedType) return true;
-        return !(
-          storedType.id === row.typeId &&
-          getHolderRelationshipReading(relationship, isDirected) === row.isReversed
-        );
-      });
+      const fact = { typeId: row.typeId, isReversed: row.isReversed };
+      const relationships = (task.relationships ?? []).filter(
+        (relationship) =>
+          !isStoredFact(relationship, otherTaskId, fact, this._typesById(), true),
+      );
       if (relationships.length !== (task.relationships ?? []).length) {
         this._taskService.update(task.id, { relationships });
       }
@@ -261,22 +259,14 @@ export class TaskRelatedTasksPanelComponent {
     }
 
     const holderTaskId = task.id < otherTaskId ? task.id : otherTaskId;
-    const holder = this._allTasks().find((candidate) => candidate.id === holderTaskId);
-    if (!holder) {
-      throw new Error(`Task relationship holder not found: ${holderTaskId}`);
-    }
-    // The holder's copy points back at this task and reads the fact the other
-    // way round.
-    const holderIsReversed = getOtherEndpointReading(isDirected, row.isReversed);
-    const relationships = (holder.relationships ?? []).filter((relationship) => {
-      if (relationship.targetTaskId !== task.id) return true;
-      const storedType = this._typesById()[relationship.typeId];
-      if (!storedType) return true;
-      return !(
-        storedType.id === row.typeId &&
-        getHolderRelationshipReading(relationship, isDirected) === holderIsReversed
-      );
-    });
+    const holder = this._getHolderOrThrow(this._allTasks(), holderTaskId);
+    // The fact stays expressed from this task's reading; `viewerHoldsCopy:
+    // false` resolves the holder's copy, which stores the other way round.
+    const fact = { typeId: row.typeId, isReversed: row.isReversed };
+    const relationships = (holder.relationships ?? []).filter(
+      (relationship) =>
+        !isStoredFact(relationship, task.id, fact, this._typesById(), false),
+    );
     if (relationships.length !== (holder.relationships ?? []).length) {
       this._taskService.update(holder.id, { relationships });
     }
