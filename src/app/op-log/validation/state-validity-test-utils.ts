@@ -42,7 +42,11 @@ import { TIME_TRACKING_FEATURE_KEY } from '../../features/time-tracking/store/ti
 import { appStateFeatureKey } from '../../root-store/app-state/app-state.reducer';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { initialSectionState } from '../../features/section/store/section.reducer';
-import { initialTaskRelationshipTypeState } from '../../features/task-relationship-type/store/task-relationship-type.reducer';
+import {
+  TASK_RELATIONSHIP_TYPE_FEATURE_NAME,
+  initialTaskRelationshipTypeState,
+} from '../../features/task-relationship-type/store/task-relationship-type.reducer';
+import type { TaskRelationshipTypeState } from '../../features/task-relationship-type/task-relationship-type.model';
 
 /**
  * Creates a minimal valid AppDataComplete state.
@@ -350,7 +354,18 @@ export const rootStateToAppData = (
     boards: state[BOARDS_FEATURE_NAME],
     timeTracking: state[TIME_TRACKING_FEATURE_KEY],
     section: additionalData.section || initialSectionState,
-    taskRelationshipType: initialTaskRelationshipTypeState,
+    // RootState's interface doesn't declare this feature key (the harness
+    // carries it ad hoc, like `section`), so read it structurally. States built
+    // without the slice fall back to the seeded empty vocabulary — the same
+    // absent-slice tolerance the ingest paths use
+    // (docs/sync-and-op-log/persisted-model-fields.md) — instead of silently
+    // discarding a vocabulary the caller supplied.
+    taskRelationshipType:
+      (
+        state as RootState & {
+          [TASK_RELATIONSHIP_TYPE_FEATURE_NAME]?: TaskRelationshipTypeState;
+        }
+      )[TASK_RELATIONSHIP_TYPE_FEATURE_NAME] ?? initialTaskRelationshipTypeState,
     // These are either from additional data or defaults
     simpleCounter: additionalData.simpleCounter || initialSimpleCounterState,
     taskRepeatCfg: additionalData.taskRepeatCfg || initialTaskRepeatCfgState,
@@ -387,8 +402,16 @@ export const appDataToRootState = (data: AppDataComplete): RootState => {
     [plannerFeatureKey]: data.planner,
     [BOARDS_FEATURE_NAME]: data.boards,
     [TIME_TRACKING_FEATURE_KEY]: data.timeTracking,
+    // Not declared on RootState (the interface predates the feature): carried
+    // ad hoc so the vocabulary survives the AppDataComplete → RootState →
+    // AppDataComplete round-trip in the same pass as the reducers that read it.
+    [TASK_RELATIONSHIP_TYPE_FEATURE_NAME]: data.taskRelationshipType,
     [appStateFeatureKey]: { todayStr: getDbDateStr(), startOfNextDayDiffMs: 0 },
-  } as RootState;
+    // The harness state carries neither the RootState-declared workContext nor
+    // layout keys, and now rides the undeclared relationship-type feature key,
+    // so the two interfaces are no longer comparable in either direction and
+    // the assertion must go through `unknown`.
+  } as unknown as RootState;
 };
 
 /**
