@@ -60,9 +60,11 @@ describe('FocusModeBreakComponent', () => {
     mockTaskService.currentTaskId.and.returnValue(mockCurrentTaskId);
 
     mockTaskBlockingService = jasmine.createSpyObj('TaskBlockingService', [
-      'confirmComplete',
+      'confirmCompleteAnd',
     ]);
-    mockTaskBlockingService.confirmComplete.and.returnValue(of(true));
+    mockTaskBlockingService.confirmCompleteAnd.and.callFake(
+      (_taskId: string, onConfirm: () => void) => onConfirm(),
+    );
 
     mockFocusModeService = {
       timeRemaining: signal(300000),
@@ -203,8 +205,9 @@ describe('FocusModeBreakComponent', () => {
 
       component.finishCurrentTask();
 
-      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(
+      expect(mockTaskBlockingService.confirmCompleteAnd).toHaveBeenCalledWith(
         mockTask.id,
+        jasmine.any(Function),
         jasmine.anything(),
       );
       expect(mockStore.dispatch).toHaveBeenCalledWith(completeTask());
@@ -216,12 +219,15 @@ describe('FocusModeBreakComponent', () => {
 
     it('finishCurrentTask leaves a blocked task alone when the confirmation is declined', () => {
       currentTaskSubject.next(mockTask);
-      mockTaskBlockingService.confirmComplete.and.returnValue(of(false));
+      mockTaskBlockingService.confirmCompleteAnd.and.callFake(
+        (_taskId: string, _onConfirm: () => void) => undefined,
+      );
 
       component.finishCurrentTask();
 
-      expect(mockTaskBlockingService.confirmComplete).toHaveBeenCalledWith(
+      expect(mockTaskBlockingService.confirmCompleteAnd).toHaveBeenCalledWith(
         mockTask.id,
+        jasmine.any(Function),
         jasmine.anything(),
       );
       expect(mockStore.dispatch).not.toHaveBeenCalledWith(completeTask());
@@ -234,7 +240,7 @@ describe('FocusModeBreakComponent', () => {
     it('finishCurrentTask still ends the break when no task is tracked', () => {
       component.finishCurrentTask();
 
-      expect(mockTaskBlockingService.confirmComplete).not.toHaveBeenCalled();
+      expect(mockTaskBlockingService.confirmCompleteAnd).not.toHaveBeenCalled();
       expect(mockStore.dispatch).toHaveBeenCalledWith(completeTask());
       expect(component.isTaskSelectorOpen()).toBe(true);
     });

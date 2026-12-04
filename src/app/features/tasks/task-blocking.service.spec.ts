@@ -77,21 +77,12 @@ describe('TaskBlockingService', () => {
     setup([], { isRelatedTasksEnabled: false });
 
     expect(service.isEnabled()).toBeFalse();
-    expect(service.getOpenBlockers('waiting')).toEqual([]);
   });
 
   it('is off when the blocking switch is turned off', () => {
     setup([], { isBlockedByRelationshipsEnabled: false });
 
     expect(service.isEnabled()).toBeFalse();
-  });
-
-  it('returns the open blockers of a task', () => {
-    setup(blockedPair());
-
-    expect(service.getOpenBlockers('waiting').map((task) => task.id)).toEqual([
-      'blocker',
-    ]);
   });
 
   it('confirms without a dialog when nothing blocks the task', (done) => {
@@ -153,5 +144,23 @@ describe('TaskBlockingService', () => {
         data: { blockers: ['The blocker'] },
       });
     });
+  });
+
+  it('runs the imperative callback when the completion is confirmed', () => {
+    setup(blockedPair(), {}, true);
+    const onConfirm = jasmine.createSpy('onConfirm');
+
+    service.confirmCompleteAnd('waiting', onConfirm);
+
+    expect(onConfirm).toHaveBeenCalledOnceWith();
+  });
+
+  it('does not run the imperative callback when the confirmation is cancelled', () => {
+    setup(blockedPair(), {}, false);
+    const onConfirm = jasmine.createSpy('onConfirm');
+
+    service.confirmCompleteAnd('waiting', onConfirm);
+
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });

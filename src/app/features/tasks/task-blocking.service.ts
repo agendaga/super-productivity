@@ -25,8 +25,9 @@ import { getBlockingTasks, isTaskBlockingEnabled } from './task-relationship.uti
  * Completion paths that are not an in-app decision (Android widget or
  * notification, local REST API, app URI, reminder notification) intentionally
  * complete without asking: they are explicit overrides and have no dialog
- * surface. In-app paths call `confirmComplete` / `confirmCompleteMany` before
- * dispatching, so the gate lives in one rule rather than per dialog.
+ * surface. In-app paths call `confirmCompleteAnd` / `confirmComplete` /
+ * `confirmCompleteMany` before dispatching, so the gate lives in one rule
+ * rather than per dialog.
  */
 @Injectable({ providedIn: 'root' })
 export class TaskBlockingService {
@@ -54,15 +55,6 @@ export class TaskBlockingService {
   }
 
   /**
-   * Open (unfinished) tasks that block `taskId`, in display order. Returns an
-   * empty list when the rule is off, so callers need no extra branch.
-   */
-  getOpenBlockers(taskId: string): Task[] {
-    if (!this.isEnabled()) return [];
-    return getBlockingTasks(this._getTaskState(), taskId);
-  }
-
-  /**
    * Resolves `true` when the completion may proceed. Opens the confirmation
    * naming the blockers otherwise; every in-app completion path uses this so
    * they cannot drift apart.
@@ -75,6 +67,23 @@ export class TaskBlockingService {
   confirmComplete(taskId: string, destroyRef?: DestroyRef): Observable<boolean> {
     const confirmed = this.confirmCompleteMany([taskId]);
     return destroyRef ? confirmed.pipe(takeUntilDestroyed(destroyRef)) : confirmed;
+  }
+
+  /**
+   * Imperative confirm-then-act form for the common shape: runs `onConfirm`
+   * only when the user confirms. `destroyRef` keeps the same cancellation
+   * discipline as `confirmComplete`: a confirmation that outlives its
+   * component is dropped instead of dispatched from a dead component. Sites
+   * composing the decision into a larger stream use `confirmComplete` instead.
+   */
+  confirmCompleteAnd(
+    taskId: string,
+    onConfirm: () => void,
+    destroyRef?: DestroyRef,
+  ): void {
+    this.confirmComplete(taskId, destroyRef).subscribe((isConfirmed) => {
+      if (isConfirmed) onConfirm();
+    });
   }
 
   /** Batch form: one confirmation for every blocker across `taskIds`. */

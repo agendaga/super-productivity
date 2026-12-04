@@ -719,10 +719,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     // task blocks it; the move (and the effect that stamps isDone) is dispatched
     // only after the user confirms.
     if (target === 'DONE' && draggedTask && !draggedTask.isDone && !isBlockedConfirmed) {
-      this._taskBlockingService
-        .confirmComplete(taskId, this._destroyRef)
-        .subscribe((isConfirmed) => {
-          if (!isConfirmed) return;
+      this._taskBlockingService.confirmCompleteAnd(
+        taskId,
+        () => {
           this._move(
             taskId,
             src,
@@ -733,7 +732,9 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
             draggedTask,
             true,
           );
-        });
+        },
+        this._destroyRef,
+      );
       return;
     }
 

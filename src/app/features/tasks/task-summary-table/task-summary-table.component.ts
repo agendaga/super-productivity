@@ -100,12 +100,11 @@ export class TaskSummaryTableComponent {
     }
     // Completing from the summary is a user intent like any other: ask first
     // when another task blocks it, and only stamp `isDone` after confirmation.
-    this._taskBlockingService
-      .confirmComplete(task.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (!isConfirmed) return;
-        this._setDoneEverywhere(task, true);
-      });
+    this._taskBlockingService.confirmCompleteAnd(
+      task.id,
+      () => this._setDoneEverywhere(task, true),
+      this._destroyRef,
+    );
   }
 
   private _setDoneEverywhere(task: Task, isDone: boolean): void {

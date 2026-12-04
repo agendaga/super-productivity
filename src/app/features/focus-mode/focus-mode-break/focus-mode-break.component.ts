@@ -166,11 +166,11 @@ export class FocusModeBreakComponent {
     }
     // Same gate as every other in-app completion path: a blocked task asks
     // first, and a cancellation leaves the break and the task untouched.
-    this._taskBlockingService
-      .confirmComplete(t.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (isConfirmed) this._finishCurrentTask(t.id);
-      });
+    this._taskBlockingService.confirmCompleteAnd(
+      t.id,
+      () => this._finishCurrentTask(t.id),
+      this._destroyRef,
+    );
   }
 
   private _finishCurrentTask(id: string | undefined): void {

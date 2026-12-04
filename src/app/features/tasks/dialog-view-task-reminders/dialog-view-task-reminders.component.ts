@@ -8,7 +8,6 @@ import {
   OnDestroy,
   viewChildren,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -23,14 +22,7 @@ import { TaskService } from '../task.service';
 import { TaskBlockingService } from '../task-blocking.service';
 import { BehaviorSubject, combineLatest, Observable, of, Subscription } from 'rxjs';
 import { ReminderService } from '../../reminder/reminder.service';
-import {
-  concatMap,
-  distinctUntilChanged,
-  first,
-  map,
-  switchMap,
-  takeWhile,
-} from 'rxjs/operators';
+import { distinctUntilChanged, first, map, switchMap, takeWhile } from 'rxjs/operators';
 import { T } from '../../../t.const';
 import { standardListAnimation } from '../../../ui/animations/standard-list.ani';
 import { ProjectService } from '../../project/project.service';
@@ -591,16 +583,17 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
   }
 
   markTaskAsDone(task: TaskWithReminderData): void {
-    this._taskBlockingService
-      .confirmComplete(task.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (!isConfirmed) return;
+    this._taskBlockingService.confirmCompleteAnd(
+      task.id,
+      () => {
         this._taskService.setDone(task.id);
         if (task.isDeadlineReminder) {
           this._clearDeadlineReminder(task);
         }
         this._removeTaskFromList(task.id);
-      });
+      },
+      this._destroyRef,
+    );
   }
 
   markAllAsDone(): void {
@@ -612,13 +605,10 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
       this.tasks$
         .pipe(
           first(),
-          concatMap((tasks) =>
+          switchMap((tasks) =>
             this._taskBlockingService
               .confirmCompleteMany(tasks.map((task) => task.id))
-              .pipe(
-                takeUntilDestroyed(this._destroyRef),
-                map((isConfirmed) => ({ tasks, isConfirmed })),
-              ),
+              .pipe(map((isConfirmed) => ({ tasks, isConfirmed }))),
           ),
         )
         .subscribe(({ tasks, isConfirmed }) => {

@@ -683,11 +683,11 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       this._taskService.setUnDone(this.task.id);
       return;
     }
-    this._taskBlockingService
-      .confirmComplete(this.task.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (isConfirmed) this._taskService.setDone(this.task.id);
-      });
+    this._taskBlockingService.confirmCompleteAnd(
+      this.task.id,
+      () => this._taskService.setDone(this.task.id),
+      this._destroyRef,
+    );
   }
 
   // Finishing as won't do still marks the task done; only the reason differs.
@@ -698,12 +698,11 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
       return;
     }
-    this._taskBlockingService
-      .confirmComplete(this.task.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (isConfirmed)
-          this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
-      });
+    this._taskBlockingService.confirmCompleteAnd(
+      this.task.id,
+      () => this._taskService.update(this.task.id, getWontDoChanges(Date.now())),
+      this._destroyRef,
+    );
   }
 
   addToMyDay(): void {

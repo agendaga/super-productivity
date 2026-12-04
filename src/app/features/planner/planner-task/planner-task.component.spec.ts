@@ -125,7 +125,8 @@ describe('PlannerTaskComponent', () => {
         {
           provide: TaskBlockingService,
           useValue: {
-            confirmComplete: () => of(true),
+            confirmCompleteAnd: (_taskId: string, onConfirm: () => void): void =>
+              onConfirm(),
             isEnabled: () => true,
           },
         },

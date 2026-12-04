@@ -1248,17 +1248,18 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
       // Completing a task is the one action a blocking relationship gates. The
       // check is synchronous when nothing blocks; a cancellation leaves the row
       // and focus untouched.
-      this._taskBlockingService
-        .confirmComplete(taskId, this._destroyRef)
-        .subscribe((isConfirmed) => {
-          if (!isConfirmed) return;
+      this._taskBlockingService.confirmCompleteAnd(
+        taskId,
+        () => {
           this.focusNext(true, true);
           this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
             taskId,
             false,
             (v) => this.showDoneAnimation.set(v),
           );
-        });
+        },
+        this._destroyRef,
+      );
       return;
     }
 

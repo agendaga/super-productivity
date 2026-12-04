@@ -443,11 +443,11 @@ export class FocusModeMainComponent {
       this._finishCurrentTask(id);
       return;
     }
-    this._taskBlockingService
-      .confirmComplete(id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (isConfirmed) this._finishCurrentTask(id);
-      });
+    this._taskBlockingService.confirmCompleteAnd(
+      id,
+      () => this._finishCurrentTask(id),
+      this._destroyRef,
+    );
   }
 
   private _finishCurrentTask(id: string | undefined): void {

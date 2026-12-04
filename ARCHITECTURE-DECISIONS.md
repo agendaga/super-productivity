@@ -773,7 +773,7 @@ user-managed vocabulary from Decision #12 remains for every other relationship;
   the rule only reads the other side. No schema change, no vector-clock change,
   no new multi-entity write.
 - **One gate, one rule.** [`TaskBlockingService`](src/app/features/tasks/task-blocking.service.ts)
-  owns `isEnabled`, `getOpenBlockers`, `confirmComplete`, and
+  owns `isEnabled`, `confirmComplete`, `confirmCompleteAnd`, and
   `confirmCompleteMany`. Every in-app completion entry point (task row, planner
   row, context menu, bulk `markDone`, project completion, focus mode, schedule,
   reminders dialog, drag-to-DONE) calls the service before dispatching, so the

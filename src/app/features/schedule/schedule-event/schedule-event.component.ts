@@ -503,10 +503,9 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
     const t = this.task();
     if (!t) return;
 
-    this._taskBlockingService
-      .confirmComplete(t.id, this._destroyRef)
-      .subscribe((isConfirmed) => {
-        if (!isConfirmed) return;
+    this._taskBlockingService.confirmCompleteAnd(
+      t.id,
+      () => {
         this._store.dispatch(
           TaskSharedActions.updateTask({
             task: {
@@ -517,7 +516,9 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
             },
           }),
         );
-      });
+      },
+      this._destroyRef,
+    );
   }
 
   markAsUnDone(): void {

@@ -839,16 +839,17 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
     window.clearTimeout(this._doneAnimationTimeout);
     const taskId = this.task().id;
     if (!this.task().isDone) {
-      this._taskBlockingService
-        .confirmComplete(taskId, this._destroyRef)
-        .subscribe((isConfirmed) => {
-          if (!isConfirmed) return;
+      this._taskBlockingService.confirmCompleteAnd(
+        taskId,
+        () => {
           this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
             taskId,
             false,
             (v) => this.showDoneAnimation.set(v),
           );
-        });
+        },
+        this._destroyRef,
+      );
       return;
     }
 
