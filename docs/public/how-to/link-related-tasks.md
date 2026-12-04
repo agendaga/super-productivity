@@ -47,6 +47,8 @@ Relationship types are a shared vocabulary: you label a link once, and the app s
 
    Edit the type in the same settings section. Renaming keeps every existing link and shows the new label.
 
+   Renaming a type that shares its label with a duplicate (see **Types created on two devices** below) frees that label, so the previously hidden duplicate reappears in the settings list as its own type.
+
    Deleting a type asks for confirmation, then removes the type and every live relationship that uses it. Archived tasks keep a hidden reference that the app no longer displays.
 
    **If the direction is locked**: a type's direction cannot change while a relationship uses it, because that would flip the meaning of links you already made. There is no in-place way to change it, and deleting the type also deletes every live relationship that uses it — so only delete and re-create the type if you are prepared to build those links again. The lock sees this device's live and archived tasks only, so a relationship that has not synced here yet does not lock the direction until it arrives.

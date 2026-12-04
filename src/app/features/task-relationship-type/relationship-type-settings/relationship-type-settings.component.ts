@@ -105,6 +105,17 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     ),
   );
 
+  /** Per-row view model so the template reads plain values instead of calling
+   * `label()` and `usageCount()` up to five times per row. */
+  readonly typeRows = computed(() =>
+    this.types().map((type) => ({
+      type,
+      forward: getTaskRelationshipLabel(type, false),
+      inverse: getTaskRelationshipLabel(type, true),
+      usage: this.usageByTypeId().get(type.id) ?? 0,
+    })),
+  );
+
   /**
    * Validation vocabulary: the built-in kind plus EVERY stored user record,
    * winners and hidden collision losers alike. Validating against the visible

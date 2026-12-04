@@ -144,17 +144,20 @@
             </section>
 
             <!-- Entity-managed vocabulary: no formly config, so it has its own
-                 search target in settings-search.util.ts. -->
-            <section
-              class="config-section section-{{
-                relationshipTypesSectionKey
-              }} relationship-types-section"
-            >
-              <relationship-type-settings
-                (isExpandedChange)="onRelationshipTypesExpandedChange($event)"
-                [isExpanded]="expandedSection === relationshipTypesSectionKey"
-              />
-            </section>
+                 search target in settings-search.util.ts. Hidden with the
+                 Related tasks feature, like the panel and context-menu entries. -->
+            @if (isRelatedTasksEnabled()) {
+              <section
+                class="config-section section-{{
+                  relationshipTypesSectionKey
+                }} relationship-types-section"
+              >
+                <relationship-type-settings
+                  (isExpandedChange)="onRelationshipTypesExpandedChange($event)"
+                  [isExpanded]="expandedSection === relationshipTypesSectionKey"
+                />
+              </section>
+            }
           </div>
         </mat-tab>
 

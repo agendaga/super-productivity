@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  computed,
   DestroyRef,
   effect,
   ElementRef,
@@ -158,6 +159,14 @@ export class ConfigPageComponent implements OnInit {
   selectedTabIndex = 0;
   expandedSection: string | null = null;
   readonly relationshipTypesSectionKey = RELATIONSHIP_TYPES_SECTION_KEY;
+  /**
+   * Hides the whole relationship-type section with the feature, like the
+   * detail-panel and context-menu entries: without Related tasks there is no
+   * relationship UI at all (the blocked-by toggle depends on it too).
+   */
+  readonly isRelatedTasksEnabled = computed(
+    () => !!this.configService.appFeatures().isRelatedTasksEnabled,
+  );
   private _isDefaultSectionCollapsed = false;
 
   searchQuery = '';
