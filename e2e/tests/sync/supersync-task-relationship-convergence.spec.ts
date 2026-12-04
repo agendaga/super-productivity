@@ -4,11 +4,16 @@ import {
   createSimulatedClient,
   createTestUser,
   getSuperSyncConfig,
+  waitForTask,
   type SimulatedE2EClient,
 } from '../../utils/supersync-helpers';
-import { waitForTask } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
-import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-types';
+import {
+  addRelationshipType,
+  createRelationship,
+  openTaskPanel,
+  RELATED_TO_TYPE,
+} from '../../utils/relationship-types';
 
 interface StoredTask {
   id: string;
@@ -67,22 +72,6 @@ const readTasks = async (
     });
   }, titles);
 
-const createRelationship = async (
-  client: SimulatedE2EClient,
-  sourceTitle: string,
-  targetTitle: string,
-): Promise<void> => {
-  await openLinkedTasks(client, sourceTitle);
-  const panel = client.page.locator('task-detail-panel');
-  const linkedTasks = panel.locator('task-related-tasks-panel');
-  await linkedTasks
-    .locator('.related-tasks-panel__type-select')
-    .selectOption('related-to:f');
-  await linkedTasks.locator('select-task input').fill(targetTitle);
-  await client.page.getByRole('option', { name: targetTitle }).click();
-  await expect(linkedTasks.locator('.related-tasks-panel__item')).toHaveCount(1);
-};
-
 const convertToSubTask = async (
   client: SimulatedE2EClient,
   childTitle: string,
@@ -129,36 +118,6 @@ const convertToSubTask = async (
     },
     { child: childTitle, parent: parentTitle },
   );
-};
-
-const openLinkedTasks = async (
-  client: SimulatedE2EClient,
-  title: string,
-): Promise<void> => {
-  const taskTitle = client.page.locator(
-    'task-detail-panel .task-title-wrapper task-title',
-  );
-  const header = client.page
-    .locator('task-detail-panel mat-expansion-panel-header')
-    .filter({ hasText: 'Related tasks' });
-  if (!(await taskTitle.isVisible()) || !(await taskTitle.innerText()).includes(title)) {
-    // The related-task rows inside a <task> element repeat the related task's
-    // title, so a plain hasText filter on <task> matches both ends of a
-    // relationship. Anchor on the task's own title element instead.
-    const task = client.page.locator('task').filter({
-      has: client.page.locator('task-title').filter({ hasText: title }),
-    });
-    await expect(async () => {
-      await task.hover();
-      await task
-        .getByRole('button', { name: 'Show/hide task panel' })
-        .click({ timeout: 2000 });
-    }).toPass({ timeout: 15000 });
-  }
-  await header.waitFor({ state: 'visible' });
-  if ((await header.getAttribute('aria-expanded')) !== 'true') {
-    await header.click();
-  }
 };
 
 test.describe('@supersync task relationship convergence', () => {
@@ -225,7 +184,7 @@ test.describe('@supersync task relationship convergence', () => {
             expect(
               tasks.find((task) => task.title.includes(targetTitle))?.relationships,
             ).toEqual([]);
-            await openLinkedTasks(client, left);
+            await openTaskPanel(client.page, left);
             await expect(
               client.page.locator('task-related-tasks-panel .related-tasks-panel__item'),
             ).toHaveCount(1);
@@ -234,7 +193,7 @@ test.describe('@supersync task relationship convergence', () => {
         };
         await assertCanonicalAndVisible();
 
-        await openLinkedTasks(clientB, targetTitle);
+        await openTaskPanel(clientB.page, targetTitle);
         const removeLink = clientB.page.locator(
           'task-related-tasks-panel .related-tasks-panel__remove',
         );
@@ -324,7 +283,7 @@ test.describe('@supersync task relationship convergence', () => {
             expect(holder.relationships).toEqual([
               { targetTaskId: target.id, typeId: 'related-to' },
             ]);
-            await openLinkedTasks(client, holderTitle);
+            await openTaskPanel(client.page, holderTitle);
             await expect(
               client.page.locator('task-related-tasks-panel .related-tasks-panel__item'),
             ).toHaveCount(0);

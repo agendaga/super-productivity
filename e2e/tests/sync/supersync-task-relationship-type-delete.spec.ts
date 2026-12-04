@@ -1,14 +1,20 @@
 import { test, expect } from '../../fixtures/supersync.fixture';
 import {
+  closeClient,
+  createSimulatedClient,
   createTestUser,
   getSuperSyncConfig,
-  createSimulatedClient,
-  closeClient,
   waitForTask,
   type SimulatedE2EClient,
 } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
-import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-types';
+import {
+  addRelationshipType,
+  blockWsDownload,
+  createRelationship,
+  openTaskPanel,
+  RELATED_TO_TYPE,
+} from '../../utils/relationship-types';
 
 /**
  * #17: deleting a relationship type removes the type and every relationship
@@ -27,17 +33,6 @@ import { addRelationshipType, RELATED_TO_TYPE } from '../../utils/relationship-t
  * stores the reference (a reducer pass cannot see the other entity), so the
  * assertion is on the read path: an unknown type id is hidden.
  */
-
-const blockWsDownload = async (
-  client: SimulatedE2EClient,
-  blocked: boolean,
-): Promise<void> => {
-  await client.page.evaluate((b) => {
-    (
-      globalThis as unknown as { __SP_E2E_BLOCK_WS_DOWNLOAD?: boolean }
-    ).__SP_E2E_BLOCK_WS_DOWNLOAD = b;
-  }, blocked);
-};
 
 /**
  * Deletes a type through the store until the settings UI lands (#16). The
@@ -67,50 +62,6 @@ const deleteRelationshipType = async (
       },
     });
   }, typeId);
-};
-
-const openLinkedTasks = async (
-  client: SimulatedE2EClient,
-  title: string,
-): Promise<void> => {
-  const panel = client.page.locator('task-detail-panel');
-  const taskTitle = panel.locator('.task-title-wrapper task-title');
-  const header = panel
-    .locator('mat-expansion-panel-header')
-    .filter({ hasText: 'Related tasks' });
-  if (!(await taskTitle.isVisible()) || !(await taskTitle.innerText()).includes(title)) {
-    // Related rows repeat the related task's title, so anchor on the task's own
-    // title element instead of a hasText filter on <task>.
-    const task = client.page.locator('task').filter({
-      has: client.page.locator('task-title').filter({ hasText: title }),
-    });
-    await expect(async () => {
-      await task.hover();
-      await task
-        .getByRole('button', { name: 'Show/hide task panel' })
-        .click({ timeout: 2000 });
-    }).toPass({ timeout: 15000 });
-  }
-  await header.waitFor({ state: 'visible' });
-  if ((await header.getAttribute('aria-expanded')) !== 'true') {
-    await header.click();
-  }
-};
-
-const createRelationship = async (
-  client: SimulatedE2EClient,
-  sourceTitle: string,
-  targetTitle: string,
-): Promise<void> => {
-  await openLinkedTasks(client, sourceTitle);
-  const panel = client.page.locator('task-detail-panel');
-  const linkedTasks = panel.locator('task-related-tasks-panel');
-  await linkedTasks
-    .locator('.related-tasks-panel__type-select')
-    .selectOption('related-to:f');
-  await linkedTasks.locator('select-task input').fill(targetTitle);
-  await client.page.getByRole('option', { name: targetTitle }).click();
-  await expect(linkedTasks.locator('.related-tasks-panel__item')).toHaveCount(1);
 };
 
 const TYPE_ID = RELATED_TO_TYPE.id;
@@ -253,7 +204,7 @@ const runRace = async (
 
     // The panel hides the dangling reference on both devices.
     for (const client of [clientA, clientB]) {
-      await openLinkedTasks(client, sourceTitle);
+      await openTaskPanel(client.page, sourceTitle);
       await expect(
         client.page.locator('task-related-tasks-panel .related-tasks-panel__item'),
       ).toHaveCount(0);
