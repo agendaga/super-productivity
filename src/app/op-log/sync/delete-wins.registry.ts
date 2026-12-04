@@ -17,6 +17,13 @@ interface DeleteWinsMarkerConfig {
   entityType: EntityType;
   actionType: ActionType;
   marker: string;
+  /**
+   * Payload fields that are not entity fields and must not survive into a
+   * recreated row: a relationship-type delete rides its label-collision
+   * siblings in `additionalIds` (`deleteTaskRelationshipType`), and the
+   * recreate path reads the whole action payload as the entity.
+   */
+  nonEntityFields?: readonly string[];
 }
 
 const DELETE_WINS_MARKER_CONFIGS: readonly DeleteWinsMarkerConfig[] = [
@@ -29,6 +36,7 @@ const DELETE_WINS_MARKER_CONFIGS: readonly DeleteWinsMarkerConfig[] = [
     entityType: 'TASK_RELATIONSHIP_TYPE',
     actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
     marker: TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER,
+    nonEntityFields: ['additionalIds'],
   },
 ];
 
@@ -63,10 +71,11 @@ export const isMarkerDeleteWinsOperation = (operation: Operation): boolean => {
 };
 
 /**
- * Removes a delete-wins marker from an entity-shaped payload before the
- * payload is read as a recreated entity row (#11489, #17): a tag or
- * relationship-type delete's `{ id, <deleteWins> }` payload is read as the
- * entity, and the delete-wins marker is no entity field, so it must not
+ * Removes delete-wins marker and other non-entity fields from an entity-shaped
+ * payload before the payload is read as a recreated entity row (#11489, #17):
+ * a tag or relationship-type delete's `{ id, <deleteWins> }` payload is read as
+ * the entity, and neither the delete-wins marker nor the cascade-only fields
+ * (a relationship type's `additionalIds`) are entity fields, so they must not
  * survive into a recreated row.
  */
 export const stripDeleteWinsMarker = (
@@ -76,10 +85,12 @@ export const stripDeleteWinsMarker = (
   const config = DELETE_WINS_MARKER_CONFIGS.find(
     (entry) => entry.entityType === entityType,
   );
-  if (config && config.marker in entity) {
-    const copy = { ...entity };
-    delete copy[config.marker];
-    return copy;
-  }
-  return entity;
+  if (!config) return entity;
+  const foreignFields = [config.marker, ...(config.nonEntityFields ?? [])].filter(
+    (field) => field in entity,
+  );
+  if (foreignFields.length === 0) return entity;
+  const copy = { ...entity };
+  for (const field of foreignFields) delete copy[field];
+  return copy;
 };

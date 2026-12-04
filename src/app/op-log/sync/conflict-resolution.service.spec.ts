@@ -8502,7 +8502,11 @@ describe('ConflictResolutionService', () => {
         entityType: 'TASK_RELATIONSHIP_TYPE',
         actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
         payload: {
-          actionPayload: { id: 'blocks', taskRelationshipTypeDeleteWins: true },
+          actionPayload: {
+            id: 'blocks',
+            additionalIds: ['sibling'],
+            taskRelationshipTypeDeleteWins: true,
+          },
           entityChanges: [],
         },
       };
@@ -8534,6 +8538,9 @@ describe('ConflictResolutionService', () => {
       const recreated = extractActionPayload(converted.payload);
       expect(recreated['forwardLabel']).toBe('Renamed');
       expect('taskRelationshipTypeDeleteWins' in recreated).toBe(false);
+      // `additionalIds` is the label-collision cascade of the delete, not a
+      // TaskRelationshipType field: it must not leak into the recreated row.
+      expect('additionalIds' in recreated).toBe(false);
     });
 
     describe('SIMPLE_COUNTER delete vs update (#11465)', () => {

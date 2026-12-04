@@ -97,6 +97,40 @@ const isLaterOp = (candidate: Operation, incumbent: Operation | undefined): bool
 const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
+ * Applies a patch to `base` op's action payload, preserving the multi-entity
+ * vs flat payload shape the base op was captured with; only the patched keys
+ * inside the action payload change.
+ */
+const mergeOpActionPayload = (
+  base: Operation,
+  patch: Record<string, unknown>,
+): Operation => {
+  const mergedActionPayload: Record<string, unknown> = {
+    ...extractActionPayload(base.payload),
+    ...patch,
+  };
+  const mergedPayload = isMultiEntityPayload(base.payload)
+    ? { ...base.payload, actionPayload: mergedActionPayload }
+    : mergedActionPayload;
+  return { ...base, payload: mergedPayload };
+};
+
+/**
+ * Union of the array at `key` across the ops' action payloads, in first-seen
+ * op order.
+ */
+const unionPayloadArrayIds = (ops: Operation[], key: string): string[] => {
+  const merged = new Set<string>();
+  for (const op of ops) {
+    const value = extractActionPayload(op.payload)[key];
+    if (Array.isArray(value)) {
+      value.forEach((id) => merged.add(id as string));
+    }
+  }
+  return [...merged];
+};
+
+/**
  * Concurrent tabs can capture more than one marked `deleteProject` for the same
  * project before syncing, and the local store has applied EVERY one's cascade
  * (the task reducer removes entities by explicit `allTaskIds`, not by
@@ -138,56 +172,33 @@ export const mergeMarkedDeleteWinsOps = (
     }
     if (!latest) return undefined;
     const entityIds = new Set<string>();
-    const additionalIds = new Set<string>();
     for (const op of markerDeletes) {
       for (const id of getOpEntityIds(op)) entityIds.add(id);
-      const opAdditionalIds = extractActionPayload(op.payload)['additionalIds'];
-      if (Array.isArray(opAdditionalIds)) {
-        opAdditionalIds.forEach((id) => additionalIds.add(id as string));
-      }
     }
+    const additionalIds = unionPayloadArrayIds(markerDeletes, 'additionalIds');
     // Keep the single-entity wire shape: `entityIds: [id]` beside `entityId`
     // is exactly the "both declarations" shape `getOpEntityIds` calls
     // legacy/malformed, and a plain tag delete never carried it.
     if (entityIds.size <= 1) return latest;
     const sortedEntityIds = [...entityIds].sort(compareIds);
-    if (additionalIds.size === 0) {
+    if (additionalIds.length === 0) {
       return { ...latest, entityIds: sortedEntityIds };
     }
-    // Preserve the multi-entity vs flat payload shape the base op was
-    // captured with; only `additionalIds` inside the action payload widens.
-    const mergedActionPayload: Record<string, unknown> = {
-      ...extractActionPayload(latest.payload),
-      additionalIds: [...additionalIds].sort(compareIds),
+    return {
+      ...mergeOpActionPayload(latest, {
+        additionalIds: additionalIds.sort(compareIds),
+      }),
+      entityIds: sortedEntityIds,
     };
-    const mergedPayload = isMultiEntityPayload(latest.payload)
-      ? { ...latest.payload, actionPayload: mergedActionPayload }
-      : mergedActionPayload;
-    return { ...latest, entityIds: sortedEntityIds, payload: mergedPayload };
   }
   if (deletes.length === 1) {
     return deletes[0];
   }
-  const unionIds = (key: string): string[] => {
-    const merged = new Set<string>();
-    for (const op of deletes) {
-      const value = extractActionPayload(op.payload)[key];
-      if (Array.isArray(value)) {
-        value.forEach((id) => merged.add(id as string));
-      }
-    }
-    return [...merged];
-  };
   const base = deletes[0];
-  const mergedActionPayload: Record<string, unknown> = {
-    ...extractActionPayload(base.payload),
-    allTaskIds: unionIds('allTaskIds'),
-    noteIds: unionIds('noteIds'),
-  };
-  const mergedPayload = isMultiEntityPayload(base.payload)
-    ? { ...base.payload, actionPayload: mergedActionPayload }
-    : mergedActionPayload;
-  return { ...base, payload: mergedPayload };
+  return mergeOpActionPayload(base, {
+    allTaskIds: unionPayloadArrayIds(deletes, 'allTaskIds'),
+    noteIds: unionPayloadArrayIds(deletes, 'noteIds'),
+  });
 };
 
 const getTaskProjectMoveEntityIds = (operation: Operation): string[] | undefined => {
