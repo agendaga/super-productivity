@@ -501,6 +501,9 @@ export class ConfigPageComponent implements OnInit {
       ],
       this.searchQuery,
       (key) => this._translateService.instant(key),
+      // The relationship-type section only exists when the feature is on;
+      // otherwise its hits would jump to a missing element.
+      { isRelatedTasksEnabled: this.isRelatedTasksEnabled() },
     );
   }
 

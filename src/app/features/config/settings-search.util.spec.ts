@@ -5,6 +5,16 @@ import { T } from '../../t.const';
 // assertions read like the English strings users actually type.
 const translate = (key: string): string => key.split('.').pop() as string;
 
+/** Real strings for the two hand-written relationship-type search targets. */
+const relationshipTypeTitles =
+  (base: (key: string) => string): ((key: string) => string) =>
+  (key) =>
+    key === T.F.TASK.RELATED_TASKS.SETTINGS_TITLE
+      ? 'Relationship types'
+      : key === T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE
+        ? 'Ask before completing blocked tasks'
+        : base(key);
+
 const TABS: SettingsSearchTab[] = [
   {
     labelKey: 'PS.TABS.General',
@@ -150,6 +160,66 @@ describe('searchSettings', () => {
     expect(hit.tabIndex).toBe(1);
     expect(hit.sectionKey).toBe('relationshipTypes');
     expect(hit.scrollSelector).toBe('.section-relationshipTypes');
+  });
+
+  it('should return both relationship type targets when the feature is on', () => {
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const withRealTitles = relationshipTypeTitles(translate);
+
+    const titleHit = searchSettings(allTabs, 'relationship types', withRealTitles, {
+      isRelatedTasksEnabled: true,
+    });
+    expect(titleHit.map((hit) => hit.labelKey)).toEqual([
+      T.F.TASK.RELATED_TASKS.SETTINGS_TITLE,
+    ]);
+    expect(titleHit[0].sectionKey).toBe('relationshipTypes');
+
+    const toggleHit = searchSettings(allTabs, 'blocked tasks', withRealTitles, {
+      isRelatedTasksEnabled: true,
+    });
+    expect(toggleHit.map((hit) => hit.labelKey)).toEqual([
+      T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE,
+    ]);
+  });
+
+  it('should hide the relationship type targets when Related tasks is off', () => {
+    // The section is not rendered with the feature off, so its targets would
+    // navigate to a missing element — not even a tab-name match may list them.
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+
+    expect(
+      searchSettings(allTabs, 'relationship types', relationshipTypeTitles(translate), {
+        isRelatedTasksEnabled: false,
+      }),
+    ).toEqual([]);
+    expect(
+      searchSettings(allTabs, 'blocked tasks', relationshipTypeTitles(translate), {
+        isRelatedTasksEnabled: false,
+      }),
+    ).toEqual([]);
+
+    const tabHits = searchSettings(allTabs, 'tab 1', relationshipTypeTitles(translate), {
+      isRelatedTasksEnabled: false,
+    });
+    expect(tabHits.filter((hit) => hit.sectionKey === 'relationshipTypes')).toEqual([]);
+  });
+
+  it('should keep the other hand-written targets when Related tasks is off', () => {
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const [hit] = searchSettings(allTabs, 'wallpaper', translate, {
+      isRelatedTasksEnabled: false,
+    });
+    expect(hit.scrollSelector).toBe('.wallpaper-select');
+    expect(hit.tabIndex).toBe(0);
   });
 
   it('should return an empty array when nothing matches', () => {

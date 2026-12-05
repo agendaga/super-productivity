@@ -142,6 +142,17 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
 const _allFields = (fields: FormlyFieldConfig[] = []): FormlyFieldConfig[] =>
   fields.flatMap((field) => [field, ..._allFields(field.fieldGroup)]);
 
+/** Per-call switches for `searchSettings`. */
+export interface SettingsSearchOptions {
+  /**
+   * The bespoke relationship-type section only renders when Related tasks is
+   * on, so with the feature off its targets would navigate to a missing
+   * element. Defaults to `true` so callers that don't know the feature state
+   * keep the full list.
+   */
+  isRelatedTasksEnabled?: boolean;
+}
+
 /**
  * Turns a query into a flat, jump-to-able list of settings across every tab.
  *
@@ -152,6 +163,7 @@ export const searchSettings = (
   tabs: readonly SettingsSearchTab[],
   query: string,
   translate: (key: string) => string,
+  { isRelatedTasksEnabled = true }: SettingsSearchOptions = {},
 ): SettingsSearchTarget[] => {
   const q = query.trim().toLowerCase();
   if (!q) {
@@ -186,8 +198,14 @@ export const searchSettings = (
     });
 
     return [
+      // The relationship-type section is not rendered when Related tasks is
+      // off (the settings component is gated), so those targets have nowhere
+      // to scroll to — not even on a tab-name match.
       ...CUSTOM_TARGETS.filter(
-        (target) => target.tabIndex === tabIndex && (isTabMatch || has(target.labelKey)),
+        (target) =>
+          target.tabIndex === tabIndex &&
+          (isTabMatch || has(target.labelKey)) &&
+          (isRelatedTasksEnabled || target.sectionKey !== RELATIONSHIP_TYPES_SECTION_KEY),
       ),
       ...sectionTargets,
     ];

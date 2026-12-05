@@ -132,6 +132,21 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     ),
   ]);
 
+  /**
+   * Validation vocabulary for editing `type`: the full list minus the edited
+   * type's own collision group. Every hidden loser of that group reads back as
+   * the edited type (see `winnerIdByTypeId`), so its labels are the edited
+   * type's own — a rename keeping its label must not fail on them. Labels of
+   * other groups still collide, and adding keeps the full list: a new label
+   * used only by a hidden loser is a real collision unless the winner has it.
+   */
+  validationTypesForEdit(type: TaskRelationshipType): readonly TaskRelationshipType[] {
+    const ownGroupIds = new Set(
+      this._vocabulary().idsByGroupId.get(type.id) ?? [type.id],
+    );
+    return this.validationTypes().filter((candidate) => !ownGroupIds.has(candidate.id));
+  }
+
   readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
     const merged = new Map(this._liveUsage());
     const winnerIdByTypeId = this._vocabulary().winnerIdByTypeId;
@@ -198,7 +213,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     void (this._archivedUsageLoad ?? Promise.resolve()).then(() => {
       this._openDialog({
         type,
-        types: this.validationTypes(),
+        types: this.validationTypesForEdit(type),
         isDirectionLocked: computed(() => this.usageCount(type.id) > 0),
       });
     });

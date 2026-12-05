@@ -15,7 +15,11 @@ import {
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type.vocabulary';
-import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../task-relationship-type.const';
+import {
+  BLOCKING_TASK_RELATIONSHIP_TYPE,
+  BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+} from '../task-relationship-type.const';
+import { validateTaskRelationshipTypeDraft } from '../task-relationship-type.util';
 import { DialogTaskRelationshipTypeComponent } from '../dialog-task-relationship-type/dialog-task-relationship-type.component';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
 import { GlobalConfigService } from '../../config/global-config.service';
@@ -240,10 +244,15 @@ describe('RelationshipTypeSettingsComponent', () => {
     // winner — the local uniqueness rule must reject it up front.
     const { fixture, dialogOpen } = await setup({
       types: USER_TYPES,
-      storedEntities: {
-        'related-to': USER_TYPES[0],
-        'hidden-loser': { id: 'hidden-loser', forwardLabel: 'hidden label', modified: 1 },
-      },
+      // Kebab-case ids as computed entries: the naming rule forbids them as
+      // literal object keys.
+      storedEntities: Object.fromEntries([
+        ['related-to', USER_TYPES[0]],
+        [
+          'hidden-loser',
+          { id: 'hidden-loser', forwardLabel: 'hidden label', modified: 1 },
+        ],
+      ]),
     });
 
     (
@@ -254,10 +263,67 @@ describe('RelationshipTypeSettingsComponent', () => {
     expect(config.data.types.map((type: TaskRelationshipType) => type.id)).toContain(
       'hidden-loser',
     );
+    // Adding still validates against every record: the loser's label is a
+    // real collision for a new type unless the winner already has it.
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'hidden label' },
+        config.data.types,
+      ),
+    ).toBe(T.F.TASK.RELATED_TASKS.DUPLICATE_LABEL);
     // The visible list still shows winners only.
     expect(
       fixture.nativeElement.querySelectorAll('.relationship-types__item').length,
     ).toBe(USER_TYPES.length);
+  });
+
+  it('lets the collision winner keep its label despite its hidden losers', async () => {
+    // Editing the winner must not report DUPLICATE_LABEL because of its own
+    // group's hidden losers: every read resolves them to the edited type, so
+    // their labels are effectively its own.
+    const { fixture, dialogOpen } = await setup({
+      types: [
+        { id: 'older', forwardLabel: 'DEPENDS ON', modified: 1, createdAt: 1 },
+        { id: 'newer', forwardLabel: 'depends on', modified: 2, createdAt: 2 },
+        { id: 'custom', forwardLabel: 'custom', modified: 3, createdAt: 3 },
+      ],
+    });
+
+    await clickEdit(fixture, 'newer');
+
+    const [, config] = dialogOpen.calls.mostRecent().args;
+    expect(config.data.types.map((type: TaskRelationshipType) => type.id)).toEqual([
+      BLOCKING_TASK_RELATIONSHIP_TYPE_ID,
+      'custom',
+    ]);
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'depends on' },
+        config.data.types,
+        'newer',
+      ),
+    ).toBeNull();
+  });
+
+  it('still rejects an edit that collides with a different group', async () => {
+    const { fixture, dialogOpen } = await setup({
+      types: [
+        { id: 'older', forwardLabel: 'DEPENDS ON', modified: 1, createdAt: 1 },
+        { id: 'newer', forwardLabel: 'depends on', modified: 2, createdAt: 2 },
+        { id: 'custom', forwardLabel: 'custom', modified: 3, createdAt: 3 },
+      ],
+    });
+
+    await clickEdit(fixture, 'newer');
+
+    const [, config] = dialogOpen.calls.mostRecent().args;
+    expect(
+      validateTaskRelationshipTypeDraft(
+        { forwardLabel: 'custom' },
+        config.data.types,
+        'newer',
+      ),
+    ).toBe(T.F.TASK.RELATED_TASKS.DUPLICATE_LABEL);
   });
 
   it('renames an unused type and lets its direction change', async () => {
