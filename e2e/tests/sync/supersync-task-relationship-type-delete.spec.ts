@@ -8,6 +8,7 @@ import {
   type SimulatedE2EClient,
 } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
+import { allowDevErrorsInCurrentTest } from '../../utils/runtime-errors';
 import {
   addRelationshipType,
   blockWsDownload,
@@ -123,6 +124,10 @@ const runRace = async (
   testRunId: string,
   order: RaceOrder,
 ): Promise<void> => {
+  // The late addition leaves a dangling typeId on purpose: validation is
+  // expected to fail once, log the invariant error, and repair it with a
+  // REPAIR op. Allow only that error; anything else still fails the test.
+  allowDevErrorsInCurrentTest(/relationship typeId from task not existing/);
   const uniqueId = Date.now();
   let clientA: SimulatedE2EClient | null = null;
   let clientB: SimulatedE2EClient | null = null;
