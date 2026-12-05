@@ -45,11 +45,15 @@ export const updateTaskRelationshipType = createAction(
 export const TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER = 'taskRelationshipTypeDeleteWins';
 
 /**
- * Removes one type. Relationship references to it are stripped from tasks by
- * `relationshipTypeSharedMetaReducer` in the same reducer pass, so the delete
- * and its cascade are one op. A relationship that reaches the task from a
- * concurrent offline op is never shown because the read path hides unknown type
- * ids (see task-relationship.util.ts).
+ * Removes one type. The delete cascade (`relationshipTypeSharedMetaReducer`)
+ * strips relationship references from tasks in the same reducer pass, so the
+ * delete and its cascade are one op. A relationship that still reaches a task
+ * from a concurrent offline op is never shown (the read path hides unknown
+ * type ids, see task-relationship.util.ts) and is invalid state by the
+ * state-validation invariant: the end-of-sync repair strips it and uploads a
+ * REPAIR op, so raw state converges without resurrecting the type
+ * (`_removeNonExistentRelationshipTypesFromTasks` in data-repair.ts).
+ * Archived copies may keep the inert reference.
  *
  * `additionalIds` carries the rest of the type's label-collision group: the
  * vocabulary shows only the group's winner, so deleting it must also remove the

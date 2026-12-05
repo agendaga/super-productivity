@@ -672,10 +672,12 @@ describe('BackupService', () => {
       ]);
     });
 
-    it('imports a relationship whose type is missing and hides it on read', async () => {
-      // A backup can be written by a device where the type was already deleted,
-      // or hand-with the vocabulary slice absent. Import must keep the stored
-      // relationship (no crash, no repair) and the read path must hide it.
+    it('imports a relationship whose type is missing and repairs the dangling ref', async () => {
+      // A backup can be written by a device where the type was already deleted.
+      // A dangling typeId on an active task is invalid state (same precedent as
+      // a stale tagId, #6270): the shared validate -> repair import path strips
+      // it, so the imported state is valid everywhere instead of failing
+      // validation on every client (#8279).
       const base = createValidAppData();
       const backupData: AppDataComplete = {
         ...base,
@@ -722,9 +724,8 @@ describe('BackupService', () => {
         ids: [],
         entities: {},
       });
-      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
-        { targetTaskId: 'task_b', typeId: 'deleted-type' },
-      ]);
+      // The repair pass removed the relationship whose typeId no longer exists.
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([]);
       expect(
         selectRelatedTasks.projector(
           imported.appDataComplete.task,

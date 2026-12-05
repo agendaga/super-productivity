@@ -232,6 +232,82 @@ describe('isRelatedModelDataValid', () => {
     expect(result).toBe(true);
   });
 
+  describe('relationship typeId references', () => {
+    const dataWithRelationship = (): any => {
+      const data = createAppDataCompleteMock();
+      const task = {
+        ...DEFAULT_TASK,
+        id: 't1',
+        projectId: INBOX_PROJECT.id,
+        relationships: [{ targetTaskId: 't2', typeId: 'type-a' }],
+      };
+      data.task = { ...data.task, ids: [task.id], entities: { [task.id]: task } };
+      data.project = {
+        ids: [INBOX_PROJECT.id],
+        entities: {
+          [INBOX_PROJECT.id]: {
+            ...INBOX_PROJECT,
+            taskIds: [task.id],
+            backlogTaskIds: [],
+            noteIds: [],
+          },
+        },
+      };
+      return data;
+    };
+
+    it('should fail validation when an active task references a non-existent relationship type', () => {
+      const data = dataWithRelationship();
+      expect(isRelatedModelDataValid(data)).toBe(false);
+      expect(OP_LOG_SYNC_LOGGER.log).toHaveBeenCalledWith(
+        '[is-related-model-data-valid] Validity error info',
+        jasmine.objectContaining({
+          error: 'relationship typeId from task not existing',
+          taskId: 't1',
+          typeId: 'type-a',
+        }),
+      );
+    });
+
+    it('should pass validation once the referenced relationship type exists', () => {
+      const data = dataWithRelationship();
+      data.taskRelationshipType = {
+        ids: ['type-a'],
+        entities: { ['type-a']: { id: 'type-a', forwardLabel: 'blocks', modified: 0 } },
+      };
+      expect(isRelatedModelDataValid(data)).toBe(true);
+    });
+
+    it('should pass validation when the taskRelationshipType slice is absent (pre-feature data)', () => {
+      const data = dataWithRelationship();
+      delete data.taskRelationshipType;
+      expect(isRelatedModelDataValid(data)).toBe(true);
+    });
+
+    it('should pass validation when only an archived task references a non-existent relationship type', () => {
+      const data = dataWithRelationship();
+      data.task = { ...data.task, ids: [], entities: {} };
+      data.project.entities[INBOX_PROJECT.id] = {
+        ...INBOX_PROJECT,
+        taskIds: [],
+        backlogTaskIds: [],
+        noteIds: [],
+      };
+      data.archiveYoung.task = {
+        ids: ['archived'],
+        entities: {
+          archived: {
+            ...DEFAULT_TASK,
+            id: 'archived',
+            projectId: INBOX_PROJECT.id,
+            relationships: [{ targetTaskId: 't2', typeId: 'deleted-type' }],
+          },
+        },
+      };
+      expect(isRelatedModelDataValid(data)).toBe(true);
+    });
+  });
+
   describe('stale references in archived tasks (issue #6270)', () => {
     const baseData = (): any => ({
       project: {

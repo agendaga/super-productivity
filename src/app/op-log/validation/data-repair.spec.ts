@@ -6,6 +6,7 @@ import {
   DEFAULT_TASK,
   Task,
   TaskArchive,
+  TaskRelationship,
   TaskState,
 } from '../../features/tasks/task.model';
 import { createEmptyEntity } from '../../util/create-empty-entity';
@@ -21,6 +22,10 @@ import { IssueProvider } from '../../features/issue/issue.model';
 import { SimpleCounter } from '../../features/simple-counter/simple-counter.model';
 import { EMPTY_SIMPLE_COUNTER } from '../../features/simple-counter/simple-counter.const';
 import { AppDataComplete } from '../model/model-config';
+import {
+  TaskRelationshipType,
+  TaskRelationshipTypeState,
+} from '../../features/task-relationship-type/task-relationship-type.model';
 import { dirtyDeepCopy } from '../../util/dirtyDeepCopy';
 import { OP_LOG_SYNC_LOGGER } from '../core/sync-logger.adapter';
 import { isRelatedModelDataValid } from './is-related-model-data-valid';
@@ -2981,6 +2986,114 @@ describe('dataRepair()', () => {
       // 'STALE_KEY' has no entity after re-keying -> dropped; 'c1' preserved;
       // 'c2' (the re-keyed entity) appended.
       expect(result.data.simpleCounter.ids).toEqual(['c1', 'c2']);
+    });
+  });
+
+  describe('dangling relationship type references on tasks', () => {
+    const RELATIONSHIP_TYPE: TaskRelationshipType = {
+      id: 'type-a',
+      forwardLabel: 'blocks',
+      modified: 0,
+    };
+
+    // `fakeEntityStateFromArray` returns `EntityState<T>` whose ids may be
+    // numeric; the slice requires string ids, so build it here.
+    const relationshipTypeState = (
+      types: TaskRelationshipType[],
+    ): TaskRelationshipTypeState =>
+      types.reduce<TaskRelationshipTypeState>(
+        (state, type) => ({
+          ...state,
+          ids: [...state.ids, type.id],
+          entities: { ...state.entities, [type.id]: type },
+        }),
+        { ids: [], entities: {} },
+      );
+
+    const taskWithRelationships = (relationships: TaskRelationship[]): Task => ({
+      ...DEFAULT_TASK,
+      id: 't1',
+      projectId: FAKE_PROJECT_ID,
+      relationships,
+    });
+
+    it('should strip relationships with non-existent type ids from active tasks and count them', () => {
+      const task = taskWithRelationships([
+        { targetTaskId: 't2', typeId: 'type-a' },
+        { targetTaskId: 't3', typeId: 'deleted-type' },
+      ]);
+      mock.task = {
+        ...mock.task,
+        ids: [task.id],
+        entities: { [task.id]: task },
+      };
+      mock.taskRelationshipType = relationshipTypeState([RELATIONSHIP_TYPE]);
+
+      const result = dataRepair(dirtyDeepCopy(mock));
+
+      expect(result.data.task.entities['t1']?.relationships).toEqual([
+        { targetTaskId: 't2', typeId: 'type-a' },
+      ]);
+      expect(result.repairSummary.invalidReferencesRemoved).toBe(1);
+      // The repaired active state passes validation again.
+      expect(isRelatedModelDataValid(result.data)).toBe(true);
+    });
+
+    it('should keep a valid relationship when a sibling references a deleted type', () => {
+      const task = taskWithRelationships([
+        { targetTaskId: 't2', typeId: 'type-a', reversed: true },
+      ]);
+      mock.task = {
+        ...mock.task,
+        ids: [task.id],
+        entities: { [task.id]: task },
+      };
+      mock.taskRelationshipType = relationshipTypeState([RELATIONSHIP_TYPE]);
+
+      const result = dataRepair(dirtyDeepCopy(mock));
+
+      expect(result.data.task.entities['t1']?.relationships).toEqual([
+        { targetTaskId: 't2', typeId: 'type-a', reversed: true },
+      ]);
+      expect(result.repairSummary.invalidReferencesRemoved).toBe(0);
+    });
+
+    it('should leave archived copies with dangling type ids untouched', () => {
+      const archivedTask: Task = {
+        ...DEFAULT_TASK,
+        id: 'archived',
+        projectId: FAKE_PROJECT_ID,
+        relationships: [{ targetTaskId: 't2', typeId: 'deleted-type' }],
+      };
+      mock.task = { ...mock.task, ids: [], entities: {} };
+      mock.archiveYoung.task = {
+        ids: [archivedTask.id],
+        entities: { [archivedTask.id]: archivedTask },
+      };
+
+      const result = dataRepair(dirtyDeepCopy(mock));
+
+      expect(result.data.archiveYoung.task.entities['archived']?.relationships).toEqual([
+        { targetTaskId: 't2', typeId: 'deleted-type' },
+      ]);
+      expect(result.repairSummary.invalidReferencesRemoved).toBe(0);
+    });
+
+    it('should initialize a missing taskRelationshipType slice via _fixEntityStates', () => {
+      const task = taskWithRelationships([]);
+      mock.task = {
+        ...mock.task,
+        ids: [task.id],
+        entities: { [task.id]: task },
+      };
+
+      const result = dataRepair({
+        ...dirtyDeepCopy(mock),
+        taskRelationshipType: undefined,
+      } as any);
+
+      expect(result.data.taskRelationshipType).toEqual({ ids: [], entities: {} });
+      expect(result.data.task.entities['t1']?.relationships).toEqual([]);
     });
   });
 });

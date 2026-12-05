@@ -688,7 +688,11 @@ deleted type or link cannot be resurrected by sync. That guarantee comes from
 replay-order stripping plus read-path hiding, not conflict precedence: the
 delete op strips the relationships in the same reducer pass, the read path
 hides a relationship whose type id is gone, and only the type row itself
-carries a delete-wins marker for a concurrent row edit. Archived tasks may keep
+carries a delete-wins marker for a concurrent row edit. A reference that still
+reaches an active task from a concurrent op — a delete applied before an
+offline add that named the deleted type — is invalid state by the
+state-validation invariant, and the end-of-sync repair strips it and uploads a
+REPAIR op, so raw state converges on every replica. Archived tasks may keep
 an inert reference: the read path hides relationships whose type id no longer
 exists, and archives are written by separate operations.
 

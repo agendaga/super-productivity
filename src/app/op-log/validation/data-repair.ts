@@ -1,7 +1,4 @@
-import {
-  AppBaseDataEntityLikeStates,
-  AppDataCompleteLegacy,
-} from '../../imex/sync/sync.model';
+import { AppBaseDataEntityLikeStates } from '../../imex/sync/sync.model';
 import { TagCopy } from '../../features/tag/tag.model';
 import { ProjectCopy } from '../../features/project/project.model';
 import { isDataRepairPossible } from './is-data-repair-possible.util';
@@ -31,8 +28,11 @@ export interface DataRepairResult {
 /**
  * Entity state keys that have ids/entities structure.
  * Used for fixing entity state consistency during repair.
+ * `taskRelationshipType` is included so a state written before that slice
+ * existed (it is absent from `AppDataCompleteLegacy`, hence the wider key
+ * type) still gets initialized to `{ ids: [], entities: {} }` here.
  */
-const ENTITY_STATE_KEYS: (keyof AppDataCompleteLegacy)[] = [
+const ENTITY_STATE_KEYS: (keyof AppDataComplete)[] = [
   'project',
   'issueProvider',
   'tag',
@@ -42,6 +42,7 @@ const ENTITY_STATE_KEYS: (keyof AppDataCompleteLegacy)[] = [
   'task',
   'taskRepeatCfg',
   'section',
+  'taskRelationshipType',
 ];
 
 export const dataRepair = (
@@ -133,6 +134,7 @@ export const dataRepair = (
   dataOut = _fixOrphanedNotes(dataOut, summary);
   dataOut = _removeNonExistentProjectIdsFromTasks(dataOut, summary);
   dataOut = _removeNonExistentTagsFromTasks(dataOut, summary);
+  dataOut = _removeNonExistentRelationshipTypesFromTasks(dataOut, summary);
   dataOut = _removeNonExistentRepeatCfgIdsFromTasks(dataOut, summary);
   dataOut = _removeNonExistentIssueProviderIdsFromTasks(dataOut, summary);
   dataOut = _addInboxProjectIdIfNecessary(dataOut, summary);
@@ -320,13 +322,10 @@ const _stripLegacyMonthlyMode = (
   return data;
 };
 
-const _getEntityIdCount = (
-  data: AppDataComplete,
-  key: keyof AppDataCompleteLegacy,
-): number => {
-  const currentState = data[key as keyof AppDataComplete];
+const _getEntityIdCount = (data: AppDataComplete, key: keyof AppDataComplete): number => {
+  const currentState = data[key] as AppBaseDataEntityLikeStates | undefined;
   if (currentState && typeof currentState === 'object' && 'ids' in currentState) {
-    return (currentState as AppBaseDataEntityLikeStates).ids?.length ?? 0;
+    return currentState.ids?.length ?? 0;
   }
   return 0;
 };
@@ -337,13 +336,11 @@ const _getEntityIdCount = (
  */
 const _resetEntityStateForKey = (
   data: AppDataComplete,
-  key: keyof AppDataCompleteLegacy,
+  key: keyof AppDataComplete,
 ): void => {
-  const currentState = data[key as keyof AppDataComplete];
+  const currentState = data[key] as AppBaseDataEntityLikeStates | undefined;
   if (currentState && typeof currentState === 'object' && 'entities' in currentState) {
-    const resetState = _resetEntityIdsFromObjects(
-      currentState as AppBaseDataEntityLikeStates,
-    );
+    const resetState = _resetEntityIdsFromObjects(currentState);
     // Use Object.assign to mutate in place, avoiding dynamic key assignment issues
     Object.assign(currentState, resetState);
   } else {
@@ -1102,6 +1099,46 @@ const _removeNonExistentTagsFromTasks = (
 
   if (removedCount > 0) {
     OpLog.log(`Total non-existent tags removed from tasks: ${removedCount}`);
+    summary.invalidReferencesRemoved += removedCount;
+  }
+
+  return data;
+};
+
+const _removeNonExistentRelationshipTypesFromTasks = (
+  data: AppDataComplete,
+  summary: RepairSummary,
+): AppDataComplete => {
+  const { task, taskRelationshipType } = data;
+  if (!taskRelationshipType?.ids) return data;
+  const relationshipTypeIds = new Set<string>(taskRelationshipType.ids);
+  let removedCount = 0;
+
+  // Active tasks only — archived copies may keep an inert reference to a
+  // deleted type; the read path hides it (ARCHITECTURE-DECISIONS.md
+  // Decision #12). Same precedent as stale tagIds above (#6270).
+  for (const id of task.ids) {
+    const t = task.entities[id] as TaskCopy;
+    const relationships = t.relationships;
+    if (!relationships?.length) continue;
+    const validRelationships = relationships.filter((relationship) =>
+      relationshipTypeIds.has(relationship.typeId),
+    );
+    if (validRelationships.length === relationships.length) continue;
+    // Counts and task ids only: the log is exportable, never user content.
+    OpLog.log(
+      `Removing ${
+        relationships.length - validRelationships.length
+      } relationship(s) with non-existent type from task ${t.id}`,
+    );
+    removedCount += relationships.length - validRelationships.length;
+    t.relationships = validRelationships;
+  }
+
+  if (removedCount > 0) {
+    OpLog.log(
+      `Total non-existent relationship types removed from tasks: ${removedCount}`,
+    );
     summary.invalidReferencesRemoved += removedCount;
   }
 
