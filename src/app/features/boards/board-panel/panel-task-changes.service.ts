@@ -20,6 +20,16 @@ import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
 import { getDeadlineAutoPlanFields } from '../../tasks/util/get-deadline-auto-plan-fields';
 import { DateService } from '../../../core/date/date.service';
 
+/** Options for `applyTaskChanges`. */
+export interface ApplyTaskChangesOptions {
+  /**
+   * Skips the blocked-task confirmation: the caller asked once for the
+   * whole batch up front (`confirmCompleteMany`), so applying must not
+   * ask again per task.
+   */
+  skipCompletionGate?: boolean;
+}
+
 /**
  * Writes what a task needs to match a board panel (`TaskMatchChanges`) with
  * the regular task actions, so their effects and ops are the usual ones.
@@ -40,8 +50,12 @@ export class PanelTaskChangesService {
    * the task and the blocked-task gate is declined: the drop must leave both
    * the task and the board untouched for it.
    */
-  async applyTaskChanges(task: TaskCopy, changes: TaskMatchChanges): Promise<boolean> {
-    if (changes.isDone && !task.isDone) {
+  async applyTaskChanges(
+    task: TaskCopy,
+    changes: TaskMatchChanges,
+    { skipCompletionGate = false }: ApplyTaskChangesOptions = {},
+  ): Promise<boolean> {
+    if (changes.isDone && !task.isDone && !skipCompletionGate) {
       const isConfirmed = await firstValueFrom(
         this._injector.get(TaskBlockingService).confirmCompleteMany([task.id]),
       );
@@ -88,6 +102,18 @@ export class PanelTaskChangesService {
       );
     }
     return true;
+  }
+
+  /**
+   * The completion gate for a whole multi-task move: one confirmation naming
+   * every blocker across `taskIds`, asked before anything is applied so a
+   * decline leaves the whole batch untouched. `applyTaskChanges` then runs
+   * with `skipCompletionGate`, so the move cannot ask again per card.
+   */
+  async confirmCompleteMany(taskIds: readonly string[]): Promise<boolean> {
+    return firstValueFrom(
+      this._injector.get(TaskBlockingService).confirmCompleteMany(taskIds),
+    );
   }
 
   /**

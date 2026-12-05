@@ -523,6 +523,17 @@ export class BoardPanelComponent implements TaskCardList, ViewTaskListHost {
         if (!schedule?.date) return false;
       }
       if (this._destroyRef.destroyed) return false;
+      // One completion gate for the whole move, asked up front: a multi-card
+      // drop that completes several blocked tasks asks once and a decline
+      // applies nothing, instead of asking per card while earlier cards are
+      // already applied. The batch cannot warn about its own members.
+      const completingIds = tasks
+        .filter((task) => {
+          const changes = changesById.get(task.id);
+          return !!changes && changes.isDone && !task.isDone;
+        })
+        .map((task) => task.id);
+      if (!(await this._changes.confirmCompleteMany(completingIds))) return false;
       this.multiSelect.setBulkFeedbackSuppressed(true);
       try {
         const movingIds: string[] = [];
@@ -533,7 +544,9 @@ export class BoardPanelComponent implements TaskCardList, ViewTaskListHost {
           );
           const changes = task && changesFor(task);
           if (task && changes) {
-            const isApplied = await this._changes.applyTaskChanges(task, changes);
+            const isApplied = await this._changes.applyTaskChanges(task, changes, {
+              skipCompletionGate: true,
+            });
             if (isApplied) movingIds.push(task.id);
           }
         }

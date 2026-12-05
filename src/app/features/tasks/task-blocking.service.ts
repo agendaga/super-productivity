@@ -10,8 +10,8 @@ import {
   DialogBlockedTaskData,
 } from './dialog-blocked-task/dialog-blocked-task.component';
 import { selectTaskFeatureState } from './store/task.selectors';
-import { Task, TaskState } from './task.model';
-import { getBlockingTasks, isTaskBlockingEnabled } from './task-relationship.util';
+import { TaskState } from './task.model';
+import { getBlockingTasksForMany, isTaskBlockingEnabled } from './task-relationship.util';
 
 /**
  * The one place that answers "may this task be completed?" for user intents.
@@ -86,24 +86,23 @@ export class TaskBlockingService {
     });
   }
 
-  /** Batch form: one confirmation for every blocker across `taskIds`. */
+  /**
+   * Batch form: one confirmation for every blocker across `taskIds`, resolved
+   * in one pass. A blocker that is itself in the batch is not named:
+   * completing it and its blocked task together is one intent, not a warning.
+   */
   confirmCompleteMany(taskIds: readonly string[]): Observable<boolean> {
     if (!this.isEnabled()) return of(true);
 
     const taskState = this._getTaskState();
-    const blockersById = new Map<string, Task>();
-    for (const taskId of taskIds) {
-      for (const blocker of getBlockingTasks(taskState, taskId)) {
-        blockersById.set(blocker.id, blocker);
-      }
-    }
-    if (blockersById.size === 0) return of(true);
+    const blockers = getBlockingTasksForMany(taskState, taskIds);
+    if (blockers.length === 0) return of(true);
 
     return this._matDialog
       .open<DialogBlockedTaskComponent, DialogBlockedTaskData, boolean>(
         DialogBlockedTaskComponent,
         {
-          data: { blockers: [...blockersById.values()].map((task) => task.title) },
+          data: { blockers: blockers.map((task) => task.title) },
         },
       )
       .afterClosed()

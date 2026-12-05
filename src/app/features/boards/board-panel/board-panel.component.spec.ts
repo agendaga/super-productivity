@@ -49,6 +49,7 @@ import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions'
 import { ShortTimeHtmlPipe } from '../../../ui/pipes/short-time-html.pipe';
 import { GlobalTrackingIntervalService } from '../../../core/global-tracking-interval/global-tracking-interval.service';
 import { TaskBulkActionService } from '../../tasks/task-bulk-action.service';
+import { DialogBlockedTaskComponent } from '../../tasks/dialog-blocked-task/dialog-blocked-task.component';
 import { SnackService } from '../../../core/snack/snack.service';
 import { T } from '../../../t.const';
 import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
@@ -1375,6 +1376,101 @@ describe('BoardPanelComponent - drop()', () => {
           task: { id: 'solo', changes: { isDone: true } },
         }),
       );
+    });
+
+    // A relationship lives on the lower-id endpoint, so the holder sorts
+    // below the tasks it blocks.
+    const twoBlockedCards = (): TaskCopy[] => [
+      mkTask({
+        id: 'e1',
+        title: 'The blocker',
+        relationships: [
+          { targetTaskId: 'w1', typeId: 'blocks' },
+          { targetTaskId: 'w2', typeId: 'blocks' },
+        ],
+      }),
+      mkTask({ id: 'w1' }),
+      mkTask({ id: 'w2' }),
+    ];
+
+    it('asks once for a multi-card move completing two blocked tasks and applies all on confirm', async () => {
+      await setup(twoBlockedCards(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(true);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeTrue();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dialogOpen).toHaveBeenCalledWith(DialogBlockedTaskComponent, {
+        data: { blockers: ['The blocker'] },
+      });
+      for (const id of ['w1', 'w2']) {
+        expect(dispatchSpy).toHaveBeenCalledWith(
+          TaskSharedActions.updateTask({
+            task: { id, changes: { isDone: true } },
+          }),
+        );
+      }
+      expect(dispatchSpy.calls.mostRecent().args[0]).toEqual(
+        BoardsActions.updatePanelCfgTaskIds({ panelId: 'p', taskIds: ['w1', 'w2'] }),
+      );
+    });
+
+    it('applies nothing when the one multi-card gate is declined', async () => {
+      await setup(twoBlockedCards(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeFalse();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).not.toHaveBeenCalled();
+      expect(component.isMoving()).toBeFalse();
+    });
+
+    it('completes a blocker and its blocked task in one move without prompting', async () => {
+      await setup(
+        [
+          mkTask({
+            id: 'w1',
+            relationships: [{ targetTaskId: 'w2', typeId: 'blocks' }],
+          }),
+          mkTask({ id: 'w2' }),
+        ],
+        blockedFeatures,
+      );
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeTrue();
+
+      expect(dialogOpen).not.toHaveBeenCalled();
+      for (const id of ['w1', 'w2']) {
+        expect(dispatchSpy).toHaveBeenCalledWith(
+          TaskSharedActions.updateTask({
+            task: { id, changes: { isDone: true } },
+          }),
+        );
+      }
+    });
+
+    it('still asks once on the single-task add path and applies nothing on a decline', async () => {
+      await setup(blockedPair(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel(['waiting']));
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      await component.afterTaskAdd({
+        taskId: 'waiting',
+        isAddToBottom: false,
+        isNewTask: false,
+      });
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).not.toHaveBeenCalled();
     });
   });
 

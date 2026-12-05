@@ -554,6 +554,11 @@ export const getRelatedTasks = (
   return result;
 };
 
+/** The only type the blocking rule reads, as the relationship scan takes it. */
+const BLOCKING_TYPE_LOOKUP: TaskRelationshipTypeLookup = {
+  [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: BLOCKING_TASK_RELATIONSHIP_TYPE,
+};
+
 /**
  * Open tasks that block `taskId`. A blocked-by reading is the inverse of the
  * built-in kind, so this reuses the same direction resolution as the panel:
@@ -566,11 +571,7 @@ export const getRelatedTasks = (
  * blocking too.
  */
 export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] =>
-  getRelatedTasks(
-    taskState,
-    { [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: BLOCKING_TASK_RELATIONSHIP_TYPE },
-    taskId,
-  )
+  getRelatedTasks(taskState, BLOCKING_TYPE_LOOKUP, taskId)
     .filter(
       (related) =>
         related.typeId === BLOCKING_TASK_RELATIONSHIP_TYPE_ID &&
@@ -578,6 +579,53 @@ export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] =
         !related.task.isDone,
     )
     .map((related) => related.task);
+
+/**
+ * The open tasks blocking any of `taskIds`, resolved in one pass over the
+ * task state and merged: each blocker appears once, and a blocker that is
+ * itself requested is left out — completing a blocker and its blocked task
+ * together is one intent, so a batch must not warn about its own members.
+ * A completion confirming many tasks at once reads through this instead of
+ * looping `getBlockingTasks` per id, which rescanned all tasks each time.
+ *
+ * Direction resolution is the same single point the per-task read goes
+ * through (`getStoredFactReading`, as `getRelatedTasks`/`toRelatedTask` use
+ * it): a relationship stored on either endpoint gives the same answer, only
+ * the stored type id decides what counts as blocking, a completed blocker
+ * does not block, and subtask pairs never appear (the pair scan skips them).
+ */
+export const getBlockingTasksForMany = (
+  taskState: TaskState,
+  taskIds: readonly string[],
+): Task[] => {
+  const requestedIds = new Set(taskIds);
+  const blockersById = new Map<string, Task>();
+  forEachStoredRelationshipPair(
+    taskState,
+    (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) => {
+      if (!requestedIds.has(viewerTaskId)) return;
+      const fact = getStoredFactReading(
+        relationship,
+        BLOCKING_TYPE_LOOKUP,
+        viewerHoldsCopy,
+      );
+      if (
+        !fact ||
+        fact.typeId !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID ||
+        !fact.isReversed ||
+        relatedTask.isDone ||
+        requestedIds.has(relatedTask.id) ||
+        // A task blocking itself cannot exist, but mirror the display rule.
+        relatedTask.id === viewerTaskId ||
+        blockersById.has(relatedTask.id)
+      ) {
+        return;
+      }
+      blockersById.set(relatedTask.id, relatedTask);
+    },
+  );
+  return [...blockersById.values()];
+};
 
 /**
  * The one enablement predicate for the blocking rule: related tasks on, and
