@@ -13,6 +13,7 @@ import {
   blockWsDownload,
   createRelationship,
   openTaskPanel,
+  readStoredRelationships,
   RELATED_TO_TYPE,
 } from '../../utils/relationship-types';
 
@@ -28,10 +29,13 @@ import {
  * - add-first: B adds the relationship and uploads first; A deletes X and
  *   uploads the delete afterwards.
  *
- * In both, the type is gone on both devices and the relationship is not shown
- * anywhere. A relationship op that reaches a device after the delete still
- * stores the reference (a reducer pass cannot see the other entity), so the
- * assertion is on the read path: an unknown type id is hidden.
+ * In both, the type is gone on both devices. A relationship op that reaches a
+ * device after the delete still stores the reference (a reducer pass cannot
+ * see the other entity), which post-sync validation treats as invalid state:
+ * it repairs the task and writes a REPAIR op, so the raw stored
+ * task.relationships converge to empty on both devices. The assertion below is
+ * on that stored state, not the read path: filtering unknown type ids on read
+ * would only hide the divergence instead of proving convergence.
  */
 
 /**
@@ -69,8 +73,6 @@ const TYPE_ID = RELATED_TO_TYPE.id;
 type Outcome = {
   typeExists: boolean;
   tasksPresent: boolean;
-  /** Relationships whose type still exists, i.e. what the read path shows. */
-  visibleRelationships: string[];
 };
 
 const readOutcome = async (
@@ -79,12 +81,7 @@ const readOutcome = async (
 ): Promise<Outcome> =>
   client.page.evaluate(
     ({ sourceTitle, targetTitle, typeId }) => {
-      type TaskLike = {
-        id: string;
-        title: string;
-        relationships?: StoredLike[];
-      };
-      type StoredLike = { targetTaskId: string; typeId: string; reversed?: boolean };
+      type TaskLike = { id: string; title: string };
       type State = {
         tasks?: { entities?: Record<string, TaskLike | undefined> };
         task?: { entities?: Record<string, TaskLike | undefined> };
@@ -110,19 +107,9 @@ const readOutcome = async (
       const source = tasks.find((task) => task.title.includes(sourceTitle));
       const target = tasks.find((task) => task.title.includes(targetTitle));
 
-      const visibleRelationships = tasks.flatMap((task) =>
-        (task.relationships ?? [])
-          .filter((relationship) => !!types[relationship.typeId])
-          .map(
-            (relationship) =>
-              `${task.id}->${relationship.targetTaskId}:${relationship.typeId}`,
-          ),
-      );
-
       return {
         typeExists: !!types[typeId],
         tasksPresent: !!source && !!target,
-        visibleRelationships,
       };
     },
     { sourceTitle: titles.source, targetTitle: titles.target, typeId: TYPE_ID },
@@ -197,10 +184,25 @@ const runRace = async (
     const expected: Outcome = {
       typeExists: false,
       tasksPresent: true,
-      visibleRelationships: [],
     };
     expect(outcomeA, 'A converged on the delete').toEqual(expected);
     expect(outcomeB, 'B converged on the delete').toEqual(expected);
+
+    // The raw stored relationships, not a filtered view: the late add leaves a
+    // dangling typeId on whichever device applied it after the delete, and the
+    // post-sync validation repair (with its REPAIR op) lands at the end of the
+    // sync that applied the late add — so poll instead of reading once.
+    for (const client of [clientA, clientB]) {
+      await expect
+        .poll(
+          async () => readStoredRelationships(client, [titles.source, titles.target]),
+          {
+            timeout: 15000,
+            message: `${client.clientName}: raw stored relationships converge to empty`,
+          },
+        )
+        .toEqual([]);
+    }
 
     // The panel hides the dangling reference on both devices.
     for (const client of [clientA, clientB]) {
