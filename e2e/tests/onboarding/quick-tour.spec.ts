@@ -115,6 +115,7 @@ test.describe('Quick tour', () => {
       'Views',
       'Schedule',
       'Habits',
+      'Related tasks',
       'Focus mode',
       'Finish day',
       'Issues panel',
