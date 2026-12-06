@@ -18,8 +18,7 @@ import { AppDataComplete } from '../model/model-config';
 import { createValidAppData } from '../validation/state-validity-test-utils';
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { TaskRelationshipType } from '../../features/task-relationship-type/task-relationship-type.model';
-import { buildTaskRelationshipTypeVocabulary } from '../../features/task-relationship-type/task-relationship-type.vocabulary';
-import { selectRelatedTasks } from '../../features/tasks/store/task-relationship.selectors';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../../features/task-relationship-type/task-relationship-type.const';
 import { BackupRepairFailedError } from '../core/errors/sync-errors';
 import legacyV10Backup from './test-fixtures/legacy-v10-backup.json';
 import legacyPfV13Partial from '../validation/test-fixtures/legacy-pf-v13-partial-models.json';
@@ -672,6 +671,63 @@ describe('BackupService', () => {
       ]);
     });
 
+    it('should round-trip the built-in blocking relationship without a stored type', async () => {
+      // `blocks` is code-owned and never an entity in the stored vocabulary:
+      // a blocking link in a backup must survive import untouched, not be
+      // treated as a dangling ref and stripped.
+      const base = createValidAppData();
+      const backupData: AppDataComplete = {
+        ...base,
+        task: {
+          ids: ['task_a', 'task_b'],
+          entities: {
+            task_a: createMockTask({
+              id: 'task_a',
+              title: 'A',
+              projectId: 'INBOX',
+              tagIds: [],
+              relationships: [
+                { targetTaskId: 'task_b', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+              ],
+            }),
+            task_b: createMockTask({
+              id: 'task_b',
+              title: 'B',
+              projectId: 'INBOX',
+              tagIds: [],
+            }),
+          },
+          currentTaskId: null,
+          selectedTaskId: null,
+          lastCurrentTaskId: null,
+          isDataLoaded: true,
+        },
+        project: {
+          ...base.project,
+          entities: {
+            INBOX: {
+              ...base.project.entities['INBOX']!,
+              taskIds: ['task_a', 'task_b'],
+            },
+          },
+        },
+        taskRelationshipType: { ids: [], entities: {} },
+      };
+
+      await service.importCompleteBackup(backupData, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual({
+        ids: [],
+        entities: {},
+      });
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
+    });
+
     it('imports a relationship whose type is missing and repairs the dangling ref', async () => {
       // A backup can be written by a device where the type was already deleted.
       // A dangling typeId on an active task is invalid state (same precedent as
@@ -726,13 +782,6 @@ describe('BackupService', () => {
       });
       // The repair pass removed the relationship whose typeId no longer exists.
       expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([]);
-      expect(
-        selectRelatedTasks.projector(
-          imported.appDataComplete.task,
-          buildTaskRelationshipTypeVocabulary([]),
-          { taskId: 'task_a' },
-        ),
-      ).toEqual([]);
     });
 
     it('should persist import to operation log', async () => {

@@ -9,6 +9,7 @@ import {
 } from '../../features/menu-tree/store/menu-tree.model';
 import { TODAY_TAG } from '../../features/tag/tag.const';
 import { TaskArchive } from '../../features/tasks/task.model';
+import { getKnownTaskRelationshipTypeIds } from '../../features/task-relationship-type/task-relationship-type.const';
 
 // WARNING: Module-level mutable state. This is not ideal because:
 // 1. Can cause test pollution if tests don't properly isolate
@@ -303,8 +304,10 @@ const validateTasksToProjectsAndTags = (
   // before the slice existed has no relationships either, so an absent slice
   // skips the check rather than failing. Archived copies are validated
   // separately (_validateArchiveTasks) and deliberately tolerate stale refs.
+  // The known set also accepts the code-owned built-in kind (`blocks`), which
+  // is never a stored entity.
   const relationshipTypeIds = d.taskRelationshipType
-    ? new Set<string>(d.taskRelationshipType.ids)
+    ? getKnownTaskRelationshipTypeIds(d.taskRelationshipType.ids)
     : undefined;
   for (const tid of d.task.ids) {
     const task = d.task.entities[tid];

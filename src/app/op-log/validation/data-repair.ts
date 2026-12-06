@@ -10,6 +10,7 @@ import { TaskRepeatCfgCopy } from '../../features/task-repeat-cfg/task-repeat-cf
 import { IssueProvider } from '../../features/issue/issue.model';
 import { AppDataComplete } from '../model/model-config';
 import { INBOX_PROJECT } from '../../features/project/project.const';
+import { getKnownTaskRelationshipTypeIds } from '../../features/task-relationship-type/task-relationship-type.const';
 import { autoFixTypiaErrors } from './auto-fix-typia-errors';
 import { IValidation } from 'typia';
 import { OpLog } from '../../core/log';
@@ -1111,7 +1112,9 @@ const _removeNonExistentRelationshipTypesFromTasks = (
 ): AppDataComplete => {
   const { task, taskRelationshipType } = data;
   if (!taskRelationshipType?.ids) return data;
-  const relationshipTypeIds = new Set<string>(taskRelationshipType.ids);
+  // Includes the code-owned built-in kind (`blocks`), shared with validation
+  // so both agree on what counts as dangling.
+  const relationshipTypeIds = getKnownTaskRelationshipTypeIds(taskRelationshipType.ids);
   let removedCount = 0;
 
   // Active tasks only — archived copies may keep an inert reference to a

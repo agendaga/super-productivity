@@ -7,6 +7,7 @@ import { createAppDataCompleteMock } from '../../util/app-data-mock';
 import { DEFAULT_TASK } from '../../features/tasks/task.model';
 import { INBOX_PROJECT } from '../../features/project/project.const';
 import { IssueProvider } from '../../features/issue/issue.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../../features/task-relationship-type/task-relationship-type.const';
 
 describe('isRelatedModelDataValid', () => {
   beforeEach(() => {
@@ -233,13 +234,13 @@ describe('isRelatedModelDataValid', () => {
   });
 
   describe('relationship typeId references', () => {
-    const dataWithRelationship = (): any => {
+    const dataWithRelationship = (typeId: string = 'type-a'): any => {
       const data = createAppDataCompleteMock();
       const task = {
         ...DEFAULT_TASK,
         id: 't1',
         projectId: INBOX_PROJECT.id,
-        relationships: [{ targetTaskId: 't2', typeId: 'type-a' }],
+        relationships: [{ targetTaskId: 't2', typeId }],
       };
       data.task = { ...data.task, ids: [task.id], entities: { [task.id]: task } };
       data.project = {
@@ -267,6 +268,26 @@ describe('isRelatedModelDataValid', () => {
           typeId: 'type-a',
         }),
       );
+      // The error meta is allowlisted: only ids, the error text and the
+      // structural type/key-count fields are logged, never raw app data.
+      const meta = (OP_LOG_SYNC_LOGGER.log as jasmine.Spy).calls.mostRecent()
+        .args[1] as Record<string, unknown>;
+      expect(Object.keys(meta).sort()).toEqual([
+        'additionalInfoKeyCount',
+        'additionalInfoType',
+        'error',
+        'nodeKind',
+        'taskId',
+        'typeId',
+      ]);
+    });
+
+    it('should pass validation for the built-in blocking kind even when no type is stored', () => {
+      // `blocks` is code-owned and never an entity in the stored slice, so a
+      // blocking link must stay valid against an empty vocabulary.
+      const data = dataWithRelationship(BLOCKING_TASK_RELATIONSHIP_TYPE_ID);
+      data.taskRelationshipType = { ids: [], entities: {} };
+      expect(isRelatedModelDataValid(data)).toBe(true);
     });
 
     it('should pass validation once the referenced relationship type exists', () => {

@@ -35,6 +35,15 @@ export const BLOCKING_TASK_RELATIONSHIP_TYPE: TaskRelationshipType = {
 };
 
 /**
+ * Every known relationship type id: every stored user type plus the code-owned
+ * built-in kind, which is never an entity in the stored slice. Shared by
+ * validation and repair so they cannot drift.
+ */
+export const getKnownTaskRelationshipTypeIds = (
+  storedIds: readonly string[],
+): Set<string> => new Set([...storedIds, BLOCKING_TASK_RELATIONSHIP_TYPE_ID]);
+
+/**
  * One stored label literal and the stable type id it maps onto. The labels
  * are stored data literals, not identifiers.
  */

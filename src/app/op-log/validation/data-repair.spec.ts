@@ -26,6 +26,7 @@ import {
   TaskRelationshipType,
   TaskRelationshipTypeState,
 } from '../../features/task-relationship-type/task-relationship-type.model';
+import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../../features/task-relationship-type/task-relationship-type.const';
 import { dirtyDeepCopy } from '../../util/dirtyDeepCopy';
 import { OP_LOG_SYNC_LOGGER } from '../core/sync-logger.adapter';
 import { isRelatedModelDataValid } from './is-related-model-data-valid';
@@ -3039,6 +3040,29 @@ describe('dataRepair()', () => {
       expect(isRelatedModelDataValid(result.data)).toBe(true);
     });
 
+    it('should keep the built-in blocking relationship even when no type is stored', () => {
+      // `blocks` is code-owned and never an entity in the stored slice, so a
+      // blocking link must survive repair against an empty vocabulary.
+      const task = taskWithRelationships([
+        { targetTaskId: 't2', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
+      mock.task = {
+        ...mock.task,
+        ids: [task.id],
+        entities: { [task.id]: task },
+      };
+      mock.taskRelationshipType = { ids: [], entities: {} };
+
+      const result = dataRepair(dirtyDeepCopy(mock));
+
+      expect(result.data.task.entities['t1']?.relationships).toEqual([
+        { targetTaskId: 't2', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
+      expect(result.repairSummary.invalidReferencesRemoved).toBe(0);
+      // The repaired active state passes validation again.
+      expect(isRelatedModelDataValid(result.data)).toBe(true);
+    });
+
     it('should keep a valid relationship when a sibling references a deleted type', () => {
       const task = taskWithRelationships([
         { targetTaskId: 't2', typeId: 'type-a', reversed: true },
@@ -3080,7 +3104,11 @@ describe('dataRepair()', () => {
     });
 
     it('should initialize a missing taskRelationshipType slice via _fixEntityStates', () => {
-      const task = taskWithRelationships([]);
+      // A blocking link is stored even though `blocks` is never a slice
+      // entity: slice initialization must not drop it.
+      const task = taskWithRelationships([
+        { targetTaskId: 't2', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
       mock.task = {
         ...mock.task,
         ids: [task.id],
@@ -3093,7 +3121,32 @@ describe('dataRepair()', () => {
       } as any);
 
       expect(result.data.taskRelationshipType).toEqual({ ids: [], entities: {} });
-      expect(result.data.task.entities['t1']?.relationships).toEqual([]);
+      expect(result.data.task.entities['t1']?.relationships).toEqual([
+        { targetTaskId: 't2', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
+    });
+
+    it('should be idempotent: a second repair pass removes nothing further', () => {
+      const task = taskWithRelationships([
+        { targetTaskId: 't2', typeId: 'type-a' },
+        { targetTaskId: 't3', typeId: 'deleted-type' },
+      ]);
+      mock.task = {
+        ...mock.task,
+        ids: [task.id],
+        entities: { [task.id]: task },
+      };
+      mock.taskRelationshipType = relationshipTypeState([RELATIONSHIP_TYPE]);
+
+      const firstPass = dataRepair(dirtyDeepCopy(mock));
+      expect(firstPass.repairSummary.invalidReferencesRemoved).toBe(1);
+
+      const secondPass = dataRepair(dirtyDeepCopy(firstPass.data));
+
+      expect(secondPass.data.task.entities['t1']?.relationships).toEqual(
+        firstPass.data.task.entities['t1']?.relationships,
+      );
+      expect(secondPass.repairSummary.invalidReferencesRemoved).toBe(0);
     });
   });
 });
