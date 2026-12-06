@@ -3,6 +3,7 @@ import {
   LWW_PLANNING_OPTIONS,
   mergeMarkedDeleteWinsOps,
 } from './conflict-resolution.util';
+import { isMarkerDeleteWinsOperation } from './delete-wins.registry';
 import {
   ActionType,
   extractActionPayload,
@@ -153,10 +154,10 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
     opType: OpType.Delete,
     entityType: 'TASK_RELATIONSHIP_TYPE',
-    entityId: 'blocks',
+    entityId: 'type-a',
     payload: {
       actionPayload: actionPayload ?? {
-        id: 'blocks',
+        id: 'type-a',
         [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
       },
       entityChanges: [],
@@ -169,7 +170,7 @@ describe('task relationship type delete-wins classifier (#17)', () => {
 
   it('stamps the marker on every new delete action', () => {
     expect(
-      deleteTaskRelationshipType({ id: 'blocks' })[
+      deleteTaskRelationshipType({ id: 'type-a' })[
         TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER
       ],
     ).toBe(true);
@@ -181,12 +182,12 @@ describe('task relationship type delete-wins classifier (#17)', () => {
   });
 
   it('rejects an unmarked delete (older local data, or another client)', () => {
-    expect(isDeleteWinsOperation(typeDelete({}, { id: 'blocks' }))).toBe(false);
+    expect(isDeleteWinsOperation(typeDelete({}, { id: 'type-a' }))).toBe(false);
     expect(
       isDeleteWinsOperation(
         typeDelete(
           {},
-          { id: 'blocks', [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: 'true' },
+          { id: 'type-a', [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: 'true' },
         ),
       ),
     ).toBe(false);
@@ -226,17 +227,32 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     expect(
       isDeleteWinsOperation(
         typeDelete({
-          entityIds: ['blocks', 'merged'],
+          entityIds: ['type-a', 'merged'],
         }),
       ),
     ).toBe(true);
     expect(
       LWW_PLANNING_OPTIONS.isDeleteWinsAction(
         typeDelete({
-          entityIds: ['blocks', 'merged'],
+          entityIds: ['type-a', 'merged'],
         }),
       ),
     ).toBe(true);
+  });
+
+  it('rejects a multi-entity delete that lacks the marker, so it cannot silently win', () => {
+    // Same shape as the marked group delete above, but without the marker
+    // (an older client, or an op stored before the marker existed): the op is
+    // multi-entity by footprint, yet it must NOT delete-wins. It stays an
+    // ordinary multi-entity op, so a crossing with a concurrent sibling edit
+    // fails closed instead of being settled by silent precedence.
+    const unmarkedGroupDelete = typeDelete(
+      { entityIds: ['type-a', 'sibling'] },
+      { id: 'type-a', additionalIds: ['sibling'] },
+    );
+    expect(isDeleteWinsOperation(unmarkedGroupDelete)).toBe(false);
+    expect(LWW_PLANNING_OPTIONS.isDeleteWinsAction(unmarkedGroupDelete)).toBe(false);
+    expect(isMarkerDeleteWinsOperation(unmarkedGroupDelete)).toBe(false);
   });
 
   it('picks a marked type delete as the replacement base, latest wins', () => {
@@ -250,7 +266,7 @@ describe('task relationship type delete-wins classifier (#17)', () => {
 
     expect(mergeMarkedDeleteWinsOps([update, older])?.id).toBe('del-old');
     expect(mergeMarkedDeleteWinsOps([newer, older])?.id).toBe('del-new');
-    expect(mergeMarkedDeleteWinsOps([typeDelete({}, { id: 'blocks' })])).toBeUndefined();
+    expect(mergeMarkedDeleteWinsOps([typeDelete({}, { id: 'type-a' })])).toBeUndefined();
   });
 
   it('unions the collision-group footprints of same-entity marked deletes (two tabs)', () => {
@@ -262,19 +278,19 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     const knowsA = typeDelete({
       id: 'del-a',
       timestamp: 1_000,
-      entityIds: ['blocks', 'sib-a'],
+      entityIds: ['type-a', 'sib-a'],
     });
     const knowsB = typeDelete({
       id: 'del-b',
       timestamp: 2_000,
-      entityIds: ['blocks', 'sib-b'],
+      entityIds: ['type-a', 'sib-b'],
     });
 
     const merged = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
     expect(merged?.id).toBe('del-b');
     // Sorted code-unit order, not log order: the same footprint in the same
     // order on every client.
-    expect(merged?.entityIds).toEqual(['blocks', 'sib-a', 'sib-b']);
+    expect(merged?.entityIds).toEqual(['sib-a', 'sib-b', 'type-a']);
     expect(mergeMarkedDeleteWinsOps([knowsB, knowsA])?.id).toBe('del-b');
     // No payload carries `additionalIds`, so the merge widens the footprint
     // only and the base payload is preserved untouched.
@@ -291,10 +307,10 @@ describe('task relationship type delete-wins classifier (#17)', () => {
       {
         id: 'del-a',
         timestamp: 1_000,
-        entityIds: ['blocks', 'sib-a'],
+        entityIds: ['type-a', 'sib-a'],
       },
       {
-        id: 'blocks',
+        id: 'type-a',
         additionalIds: ['sib-a'],
         [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
       },
@@ -303,10 +319,10 @@ describe('task relationship type delete-wins classifier (#17)', () => {
       {
         id: 'del-b',
         timestamp: 2_000,
-        entityIds: ['blocks', 'sib-b'],
+        entityIds: ['type-a', 'sib-b'],
       },
       {
-        id: 'blocks',
+        id: 'type-a',
         additionalIds: ['sib-b'],
         [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
       },
@@ -317,9 +333,9 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     // Order-independent: both merges yield the same replacement op.
     for (const merged of [mergedAB, mergedBA]) {
       expect(merged?.id).toBe('del-b');
-      expect(merged?.entityIds).toEqual(['blocks', 'sib-a', 'sib-b']);
+      expect(merged?.entityIds).toEqual(['sib-a', 'sib-b', 'type-a']);
       expect(extractActionPayload(merged?.payload)).toEqual({
-        id: 'blocks',
+        id: 'type-a',
         additionalIds: ['sib-a', 'sib-b'],
         [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
       });

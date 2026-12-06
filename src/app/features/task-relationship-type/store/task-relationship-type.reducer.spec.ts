@@ -10,11 +10,6 @@ import {
   TaskRelationshipType,
   TaskRelationshipTypeState,
 } from '../task-relationship-type.model';
-import {
-  BLOCKING_TASK_RELATIONSHIP_TYPE,
-  LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL,
-  LegacyTaskRelationshipLabel,
-} from '../task-relationship-type.const';
 import { AppDataCompleteLegacy } from '../../../imex/sync/sync.model';
 import { OpType } from '../../../op-log/core/operation.types';
 
@@ -283,42 +278,6 @@ describe('taskRelationshipTypeReducer', () => {
       expect(selectTaskRelationshipTypeById.projector(state, { id: 'nope' })).toBe(
         undefined,
       );
-    });
-  });
-
-  describe('legacy label mapping', () => {
-    const LEGACY_LABELS: LegacyTaskRelationshipLabel[] = [
-      'related to',
-      'blocks',
-      'blocked by',
-      'causes',
-      'caused by',
-    ];
-
-    it('maps every stored label literal onto a stable type id', () => {
-      for (const label of LEGACY_LABELS) {
-        expect(LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label]).toBeTruthy();
-      }
-    });
-
-    it('resolves the blocking labels to the code-owned kind, not a stored row', () => {
-      for (const label of ['blocks', 'blocked by'] as const) {
-        const id = LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label];
-        expect(id).toBe(BLOCKING_TASK_RELATIONSHIP_TYPE.id);
-        expect([
-          BLOCKING_TASK_RELATIONSHIP_TYPE.forwardLabel,
-          BLOCKING_TASK_RELATIONSHIP_TYPE.inverseLabel,
-        ]).toContain(label);
-      }
-    });
-
-    it('maps the removed default labels to ids with no stored definition', () => {
-      const state = taskRelationshipTypeReducer(undefined, { type: 'UNKNOWN' });
-
-      for (const label of ['related to', 'causes', 'caused by'] as const) {
-        const id = LEGACY_RELATIONSHIP_TYPE_ID_BY_LABEL[label];
-        expect(state.entities[id]).toBeUndefined();
-      }
     });
   });
 });

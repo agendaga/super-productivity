@@ -1809,6 +1809,7 @@ describe('ConflictResolutionService', () => {
           id: string,
           clientId: string,
           timestamp: number,
+          marked: boolean = true,
         ): Operation => ({
           ...createOpWithTimestamp(id, clientId, timestamp, OpType.Delete, PRIMARY_ID),
           actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
@@ -1818,7 +1819,7 @@ describe('ConflictResolutionService', () => {
             actionPayload: {
               id: PRIMARY_ID,
               additionalIds: [SIBLING_ID],
-              taskRelationshipTypeDeleteWins: true,
+              ...(marked ? { taskRelationshipTypeDeleteWins: true } : {}),
             },
             entityChanges: [],
           },
@@ -1915,6 +1916,35 @@ describe('ConflictResolutionService', () => {
           ]);
           expect(getMixedLocalOps()).toEqual([]);
           expect(result.localWinOpsCreated).toBe(0);
+        });
+
+        it('fails closed when an unmarked group delete meets a sibling edit', async () => {
+          // The same multi-entity delete without the marker (an older client,
+          // or an op stored before the marker existed) is NOT delete-wins: it
+          // must neither silently win the sibling row nor be split across
+          // rows, so the multi-entity stop rejects the crossing instead.
+          const unmarkedGroupDelete = createMarkedGroupDelete(
+            'local-group-delete',
+            'client-a',
+            1_000,
+            false,
+          );
+          const siblingRename = createSiblingRename(
+            'remote-sibling-rename',
+            'client-b',
+            2_000,
+          );
+
+          await expectAsync(
+            service.autoResolveConflictsLWW([
+              siblingConflict([unmarkedGroupDelete], [siblingRename]),
+            ]),
+          ).toBeRejectedWithError(UnsupportedMultiEntityConflictError);
+          expect(mockOpLogStore.appendBatchSkipDuplicates).not.toHaveBeenCalled();
+          expect(
+            mockOpLogStore.appendMixedSourceBatchSkipDuplicates,
+          ).not.toHaveBeenCalled();
+          expect(mockOpLogStore.markRejected).not.toHaveBeenCalled();
         });
       });
 
@@ -8498,12 +8528,12 @@ describe('ConflictResolutionService', () => {
     // #17: same marker-stripping contract for the relationship type entity.
     it('drops the relationship-type delete-wins marker from the re-created type', () => {
       const localDelete: Operation = {
-        ...createOpWithTimestamp('local-del', 'client-a', 1000, OpType.Delete, 'blocks'),
+        ...createOpWithTimestamp('local-del', 'client-a', 1000, OpType.Delete, 'type-a'),
         entityType: 'TASK_RELATIONSHIP_TYPE',
         actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
         payload: {
           actionPayload: {
-            id: 'blocks',
+            id: 'type-a',
             additionalIds: ['sibling'],
             taskRelationshipTypeDeleteWins: true,
           },
@@ -8511,14 +8541,16 @@ describe('ConflictResolutionService', () => {
         },
       };
       const remoteRename: Operation = {
-        ...createOpWithTimestamp('remote-upd', 'client-b', 2000, OpType.Update, 'blocks'),
+        ...createOpWithTimestamp('remote-upd', 'client-b', 2000, OpType.Update, 'type-a'),
         entityType: 'TASK_RELATIONSHIP_TYPE',
         actionType: ActionType.RELATIONSHIP_TYPE_UPDATE,
         payload: {
           actionPayload: {
             taskRelationshipType: {
-              id: 'blocks',
-              changes: { forwardLabel: 'Renamed' },
+              id: 'type-a',
+              forwardLabel: 'Renamed',
+              modified: 2000,
+              createdAt: 1000,
             },
           },
           entityChanges: [],
@@ -8529,7 +8561,7 @@ describe('ConflictResolutionService', () => {
         TestBed.inject(ConflictEntityStateService) as any
       )._convertToLWWUpdatesIfNeeded({
         entityType: 'TASK_RELATIONSHIP_TYPE',
-        entityId: 'blocks',
+        entityId: 'type-a',
         localOps: [localDelete],
         remoteOps: [remoteRename],
         suggestedResolution: 'manual',

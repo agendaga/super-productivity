@@ -39,18 +39,18 @@ describe('relationshipTypeSharedMetaReducer', () => {
       {
         id: 'a',
         relationships: [
-          { targetTaskId: 'b', typeId: 'blocks' },
+          { targetTaskId: 'b', typeId: 'type-a' },
           { targetTaskId: 'b', typeId: 'related-to' },
         ],
       },
       {
         id: 'b',
-        relationships: [{ targetTaskId: 'a', typeId: 'blocks', reversed: true }],
+        relationships: [{ targetTaskId: 'a', typeId: 'type-a', reversed: true }],
       },
       { id: 'c', relationships: [{ targetTaskId: 'a', typeId: 'causes' }] },
     ]);
 
-    metaReducer(state, deleteTaskRelationshipType({ id: 'blocks' }));
+    metaReducer(state, deleteTaskRelationshipType({ id: 'type-a' }));
 
     const entities = (mockReducer.calls.mostRecent().args[0] as RootState)[
       TASK_FEATURE_NAME
@@ -66,11 +66,11 @@ describe('relationshipTypeSharedMetaReducer', () => {
 
   it('cascades in the same reducer call, so the delete stays one op', () => {
     const state = withTasks([
-      { id: 'a', relationships: [{ targetTaskId: 'b', typeId: 'blocks' }] },
+      { id: 'a', relationships: [{ targetTaskId: 'b', typeId: 'type-a' }] },
       { id: 'b' },
     ]);
 
-    metaReducer(state, deleteTaskRelationshipType({ id: 'blocks' }));
+    metaReducer(state, deleteTaskRelationshipType({ id: 'type-a' }));
 
     expect(mockReducer).toHaveBeenCalledTimes(1);
     const [cascadedState, action] = mockReducer.calls.mostRecent().args;
@@ -81,7 +81,47 @@ describe('relationshipTypeSharedMetaReducer', () => {
     // and the operation only ever declares the type entity.
     expect(action.type).toBe(deleteTaskRelationshipType.type);
     expect(action.meta.entityType).toBe('TASK_RELATIONSHIP_TYPE');
-    expect(action.meta.entityId).toBe('blocks');
+    expect(action.meta.entityId).toBe('type-a');
+  });
+
+  it('strips the whole declared collision group from every task in the same pass', () => {
+    const state = withTasks([
+      {
+        id: 'a',
+        relationships: [
+          { targetTaskId: 'b', typeId: 'winner' },
+          { targetTaskId: 'b', typeId: 'sibling' },
+          { targetTaskId: 'b', typeId: 'related-to' },
+        ],
+      },
+      {
+        id: 'b',
+        relationships: [{ targetTaskId: 'a', typeId: 'sibling', reversed: true }],
+      },
+      { id: 'c', relationships: [{ targetTaskId: 'a', typeId: 'causes' }] },
+    ]);
+
+    metaReducer(
+      state,
+      deleteTaskRelationshipType({ id: 'winner', additionalIds: ['sibling'] }),
+    );
+
+    expect(mockReducer).toHaveBeenCalledTimes(1);
+    const [cascadedState, action] = mockReducer.calls.mostRecent().args;
+    const entities = (cascadedState as RootState)[TASK_FEATURE_NAME].entities;
+    // Every id of the group is stripped, from every task that references it.
+    expect(entities['a']?.relationships).toEqual([
+      { targetTaskId: 'b', typeId: 'related-to' },
+    ]);
+    expect(entities['b']?.relationships).toEqual([]);
+    // An unrelated type survives untouched.
+    expect(entities['c']?.relationships).toEqual([
+      { targetTaskId: 'a', typeId: 'causes' },
+    ]);
+    expect(action.type).toBe(deleteTaskRelationshipType.type);
+    // The footprint is DECLARED by the action (what conflict detection groups
+    // on), not re-derived from the tasks.
+    expect(action.meta.entityIds).toEqual(['winner', 'sibling']);
   });
 
   it('returns the same state object when no task uses the type', () => {
@@ -98,7 +138,7 @@ describe('relationshipTypeSharedMetaReducer', () => {
 
   it('leaves every other action untouched', () => {
     const state = withTasks([
-      { id: 'a', relationships: [{ targetTaskId: 'b', typeId: 'blocks' }] },
+      { id: 'a', relationships: [{ targetTaskId: 'b', typeId: 'type-a' }] },
       { id: 'b' },
     ]);
 
@@ -108,7 +148,7 @@ describe('relationshipTypeSharedMetaReducer', () => {
   });
 
   it('stamps the delete-wins marker together with the cascading delete', () => {
-    const action = deleteTaskRelationshipType({ id: 'blocks' });
+    const action = deleteTaskRelationshipType({ id: 'type-a' });
 
     expect(action[TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]).toBe(true);
     expect(action.meta.opType).toBe(OpType.Delete);
