@@ -4,6 +4,7 @@ import { TaskListComponent } from './task-list.component';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { CdkDrag, CdkDropList } from '@angular/cdk/drag-drop';
 import { TaskService } from '../task.service';
+import { TaskBlockingService } from '../task-blocking.service';
 import { WorkContextService } from '../../work-context/work-context.service';
 import { IssueService } from '../../issue/issue.service';
 import { TaskViewCustomizerService } from '../../task-view-customizer/task-view-customizer.service';
@@ -1229,6 +1230,38 @@ describe('TaskListComponent', () => {
           modified: jasmine.any(Number),
         }),
       );
+    });
+
+    it('completes nothing when the completion gate declines an open task dropped into DONE', async () => {
+      const taskBlockingService = TestBed.inject(TaskBlockingService);
+      // No call-through: the confirm-then-act callback (the recursive _move
+      // that completes the task) must not run for a decline.
+      spyOn(taskBlockingService, 'confirmCompleteAnd');
+
+      await component.drop(
+        dropEvent({
+          previous: { listId: 'PARENT', listModelId: 'UNDONE', filteredTasks: [] },
+          target: { listId: 'PARENT', listModelId: 'DONE', filteredTasks: [] },
+          dragged: { id: 'a', isDone: false, parentId: null, subTaskIds: [] },
+          currentIndex: 0,
+        }),
+      );
+
+      expect(taskBlockingService.confirmCompleteAnd).toHaveBeenCalledOnceWith(
+        'a',
+        jasmine.any(Function),
+        jasmine.anything(),
+      );
+      const dispatched = (store.dispatch as jasmine.Spy).calls
+        .allArgs()
+        .map((args) => args[0] as { type: string });
+      expect(dispatched.some((a) => a.type === moveTaskInTodayList.type)).toBe(false);
+      expect(dispatched.some((a) => a.type === TaskSharedActions.updateTask.type)).toBe(
+        false,
+      );
+      expect(
+        dispatched.some((a) => a.type === TaskSharedActions.convertToMainTask.type),
+      ).toBe(false);
     });
   });
 

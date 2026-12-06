@@ -5,6 +5,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { defer, Observable, of } from 'rxjs';
 import { TaskBulkActionService } from './task-bulk-action.service';
 import { TaskService } from './task.service';
+import { TaskBlockingService } from './task-blocking.service';
 import { TaskMultiSelectService } from './task-multi-select.service';
 import { TaskMoveToProjectService } from './task-move-to-project.service';
 import { ProjectService } from '../project/project.service';
@@ -228,6 +229,32 @@ describe('TaskBulkActionService', () => {
       expect(taskService.setDone).not.toHaveBeenCalled();
       expect(snackService.open).toHaveBeenCalledWith(
         jasmine.objectContaining({ msg: T.F.TASK.MULTI_SELECT.S.NOTHING_TO_DO }),
+      );
+    });
+
+    it('completes nothing when the completion gate declines the batch', async () => {
+      // The real gate resolves true under the mocked config (the prompt stays
+      // off), so the decline is forced through the spy.
+      const taskBlockingService = TestBed.inject(TaskBlockingService);
+      spyOn(taskBlockingService, 'confirmCompleteMany').and.returnValue(of(false));
+      currentTaskId.set('tracked');
+      select([
+        t('tracked'),
+        t('parent'),
+        t('sub', { parentId: 'parent' }),
+        t('done', { isDone: true }),
+      ]);
+
+      await service.markDone();
+
+      expect(taskBlockingService.confirmCompleteMany).toHaveBeenCalledWith([
+        'sub',
+        'parent',
+        'tracked',
+      ]);
+      expect(taskService.setDone).not.toHaveBeenCalled();
+      expect(snackService.open).not.toHaveBeenCalledWith(
+        jasmine.objectContaining({ msg: 'F.TASK.MULTI_SELECT.S.DONE.OTHER' }),
       );
     });
   });
