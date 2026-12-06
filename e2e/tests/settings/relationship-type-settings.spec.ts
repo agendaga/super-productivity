@@ -101,7 +101,7 @@ test.describe('Settings relationship types', () => {
     workViewPage,
     testPrefix,
   }) => {
-    const suffix = testPrefix.replace(/[^a-z0-9]/gi, '') + Date.now();
+    const suffix = testPrefix.replace(/[^a-z0-9]/gi, '');
     const sourceTitle = `RT settings source ${suffix}`;
     const targetTitle = `RT settings target ${suffix}`;
 
@@ -127,7 +127,7 @@ test.describe('Settings relationship types', () => {
     await expect(addedItem).toBeVisible();
     await expect(addedItem).toContainText('required by');
     const typeId = await addedItem.getAttribute('data-type-id');
-    expect(typeId).toBeTruthy();
+    expect(typeId).toMatch(/\S/);
 
     // --- a duplicate label is refused before it is dispatched ---
     await section.locator('.relationship-types__add').click();

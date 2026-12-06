@@ -9,10 +9,12 @@ import {
 } from '../../utils/supersync-helpers';
 import { enableRelatedTasks } from '../../utils/app-features';
 import { allowDevErrorsInCurrentTest } from '../../utils/runtime-errors';
+import { readLocalOpEntries } from '../../utils/audit-error-paths-helpers';
 import {
   addRelationshipType,
   blockWsDownload,
   createRelationship,
+  deleteRelationshipType,
   openTaskPanel,
   readStoredRelationships,
   RELATED_TO_TYPE,
@@ -38,36 +40,6 @@ import {
  * on that stored state, not the read path: filtering unknown type ids on read
  * would only hide the divergence instead of proving convergence.
  */
-
-/**
- * Deletes a type through the store until the settings UI lands (#16). The
- * action keeps its persistent meta and delete-wins marker, so the op is
- * captured, uploaded and cascaded exactly like the UI path.
- */
-const deleteRelationshipType = async (
-  client: SimulatedE2EClient,
-  typeId: string,
-): Promise<void> => {
-  await client.page.evaluate((id) => {
-    const store = (
-      globalThis as unknown as {
-        __e2eTestHelpers?: { store?: { dispatch: (action: unknown) => void } };
-      }
-    ).__e2eTestHelpers?.store;
-    if (!store) throw new Error('__e2eTestHelpers.store missing');
-    store.dispatch({
-      type: '[RelationshipType] Delete RelationshipType',
-      id,
-      taskRelationshipTypeDeleteWins: true,
-      meta: {
-        isPersistent: true,
-        entityType: 'TASK_RELATIONSHIP_TYPE',
-        entityId: id,
-        opType: 'DEL',
-      },
-    });
-  }, typeId);
-};
 
 const TYPE_ID = RELATED_TO_TYPE.id;
 
@@ -208,6 +180,25 @@ const runRace = async (
         )
         .toEqual([]);
     }
+
+    // The repair path ran for real: the device that applied the late add after
+    // the delete had its stored state validated at the end of that sync, which
+    // wrote a REPAIR op and uploaded it. Without this, local-only healing (or
+    // a repair that never reached the other device) would pass the state
+    // assertions above.
+    const opEntries = [
+      ...(await readLocalOpEntries(clientA.page)),
+      ...(await readLocalOpEntries(clientB.page)),
+    ];
+    const repairEntries = opEntries.filter((entry) => entry.opType === 'REPAIR');
+    expect(
+      repairEntries.length,
+      'the end-of-sync validation wrote a REPAIR op',
+    ).toBeGreaterThan(0);
+    expect(
+      repairEntries.some((entry) => entry.isSynced),
+      'the REPAIR op was uploaded',
+    ).toBe(true);
 
     // The panel hides the dangling reference on both devices.
     for (const client of [clientA, clientB]) {

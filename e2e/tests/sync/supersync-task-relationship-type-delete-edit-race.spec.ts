@@ -3,7 +3,7 @@ import type { Browser } from '@playwright/test';
 import { closeClient, type SimulatedE2EClient } from '../../utils/supersync-helpers';
 import {
   addType,
-  definitionOf,
+  deleteRelationshipType,
   expectSameTypes,
   openRelationshipTypesSection,
   openTaskPanel,
@@ -42,47 +42,6 @@ import {
  * `TaskRelationshipTypeService.deleteType`: delete-wins marker plus
  * `additionalIds`, empty here because X has no collision-group siblings.
  */
-
-/** Mirrors `TaskRelationshipTypeService.deleteType`: takes the whole group. */
-const deleteRelationshipType = async (
-  client: SimulatedE2EClient,
-  typeId: string,
-  additionalIds: readonly string[],
-): Promise<void> => {
-  await client.page.evaluate(
-    ({ id, additionalIds: siblings }) => {
-      const store = (
-        globalThis as unknown as {
-          __e2eTestHelpers?: { store?: { dispatch: (action: unknown) => void } };
-        }
-      ).__e2eTestHelpers?.store;
-      if (!store) throw new Error('__e2eTestHelpers.store missing');
-      store.dispatch({
-        type: '[RelationshipType] Delete RelationshipType',
-        id,
-        ...(siblings.length > 0 ? { additionalIds: siblings } : {}),
-        taskRelationshipTypeDeleteWins: true,
-        meta: {
-          isPersistent: true,
-          entityType: 'TASK_RELATIONSHIP_TYPE',
-          entityId: id,
-          // The action creator declares the whole cascade footprint (id plus
-          // `additionalIds`) as the op's conflict scope; mirror it so the
-          // captured op carries the same declaration as the settings path.
-          entityIds: [id, ...siblings],
-          opType: 'DEL',
-        },
-      });
-    },
-    { id: typeId, additionalIds },
-  );
-  await expect
-    .poll(async () => (await readTypes(client))[typeId], {
-      timeout: 15000,
-      message: `type ${typeId} removed from the store`,
-    })
-    .toBeUndefined();
-};
 
 type RaceOrder = 'delete-first' | 'rename-first';
 
@@ -139,7 +98,7 @@ const runRace = async (
 
     if (order === 'delete-first') {
       // A deletes X and uploads; B has not downloaded the delete yet.
-      await deleteRelationshipType(clientA, typeX.id, []);
+      await deleteRelationshipType(clientA, typeX.id);
       await clientA.sync.syncAndWait();
       await updateType(clientB, renamed);
       await clientB.sync.syncAndWait();
@@ -147,7 +106,7 @@ const runRace = async (
       // B's rename reaches the server first; A's delete follows.
       await updateType(clientB, renamed);
       await clientB.sync.syncAndWait();
-      await deleteRelationshipType(clientA, typeX.id, []);
+      await deleteRelationshipType(clientA, typeX.id);
       await clientA.sync.syncAndWait();
     }
 
@@ -155,19 +114,14 @@ const runRace = async (
     await clientA.sync.syncAndWait();
     await clientB.sync.syncAndWait();
     await clientA.sync.syncAndWait();
+    await clientB.sync.syncAndWait();
 
     // --- convergence: no recreated row on either device ---
+    // X was the only user type, so each device must store exactly the empty
+    // id set: no record present on one and absent on the other.
     const [typesA, typesB] = await Promise.all([readTypes(clientA), readTypes(clientB)]);
-    expect(Object.keys(typesA).sort(), 'A stored vocabulary ids').toEqual(
-      Object.keys(typesB).sort(),
-    );
-    for (const id of Object.keys(typesA)) {
-      expect(definitionOf(typesB[id]), `B converged on ${id}`).toEqual(
-        definitionOf(typesA[id]),
-      );
-    }
-    expect(typesA[typeX.id], 'X absent from A stored vocabulary').toBeUndefined();
-    expect(typesB[typeX.id], 'X absent from B stored vocabulary').toBeUndefined();
+    expect(Object.keys(typesA), 'X absent from A stored vocabulary').toEqual([]);
+    expect(Object.keys(typesB), 'X absent from B stored vocabulary').toEqual([]);
 
     // Raw stored relationships, not a filtered view: identical on both, and
     // empty because the delete cascade strips the references in the same

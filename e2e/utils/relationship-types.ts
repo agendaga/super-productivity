@@ -173,6 +173,54 @@ export const updateType = async (
   await waitForType(client, type.id, type.forwardLabel);
 };
 
+/**
+ * Deletes a type through the same persistent action the Settings dialog
+ * dispatches (`TaskRelationshipTypeService.deleteType`): the delete-wins
+ * marker, the rest of the label-collision group as `additionalIds`, and the
+ * whole cascade footprint (id plus `additionalIds`) declared on the op's meta
+ * as its conflict scope. `additionalIds` is omitted from the wire shape when
+ * empty, exactly like the action creator. Hand-built as a plain object for the
+ * same reason as `enableRelatedTasks`: importing the action creator would pull
+ * Angular into the Node test process.
+ */
+export const deleteRelationshipType = async (
+  client: SimulatedE2EClient,
+  typeId: string,
+  additionalIds: readonly string[] = [],
+): Promise<void> => {
+  await client.page.evaluate(
+    ({ id, siblings }) => {
+      type StoreLike = { dispatch: (action: unknown) => void };
+      const store = (
+        globalThis as unknown as { __e2eTestHelpers?: { store?: StoreLike } }
+      ).__e2eTestHelpers?.store;
+      if (!store) {
+        throw new Error('__e2eTestHelpers.store missing — is this a dev/test build?');
+      }
+      store.dispatch({
+        type: '[RelationshipType] Delete RelationshipType',
+        id,
+        ...(siblings.length > 0 ? { additionalIds: siblings } : {}),
+        taskRelationshipTypeDeleteWins: true,
+        meta: {
+          isPersistent: true,
+          entityType: 'TASK_RELATIONSHIP_TYPE',
+          entityId: id,
+          entityIds: [id, ...siblings],
+          opType: 'DEL',
+        },
+      });
+    },
+    { id: typeId, siblings: additionalIds },
+  );
+  await expect
+    .poll(async () => (await readTypes(client))[typeId], {
+      timeout: 15000,
+      message: `type ${typeId} removed from the store`,
+    })
+    .toBeUndefined();
+};
+
 export const readTypes = (
   client: SimulatedE2EClient,
 ): Promise<Record<string, StoredType>> =>
@@ -302,10 +350,14 @@ export const expectSameTypes = async (
 ): Promise<void> => {
   const [typesA, typesB] = await Promise.all([readTypes(clientA), readTypes(clientB)]);
   for (const id of ids) {
-    expect(typesA[id], `A has ${id}`).toBeTruthy();
-    expect(definitionOf(typesB[id]), `B converged on ${id}`).toEqual(
-      definitionOf(typesA[id]),
-    );
+    const typeA = typesA[id];
+    const typeB = typesB[id];
+    expect(typeA, `A has ${id}`).toBeTruthy();
+    expect(typeB, `B has ${id}`).toBeTruthy();
+    // The assertions above already fail the test when a side is missing;
+    // returning keeps `definitionOf` from reading properties off undefined.
+    if (!typeA || !typeB) return;
+    expect(definitionOf(typeB), `B converged on ${id}`).toEqual(definitionOf(typeA));
   }
 };
 

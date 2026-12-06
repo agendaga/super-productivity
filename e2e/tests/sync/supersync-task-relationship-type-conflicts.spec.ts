@@ -24,7 +24,9 @@ import {
  * 1. **Independent additions** — two devices each add a differently labelled
  *    type while offline; both survive.
  * 2. **Concurrent edits of one type** — both devices edit the same type
- *    offline; both converge on one complete definition, never a field mix.
+ *    offline; B's edit is dispatched after A's, so its op carries the newer
+ *    timestamp and both devices converge on B's complete definition, never a
+ *    field mix, in both upload orders.
  * 3. **Label collision** — both devices add a type with the same label
  *    (differing only by case) while offline. The vocabulary is derived, not
  *    rewritten: both records stay stored, one winner is shown, and a
@@ -129,15 +131,11 @@ test.describe('@supersync Task relationship type convergence (#18)', () => {
         );
 
         const winner = typesA['concurrent-edit'];
-        expect(winner).toBeTruthy();
-        if (winner.forwardLabel === 'blocks A') {
-          expect(winner.inverseLabel, 'A won as a complete directed definition').toBe(
-            'blocked by A',
-          );
-        } else {
-          expect(winner.forwardLabel, 'B won as a complete definition').toBe('blocks B');
-          expect('inverseLabel' in winner).toBe(false);
-        }
+        expect(winner, 'the edited type still exists on A').toBeTruthy();
+        // B's edit was dispatched after A's, so its op carries the newer
+        // timestamp and the LWW planner makes it the winner in both orders.
+        expect(winner.forwardLabel, 'B won as a complete definition').toBe('blocks B');
+        expect('inverseLabel' in winner).toBe(false);
 
         // The vocabulary shows exactly the winning definition.
         await openRelationshipTypesSection(clientA.page);
