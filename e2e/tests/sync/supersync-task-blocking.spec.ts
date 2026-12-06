@@ -1,6 +1,7 @@
 import { expect, test } from '../../fixtures/supersync.fixture';
 import type { Page } from '@playwright/test';
 import { closeClient, type SimulatedE2EClient } from '../../utils/supersync-helpers';
+import { countLocalRepairOps } from '../../utils/audit-error-paths-helpers';
 import {
   openTaskPanel,
   readStoredRelationships,
@@ -86,6 +87,10 @@ test.describe('@supersync Built-in blocking link survives sync', () => {
       expect(relationshipsB, 'B still stores the blocking link').toEqual([
         { typeId: 'blocks' },
       ]);
+      // Pins the mechanism directly: neither device repaired the built-in
+      // reference away, so neither wrote a REPAIR op.
+      expect(await countLocalRepairOps(clientA.page), 'A wrote no repair op').toBe(0);
+      expect(await countLocalRepairOps(clientB.page), 'B wrote no repair op').toBe(0);
     } finally {
       if (clientA) await closeClient(clientA);
       if (clientB) await closeClient(clientB);

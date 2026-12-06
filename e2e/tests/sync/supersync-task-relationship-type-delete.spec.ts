@@ -143,10 +143,12 @@ const runRace = async (
       await clientA.sync.syncAndWait();
     }
 
-    // --- settle: one more round each ---
+    // --- settle: symmetric rounds, so an op written at the end of one
+    // device's sync (e.g. the REPAIR below) still gets uploaded ---
     await clientA.sync.syncAndWait();
     await clientB.sync.syncAndWait();
     await clientA.sync.syncAndWait();
+    await clientB.sync.syncAndWait();
 
     const titles = { source: sourceTitle, target: targetTitle };
     const outcomeA = await readOutcome(clientA, titles);
