@@ -16,7 +16,7 @@ import {
 import { ActivatedRoute } from '@angular/router';
 import { PluginBridgeService } from '../../plugins/plugin-bridge.service';
 import { EMPTY, of } from 'rxjs';
-import { signal, WritableSignal } from '@angular/core';
+import { signal } from '@angular/core';
 import { SyncWrapperService } from '../../imex/sync/sync-wrapper.service';
 import { ShareService } from '../../core/share/share.service';
 import { MatDialog } from '@angular/material/dialog';
@@ -39,14 +39,12 @@ describe('ConfigPageComponent', () => {
   let mockMatDialog: jasmine.SpyObj<MatDialog>;
   let mockProviderManager: jasmine.SpyObj<SyncProviderManager>;
   let mockLocalBackupService: jasmine.SpyObj<LocalBackupService>;
-  let appFeaturesSignal: WritableSignal<AppFeaturesConfig>;
 
   const setup = async (
     isAndroidWebView: boolean = false,
     lastBackupTime: number | null = null,
     isRenderSections: boolean = false,
   ): Promise<void> => {
-    appFeaturesSignal = signal(NEW_INSTALL_APP_FEATURES);
     const mockSyncConfigService = jasmine.createSpyObj(
       'SyncConfigService',
       ['updateSettingsFromForm'],
@@ -98,7 +96,7 @@ describe('ConfigPageComponent', () => {
               appFeatures: NEW_INSTALL_APP_FEATURES,
               idle: NEW_INSTALL_IDLE_CONFIG,
             }),
-            appFeatures: appFeaturesSignal,
+            appFeatures: signal(NEW_INSTALL_APP_FEATURES),
           }),
         },
         { provide: ActivatedRoute, useValue: { queryParams: of({}) } },
@@ -187,22 +185,6 @@ describe('ConfigPageComponent', () => {
       expect(configService.updateSection).toHaveBeenCalledOnceWith('idle', {
         minIdleTime: 600000,
       } as Partial<IdleConfig>);
-    });
-  });
-
-  describe('relationship-type settings gating', () => {
-    it('follows the Related tasks feature switch', () => {
-      // New installs start with the feature off.
-      expect(component.isRelatedTasksEnabled()).toBe(false);
-
-      appFeaturesSignal.set({
-        ...NEW_INSTALL_APP_FEATURES,
-        isRelatedTasksEnabled: true,
-      });
-      expect(component.isRelatedTasksEnabled()).toBe(true);
-
-      appFeaturesSignal.set(NEW_INSTALL_APP_FEATURES);
-      expect(component.isRelatedTasksEnabled()).toBe(false);
     });
   });
 

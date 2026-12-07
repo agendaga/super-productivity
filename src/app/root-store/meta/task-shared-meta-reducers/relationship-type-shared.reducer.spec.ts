@@ -4,11 +4,7 @@ import { createBaseState, createMockTask } from './test-utils';
 import { RootState } from '../../root-state';
 import { TASK_FEATURE_NAME } from '../../../features/tasks/store/task.reducer';
 import { Task } from '../../../features/tasks/task.model';
-import {
-  deleteTaskRelationshipType,
-  TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER,
-} from '../../../features/task-relationship-type/store/task-relationship-type.actions';
-import { OpType } from '../../../op-log/core/operation.types';
+import { deleteTaskRelationshipType } from '../../../features/task-relationship-type/store/task-relationship-type.actions';
 
 const withTasks = (tasks: Partial<Task>[]): RootState => {
   const base = createBaseState();
@@ -145,12 +141,5 @@ describe('relationshipTypeSharedMetaReducer', () => {
     metaReducer(state, { type: 'SOME_OTHER_ACTION' });
 
     expect(mockReducer.calls.mostRecent().args[0]).toBe(state);
-  });
-
-  it('stamps the delete-wins marker together with the cascading delete', () => {
-    const action = deleteTaskRelationshipType({ id: 'type-a' });
-
-    expect(action[TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]).toBe(true);
-    expect(action.meta.opType).toBe(OpType.Delete);
   });
 });

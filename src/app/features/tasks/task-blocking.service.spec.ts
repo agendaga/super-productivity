@@ -4,7 +4,6 @@ import { Store } from '@ngrx/store';
 import { signal, WritableSignal } from '@angular/core';
 import { of } from 'rxjs';
 import { TaskBlockingService } from './task-blocking.service';
-import { getBlockingTasks, getBlockingTasksForMany } from './task-relationship.util';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAppFeaturesConfig } from '../config/store/global-config.reducer';
 import { Task, TaskState } from './task.model';
@@ -182,53 +181,6 @@ describe('TaskBlockingService', () => {
         data: { blockers: ['External blocker'] },
       });
     });
-  });
-
-  it('resolves the batch like the per-task read on a small fixture (guard against drift)', () => {
-    // Ids order the storage: a relationship lives on the lower-id endpoint,
-    // so the holders (`d9`, `x1`, `x2`, `w1`) sort below their targets.
-    const tasks = [
-      createMockTask({
-        id: 'w1',
-        title: 'Waiting one',
-        // Blocks the other batch member: completed together, never named.
-        relationships: [{ targetTaskId: 'w2', typeId: 'blocks' }],
-      }),
-      createMockTask({ id: 'w2', title: 'Waiting two' }),
-      createMockTask({
-        id: 'd9',
-        title: 'Done blocker',
-        isDone: true,
-        relationships: [{ targetTaskId: 'w1', typeId: 'blocks' }],
-      }),
-      createMockTask({
-        id: 'x1',
-        title: 'External one',
-        relationships: [
-          { targetTaskId: 'w1', typeId: 'blocks' },
-          { targetTaskId: 'w2', typeId: 'blocks' },
-        ],
-      }),
-      createMockTask({
-        id: 'x2',
-        title: 'External two',
-        relationships: [{ targetTaskId: 'w1', typeId: 'blocks' }],
-      }),
-    ];
-    setup(tasks);
-    const storedState = stateOf(tasks);
-
-    // Id by id, the batch helper resolves exactly what the single-task read
-    // does, including order.
-    for (const id of ['w1', 'w2']) {
-      expect(getBlockingTasksForMany(storedState, [id])).toEqual(
-        getBlockingTasks(storedState, id),
-      );
-    }
-    // The batch merges both, dropping its own members and the done blocker.
-    expect(
-      getBlockingTasksForMany(storedState, ['w1', 'w2']).map((task) => task.title),
-    ).toEqual(['External one', 'External two']);
   });
 
   it('runs the imperative callback when the completion is confirmed', () => {

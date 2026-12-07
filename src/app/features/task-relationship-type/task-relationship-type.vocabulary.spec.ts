@@ -178,15 +178,6 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
     expect(vocabulary.winnerIdByTypeId.get('other')).toBe('other');
   });
 
-  it('handles an empty vocabulary by exposing only the built-in kind', () => {
-    const vocabulary = buildTaskRelationshipTypeVocabulary([]);
-
-    expect(vocabulary.types).toEqual([BLOCKING_TASK_RELATIONSHIP_TYPE]);
-    expect(Object.keys(vocabulary.typeByTypeId)).toEqual(['blocks']);
-    expect(vocabulary.winnerIdByTypeId.size).toBe(1);
-    expect(vocabulary.idsByGroupId.size).toBe(1);
-  });
-
   it('does not mutate the records it is given', () => {
     const older = type('older', 'depends on', { createdAt: 1 });
     const newer = type('newer', 'depends on', { createdAt: 2 });

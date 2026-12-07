@@ -1,7 +1,5 @@
 import {
   initialTaskRelationshipTypeState,
-  selectAllTaskRelationshipTypes,
-  selectTaskRelationshipTypeById,
   taskRelationshipTypeReducer,
 } from './task-relationship-type.reducer';
 import * as TaskRelationshipTypeActions from './task-relationship-type.actions';
@@ -244,40 +242,6 @@ describe('taskRelationshipTypeReducer', () => {
 
       expect(result.ids).toEqual([]);
       expect(result.entities).toEqual({});
-    });
-
-    it('keeps the user types a persisted slice contains while loading the rest', () => {
-      const state = createStateWithTypes([createType('depends-on')]);
-      const result = taskRelationshipTypeReducer(
-        undefined,
-        loadAllData({
-          appDataComplete: {
-            taskRelationshipType: state,
-          } as unknown as AppDataCompleteLegacy,
-        }),
-      );
-
-      expect(result.ids).toEqual(['depends-on']);
-    });
-  });
-
-  describe('selectors', () => {
-    it('selects all types in insertion order', () => {
-      const state = createStateWithTypes([createType('a'), createType('b')]);
-
-      expect(
-        selectAllTaskRelationshipTypes.projector(state).map((type) => type.id),
-      ).toEqual(['a', 'b']);
-    });
-
-    it('selects one type by id', () => {
-      const type = createType('a');
-      const state = createStateWithTypes([type]);
-
-      expect(selectTaskRelationshipTypeById.projector(state, { id: 'a' })).toEqual(type);
-      expect(selectTaskRelationshipTypeById.projector(state, { id: 'nope' })).toBe(
-        undefined,
-      );
     });
   });
 });

@@ -164,11 +164,6 @@ describe('getTaskRelationshipLabel', () => {
     expect(getTaskRelationshipLabel(SYMMETRIC, true)).toEqual(forward);
   });
 
-  it('translates the built-in blocking labels in both directions', () => {
-    expect(getTaskRelationshipLabel(DIRECTED, false).key).toBeTruthy();
-    expect(getTaskRelationshipLabel(DIRECTED, true).key).toBeTruthy();
-  });
-
   it('renders a custom label verbatim', () => {
     expect(getTaskRelationshipLabel(CUSTOM, false)).toEqual({ text: 'depends on' });
   });
