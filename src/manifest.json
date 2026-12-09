@@ -1,8 +1,8 @@
 {
   "name": "Super Productivity",
   "short_name": "sup",
-  "theme_color": "#6495ED",
-  "background_color": "#fff",
+  "theme_color": "#131314",
+  "background_color": "#131314",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait-primary",

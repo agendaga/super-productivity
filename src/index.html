@@ -73,7 +73,7 @@
       rel="manifest"
     />
     <meta
-      content="#0b77d2"
+      content="#131314"
       name="theme-color"
     />
     <meta
@@ -152,12 +152,14 @@
         var isCollapsed = get('SUP_NAV_SIDEBAR_EXPANDED') === 'false';
         root.style.setProperty('--sp-nav-w', (isCollapsed ? 56 : width) + 'px');
 
+        var launchBg = '';
         try {
           var frame = JSON.parse(get('SUP_LAUNCH_FRAME') || '{}')[
             isDark ? 'dark' : 'light'
           ];
           if (frame) {
             root.style.setProperty('--sp-bg', frame.bg);
+            launchBg = frame.bg;
             root.style.setProperty('--sp-fg', frame.fg);
             if (frame.backdrop) {
               root.style.setProperty('--sp-backdrop', frame.backdrop);
@@ -170,6 +172,21 @@
             }
           }
         } catch (e) {}
+
+        // Chrome and the Android PWA paint the system bars with
+        // `<meta name="theme-color">`. Match the launch surface from the first
+        // frame; GlobalThemeService keeps it in sync once the app boots.
+        var metaThemeColor = document.querySelector('meta[name="theme-color"]');
+        if (metaThemeColor) {
+          var isSolidLaunchBg =
+            /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i.test(
+              launchBg,
+            );
+          metaThemeColor.setAttribute(
+            'content',
+            isSolidLaunchBg ? launchBg : isDark ? '#131314' : '#f8f8f7',
+          );
+        }
       })();
     </script>
     <style type="text/css">
