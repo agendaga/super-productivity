@@ -1,5 +1,13 @@
-import { EnvironmentInjector, signal, Signal, WritableSignal } from '@angular/core';
+import {
+  DestroyRef,
+  EnvironmentInjector,
+  runInInjectionContext,
+  signal,
+  Signal,
+  WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Observable, of } from 'rxjs';
 import { type WorkContextThemeCfg } from '../../features/work-context/work-context.model';
 import {
   GlobalThemeService,
@@ -51,6 +59,79 @@ describe('resolveSystemSurfaceColor()', () => {
       document.body.style.removeProperty('--system-surface');
       document.body.style.removeProperty('--test-system-surface');
     }
+  });
+});
+
+describe('GlobalThemeService PWA theme-color meta', () => {
+  interface ThemeColorMetaHarness {
+    isDarkTheme: Signal<boolean>;
+    document: Document;
+    _customThemeService: { appliedThemeVersion: Signal<number> };
+    _workContextService: { currentTheme$: Observable<WorkContextThemeCfg> };
+    _isDarkThemeObs$: Observable<boolean>;
+    _destroyRef: DestroyRef;
+    _setColorTheme(theme: WorkContextThemeCfg): void;
+    _setDarkTheme(isDarkTheme: boolean): void;
+    _initThemeWatchers(): void;
+  }
+
+  let service: ThemeColorMetaHarness;
+  let isDarkTheme: WritableSignal<boolean>;
+  let appliedThemeVersion: WritableSignal<number>;
+  let meta: HTMLMetaElement;
+
+  const themeColor = (): string | null => meta.getAttribute('content');
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({});
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', '#0b77d2');
+    document.head.appendChild(meta);
+    document.body.style.setProperty('--system-surface', '#123456');
+
+    isDarkTheme = signal(false);
+    appliedThemeVersion = signal(0);
+    service = Object.create(GlobalThemeService.prototype) as ThemeColorMetaHarness;
+    service.isDarkTheme = isDarkTheme.asReadonly();
+    service.document = document;
+    service._customThemeService = {
+      appliedThemeVersion: appliedThemeVersion.asReadonly(),
+    };
+    service._workContextService = { currentTheme$: of({} as WorkContextThemeCfg) };
+    service._isDarkThemeObs$ = of(false);
+    service._destroyRef = TestBed.inject(DestroyRef);
+    service._setColorTheme = (): void => undefined;
+    service._setDarkTheme = (): void => undefined;
+
+    runInInjectionContext(TestBed.inject(EnvironmentInjector), () =>
+      service._initThemeWatchers(),
+    );
+  });
+
+  afterEach(() => {
+    meta.remove();
+    document.body.style.removeProperty('--system-surface');
+  });
+
+  it('replaces the static blue with the resolved system surface', () => {
+    TestBed.flushEffects();
+    expect(themeColor()).toBe('#123456');
+  });
+
+  it('re-reads the surface after a theme swap', () => {
+    TestBed.flushEffects();
+    document.body.style.setProperty('--system-surface', '#654321');
+    appliedThemeVersion.update((version) => version + 1);
+    TestBed.flushEffects();
+    expect(themeColor()).toBe('#654321');
+  });
+
+  it('falls back to the mode default when the token has no solid color', () => {
+    document.body.style.setProperty('--system-surface', 'linear-gradient(red, blue)');
+    isDarkTheme.set(true);
+    TestBed.flushEffects();
+    expect(themeColor()).toBe('#131314');
   });
 });
 
