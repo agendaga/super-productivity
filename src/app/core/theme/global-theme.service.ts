@@ -123,6 +123,17 @@ export const resolveSystemSurfaceColor = (
   return fallback;
 };
 
+/**
+ * Chrome and installed PWAs paint the Android status/navigation bars with
+ * `<meta name="theme-color">`. Keep it on the resolved app surface so the bars
+ * follow light/dark and custom themes (the static tag in index.html is only the
+ * pre-boot default). Native builds ignore the tag; their bars are painted by
+ * `NavigationBarPlugin` / `SystemBars` instead.
+ */
+export const setThemeColorMeta = (doc: Document, color: string): void => {
+  doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+};
+
 /** The four wallpaper fields of the app-level (global) background config. */
 export type GlobalWallpaperCfg = Pick<
   WorkContextThemeCfg,
@@ -440,6 +451,17 @@ export class GlobalThemeService {
       .pipe(takeUntilDestroyed(this._destroyRef))
       .subscribe((isDarkTheme) => this._setDarkTheme(isDarkTheme));
 
+    // Chrome and the installed PWA paint the Android system bars with
+    // `<meta name="theme-color">`. Track the real system surface so they follow
+    // light/dark and custom themes instead of index.html's static fallback.
+    effect(() => {
+      const isDark = this.isDarkTheme();
+      // Re-read computed tokens only after the loader has atomically swapped
+      // the stylesheet. Theme changes do not necessarily change dark mode.
+      this._customThemeService.appliedThemeVersion();
+      setThemeColorMeta(this.document, this._resolveSystemSurfaceColor(isDark));
+    });
+
     // Update Electron title bar overlay when dark mode changes
     if (IS_ELECTRON && !IS_MAC) {
       effect(() => {
@@ -739,6 +761,13 @@ export class GlobalThemeService {
     );
   }
 
+  private _resolveSystemSurfaceColor(isDark: boolean): string {
+    return resolveSystemSurfaceColor(
+      getComputedStyle(this.document.body).getPropertyValue(CSS_VAR_SYSTEM_SURFACE),
+      isDark,
+    );
+  }
+
   private _initMobileStatusBar(): void {
     effect(() => {
       const isDark = this.isDarkTheme();
@@ -749,10 +778,7 @@ export class GlobalThemeService {
         Log.warn('Failed to set status bar style', err);
       });
       if (this._platformService.isAndroid()) {
-        const bgColor = resolveSystemSurfaceColor(
-          getComputedStyle(this.document.body).getPropertyValue(CSS_VAR_SYSTEM_SURFACE),
-          isDark,
-        );
+        const bgColor = this._resolveSystemSurfaceColor(isDark);
         // The @capawesome edge-to-edge plugin (which painted opaque bar overlays
         // via EdgeToEdge.set{Status,Navigation}BarColor) was removed in favour of
         // Capacitor's built-in SystemBars. SystemBars has NO bar-color API — the
