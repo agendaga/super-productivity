@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   inject,
   signal,
 } from '@angular/core';
@@ -32,7 +31,7 @@ import { FocusModeTaskRowComponent } from '../focus-mode-task-row/focus-mode-tas
 import { FocusModeTaskSelectorComponent } from '../focus-mode-task-selector/focus-mode-task-selector.component';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TaskService } from '../../tasks/task.service';
-import { TaskBlockingService } from '../../tasks/task-blocking.service';
+import { injectConfirmComplete } from '../../tasks/task-blocking.service';
 
 @Component({
   selector: 'focus-mode-break',
@@ -57,8 +56,7 @@ export class FocusModeBreakComponent {
   readonly focusModeService = inject(FocusModeService);
   private readonly _store = inject(Store);
   private readonly _taskService = inject(TaskService);
-  private readonly _taskBlockingService = inject(TaskBlockingService);
-  private readonly _destroyRef = inject(DestroyRef);
+  private readonly _confirmComplete = injectConfirmComplete();
   T: typeof T = T;
 
   // Get pausedTaskId before break ends (passed in action to avoid race condition)
@@ -166,11 +164,7 @@ export class FocusModeBreakComponent {
     }
     // Same gate as every other in-app completion path: a blocked task asks
     // first, and a cancellation leaves the break and the task untouched.
-    this._taskBlockingService.confirmCompleteAnd(
-      t.id,
-      () => this._finishCurrentTask(t.id),
-      this._destroyRef,
-    );
+    this._confirmComplete(t.id, () => this._finishCurrentTask(t.id));
   }
 
   private _finishCurrentTask(id: string | undefined): void {

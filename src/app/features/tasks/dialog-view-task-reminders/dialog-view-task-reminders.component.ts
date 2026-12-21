@@ -487,29 +487,17 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
 
   markSingleAsDone(): void {
     this._subs.add(
-      this.tasks$
-        .pipe(
-          first(),
-          switchMap((tasks) => {
-            if (tasks.length !== 1) {
-              return of(undefined);
-            }
-            const task = tasks[0];
-            return this._taskBlockingService
-              .confirmComplete(task.id, this._destroyRef)
-              .pipe(map((isConfirmed) => ({ task, isConfirmed })));
-          }),
-        )
-        .subscribe((res) => {
-          if (!res?.isConfirmed) return;
-          const { task } = res;
+      this._confirmedReminderTasks(true).subscribe((tasks) => {
+        if (tasks) {
+          const task = tasks[0];
           this._taskService.setDone(task.id);
           if (task.isDeadlineReminder) {
             this._clearDeadlineReminder(task);
           }
           this._dismissedReminderIds.add(task.id);
           this._finalizeBulkAction();
-        }),
+        }
+      }),
     );
   }
 
@@ -586,14 +574,16 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
     this._taskBlockingService.confirmCompleteAnd(
       task.id,
       () => {
-        this._taskService.setDone(task.id);
-        if (task.isDeadlineReminder) {
-          this._clearDeadlineReminder(task);
-        }
+        this._completeReminder(task);
         this._removeTaskFromList(task.id);
       },
       this._destroyRef,
     );
+  }
+
+  private _completeReminder(task: TaskWithReminderData): void {
+    this._taskService.setDone(task.id);
+    if (task.isDeadlineReminder) this._clearDeadlineReminder(task);
   }
 
   markAllAsDone(): void {
@@ -602,27 +592,30 @@ export class DialogViewTaskRemindersComponent implements OnDestroy {
 
   markAllTasksAsDone(): void {
     this._subs.add(
-      this.tasks$
-        .pipe(
-          first(),
-          switchMap((tasks) =>
-            this._taskBlockingService
-              .confirmCompleteMany(tasks.map((task) => task.id))
-              .pipe(map((isConfirmed) => ({ tasks, isConfirmed }))),
-          ),
-        )
-        .subscribe(({ tasks, isConfirmed }) => {
-          if (!isConfirmed) return;
-          this._prepareForBulkAction();
-          tasks.forEach((task) => {
-            this._taskService.setDone(task.id);
-            if (task.isDeadlineReminder) {
-              this._clearDeadlineReminder(task);
-            }
-            this._dismissedReminderIds.add(task.id);
-          });
-          this._finalizeBulkAction();
-        }),
+      this._confirmedReminderTasks(false).subscribe((tasks) => {
+        if (!tasks) return;
+        this._prepareForBulkAction();
+        for (const task of tasks) {
+          this._completeReminder(task);
+          this._dismissedReminderIds.add(task.id);
+        }
+        this._finalizeBulkAction();
+      }),
+    );
+  }
+
+  private _confirmedReminderTasks(
+    single: boolean,
+  ): Observable<TaskWithReminderData[] | undefined> {
+    return this.tasks$.pipe(
+      first(),
+      switchMap((tasks) => {
+        if (single && tasks.length !== 1) return of(undefined);
+        const confirmation = single
+          ? this._taskBlockingService.confirmComplete(tasks[0].id, this._destroyRef)
+          : this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id));
+        return confirmation.pipe(map((confirmed) => (confirmed ? tasks : undefined)));
+      }),
     );
   }
 

@@ -14,7 +14,6 @@ import {
   input,
   Input,
   OnDestroy,
-  DestroyRef,
   output,
   signal,
   viewChild,
@@ -46,7 +45,7 @@ import {
 } from 'rxjs/operators';
 import { Project } from '../../../project/project.model';
 import { TaskService } from '../../task.service';
-import { TaskBlockingService } from '../../task-blocking.service';
+import { injectConfirmComplete } from '../../task-blocking.service';
 import { MatDialog } from '@angular/material/dialog';
 import { IssueService } from '../../../issue/issue.service';
 import { SnackService } from '../../../../core/snack/snack.service';
@@ -135,7 +134,7 @@ import { DIALOG_AUTO_FOCUS_TYPING } from '../../../../util/dialog-auto-focus';
 export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   private readonly _datePipe = inject(LocaleDatePipe);
   private readonly _taskService = inject(TaskService);
-  private readonly _taskBlockingService = inject(TaskBlockingService);
+  private readonly _confirmComplete = injectConfirmComplete();
   private readonly _matDialog = inject(MatDialog);
   private readonly _issueService = inject(IssueService);
   private readonly _elementRef = inject(ElementRef);
@@ -145,7 +144,6 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   private readonly _issueSyncState = inject(IssueSyncStateService);
   private readonly _plainspaceHandoff = inject(PlainspaceHandoffService);
   private readonly _store = inject(Store);
-  private readonly _destroyRef = inject(DestroyRef);
   private readonly _dateAdapter = inject(DateAdapter);
   private readonly _tagService = inject(TagService);
   private readonly _translateService = inject(TranslateService);
@@ -683,11 +681,7 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       this._taskService.setUnDone(this.task.id);
       return;
     }
-    this._taskBlockingService.confirmCompleteAnd(
-      this.task.id,
-      () => this._taskService.setDone(this.task.id),
-      this._destroyRef,
-    );
+    this._confirmComplete(this.task.id, () => this._taskService.setDone(this.task.id));
   }
 
   // Finishing as won't do still marks the task done; only the reason differs.
@@ -698,10 +692,8 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
       return;
     }
-    this._taskBlockingService.confirmCompleteAnd(
-      this.task.id,
-      () => this._taskService.update(this.task.id, getWontDoChanges(Date.now())),
-      this._destroyRef,
+    this._confirmComplete(this.task.id, () =>
+      this._taskService.update(this.task.id, getWontDoChanges(Date.now())),
     );
   }
 

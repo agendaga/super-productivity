@@ -39,19 +39,10 @@ export class TaskBlockingService {
   private _taskState?: Signal<TaskState>;
   private _appFeatures?: Signal<AppFeaturesConfig | undefined>;
 
-  private _getTaskState(): TaskState {
-    this._taskState ??= this._store.selectSignal(selectTaskFeatureState);
-    return this._taskState();
-  }
-
-  private _getAppFeatures(): AppFeaturesConfig | undefined {
-    this._appFeatures ??= this._store.selectSignal(selectAppFeaturesConfig);
-    return this._appFeatures();
-  }
-
   /** Whether the blocking rule and the built-in picker option are active. */
   isEnabled(): boolean {
-    return isTaskBlockingEnabled(this._getAppFeatures());
+    this._appFeatures ??= this._store.selectSignal(selectAppFeaturesConfig);
+    return isTaskBlockingEnabled(this._appFeatures());
   }
 
   /**
@@ -94,8 +85,8 @@ export class TaskBlockingService {
   confirmCompleteMany(taskIds: readonly string[]): Observable<boolean> {
     if (!this.isEnabled()) return of(true);
 
-    const taskState = this._getTaskState();
-    const blockers = getBlockingTasksForMany(taskState, taskIds);
+    this._taskState ??= this._store.selectSignal(selectTaskFeatureState);
+    const blockers = getBlockingTasksForMany(this._taskState(), taskIds);
     if (blockers.length === 0) return of(true);
 
     return this._matDialog
@@ -109,3 +100,14 @@ export class TaskBlockingService {
       .pipe(map((isConfirmed) => isConfirmed === true));
   }
 }
+
+/** Bind a completion prompt to its component so a late answer cannot dispatch after teardown. */
+export const injectConfirmComplete = (): ((
+  taskId: string,
+  onConfirm: () => void,
+) => void) => {
+  const blocking = inject(TaskBlockingService);
+  const destroyRef = inject(DestroyRef);
+  return (taskId, onConfirm) =>
+    blocking.confirmCompleteAnd(taskId, onConfirm, destroyRef);
+};

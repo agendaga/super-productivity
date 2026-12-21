@@ -1,3 +1,4 @@
+import { TaskBlockingService } from '../task-blocking.service';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import {
@@ -780,6 +781,61 @@ describe('DialogViewTaskRemindersComponent destroy clears unhandled deadline rem
     component.ngOnDestroy();
 
     expect(dispatchedClearIds().sort()).toEqual(['task-1', 'task-3']);
+  });
+
+  for (const single of [true, false]) {
+    const mode = single ? 'single' : 'batch';
+    it(
+      'keeps the reminder and deadline when ' + mode + ' completion is cancelled',
+      () => {
+        const reminder = buildReminder('task-1', {
+          isDeadline: true,
+          deadlineDay: '2026-04-25',
+        });
+        const component = createComponent(
+          [reminder],
+          [
+            buildTask('task-1', {
+              deadlineDay: '2026-04-25',
+              deadlineRemindAt: Date.now(),
+            }),
+          ],
+        );
+        const blocking = TestBed.inject(TaskBlockingService);
+        const decision = new Subject<boolean>();
+        spyOn(blocking, 'confirmComplete').and.returnValue(decision);
+        spyOn(blocking, 'confirmCompleteMany').and.returnValue(decision);
+        if (single) component.markSingleAsDone();
+        else component.markAllAsDone();
+        expect(decision.observed).toBeTrue();
+        expect(taskServiceSpy.setDone).not.toHaveBeenCalled();
+        decision.next(false);
+        decision.complete();
+        expect(taskServiceSpy.setDone).not.toHaveBeenCalled();
+        expect(dispatchedClearIds()).toEqual([]);
+        expect(matDialogRefSpy.close).not.toHaveBeenCalled();
+        component.ngOnDestroy();
+        expect(dispatchedClearIds()).toEqual(['task-1']);
+      },
+    );
+  }
+
+  it('skips single completion when another reminder has joined the list', () => {
+    const component = createComponent(
+      [buildReminder('a'), buildReminder('b')],
+      [
+        buildTask('a', { remindAt: Date.now() }),
+        buildTask('b', { remindAt: Date.now() }),
+      ],
+    );
+    const confirm = spyOn(
+      TestBed.inject(TaskBlockingService),
+      'confirmComplete',
+    ).and.returnValue(of(true));
+    component.markSingleAsDone();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(taskServiceSpy.setDone).not.toHaveBeenCalled();
+    expect(matDialogRefSpy.close).not.toHaveBeenCalled();
   });
 
   it('markSingleAsDone adds the task to the dismissed set so destroy is a no-op', fakeAsync(() => {

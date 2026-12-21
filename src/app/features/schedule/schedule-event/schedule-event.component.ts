@@ -3,7 +3,6 @@ import {
   Component,
   AfterViewInit,
   computed,
-  DestroyRef,
   ElementRef,
   inject,
   input,
@@ -38,7 +37,7 @@ import { TaskCopy } from '../../tasks/task.model';
 import { selectTaskByIdWithSubTaskData } from '../../tasks/store/task.selectors';
 import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions';
 import { TaskService } from '../../tasks/task.service';
-import { TaskBlockingService } from '../../tasks/task-blocking.service';
+import { injectConfirmComplete } from '../../tasks/task-blocking.service';
 import { DialogTimeEstimateComponent } from '../../tasks/dialog-time-estimate/dialog-time-estimate.component';
 import { TaskContextMenuComponent } from '../../tasks/task-context-menu/task-context-menu.component';
 import { DateTimeFormatService } from '../../../core/date-time-format/date-time-format.service';
@@ -87,13 +86,12 @@ const FIVE_MINUTES_IN_MS = 5 * 60 * 1000;
 })
 export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
   private _store = inject(Store);
-  private readonly _destroyRef = inject(DestroyRef);
   private _elRef = inject(ElementRef);
   private _matDialog = inject(MatDialog);
   private _dateTimeFormatService = inject(DateTimeFormatService);
   private _translateService = inject(TranslateService);
   private _taskService = inject(TaskService);
-  private readonly _taskBlockingService = inject(TaskBlockingService);
+  private readonly _confirmComplete = injectConfirmComplete();
   private _calEventActions = inject(CalendarEventActionsService);
   private _ngZone = inject(NgZone);
   readonly titleHasLinks = computed(() => {
@@ -503,22 +501,18 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
     const t = this.task();
     if (!t) return;
 
-    this._taskBlockingService.confirmCompleteAnd(
-      t.id,
-      () => {
-        this._store.dispatch(
-          TaskSharedActions.updateTask({
-            task: {
-              id: t.id,
-              changes: {
-                isDone: true,
-              },
+    this._confirmComplete(t.id, () => {
+      this._store.dispatch(
+        TaskSharedActions.updateTask({
+          task: {
+            id: t.id,
+            changes: {
+              isDone: true,
             },
-          }),
-        );
-      },
-      this._destroyRef,
-    );
+          },
+        }),
+      );
+    });
   }
 
   markAsUnDone(): void {
