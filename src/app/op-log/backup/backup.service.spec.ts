@@ -15,8 +15,10 @@ import { TaskTimeSyncService } from '../../features/tasks/task-time-sync.service
 import { WORKLOG_EXPORT_DEFAULTS } from '../../features/work-context/work-context.const';
 import { migrateState } from '@sp/shared-schema';
 import { AppDataComplete } from '../model/model-config';
-import { createValidAppData } from '../validation/state-validity-test-utils';
-import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
+import {
+  relationshipFixture,
+  exportFixture,
+} from './testing/relationship-backup-test-utils';
 import { TaskRelationshipType } from '../../features/task-relationship-type/task-relationship-type.model';
 import { BLOCKING_TASK_RELATIONSHIP_TYPE_ID } from '../../features/task-relationship-type/task-relationship-type.const';
 import { BackupRepairFailedError } from '../core/errors/sync-errors';
@@ -618,47 +620,13 @@ describe('BackupService', () => {
         modified: 5,
         createdAt: 5,
       };
-      const base = createValidAppData();
-      const backupData: AppDataComplete = {
-        ...base,
-        task: {
-          ids: ['task_a', 'task_b'],
-          entities: {
-            task_a: createMockTask({
-              id: 'task_a',
-              title: 'A',
-              projectId: 'INBOX',
-              tagIds: [],
-              relationships: [{ targetTaskId: 'task_b', typeId: customType.id }],
-            }),
-            task_b: createMockTask({
-              id: 'task_b',
-              title: 'B',
-              projectId: 'INBOX',
-              tagIds: [],
-            }),
-          },
-          currentTaskId: null,
-          selectedTaskId: null,
-          lastCurrentTaskId: null,
-          isDataLoaded: true,
-        },
-        project: {
-          ...base.project,
-          entities: {
-            INBOX: {
-              ...base.project.entities['INBOX']!,
-              taskIds: ['task_a', 'task_b'],
-            },
-          },
-        },
-        taskRelationshipType: {
-          ids: [customType.id],
-          entities: { [customType.id]: customType },
-        },
-      };
-
-      await service.importCompleteBackup(backupData, true, true);
+      const backupData = relationshipFixture(customType.id, customType);
+      const exported = await exportFixture(backupData);
+      expect(exported.data.taskRelationshipType).toEqual(backupData.taskRelationshipType);
+      expect(exported.data.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: customType.id },
+      ]);
+      await service.importCompleteBackup(exported, true, true);
 
       const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
         appDataComplete: AppDataComplete;
@@ -675,46 +643,13 @@ describe('BackupService', () => {
       // `blocks` is code-owned and never an entity in the stored vocabulary:
       // a blocking link in a backup must survive import untouched, not be
       // treated as a dangling ref and stripped.
-      const base = createValidAppData();
-      const backupData: AppDataComplete = {
-        ...base,
-        task: {
-          ids: ['task_a', 'task_b'],
-          entities: {
-            task_a: createMockTask({
-              id: 'task_a',
-              title: 'A',
-              projectId: 'INBOX',
-              tagIds: [],
-              relationships: [
-                { targetTaskId: 'task_b', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
-              ],
-            }),
-            task_b: createMockTask({
-              id: 'task_b',
-              title: 'B',
-              projectId: 'INBOX',
-              tagIds: [],
-            }),
-          },
-          currentTaskId: null,
-          selectedTaskId: null,
-          lastCurrentTaskId: null,
-          isDataLoaded: true,
-        },
-        project: {
-          ...base.project,
-          entities: {
-            INBOX: {
-              ...base.project.entities['INBOX']!,
-              taskIds: ['task_a', 'task_b'],
-            },
-          },
-        },
-        taskRelationshipType: { ids: [], entities: {} },
-      };
-
-      await service.importCompleteBackup(backupData, true, true);
+      const backupData = relationshipFixture(BLOCKING_TASK_RELATIONSHIP_TYPE_ID);
+      const exported = await exportFixture(backupData);
+      expect(exported.data.taskRelationshipType).toEqual(backupData.taskRelationshipType);
+      expect(exported.data.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: BLOCKING_TASK_RELATIONSHIP_TYPE_ID },
+      ]);
+      await service.importCompleteBackup(exported, true, true);
 
       const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
         appDataComplete: AppDataComplete;
@@ -734,43 +669,7 @@ describe('BackupService', () => {
       // a stale tagId, #6270): the shared validate -> repair import path strips
       // it, so the imported state is valid everywhere instead of failing
       // validation on every client (#8279).
-      const base = createValidAppData();
-      const backupData: AppDataComplete = {
-        ...base,
-        task: {
-          ids: ['task_a', 'task_b'],
-          entities: {
-            task_a: createMockTask({
-              id: 'task_a',
-              title: 'A',
-              projectId: 'INBOX',
-              tagIds: [],
-              relationships: [{ targetTaskId: 'task_b', typeId: 'deleted-type' }],
-            }),
-            task_b: createMockTask({
-              id: 'task_b',
-              title: 'B',
-              projectId: 'INBOX',
-              tagIds: [],
-            }),
-          },
-          currentTaskId: null,
-          selectedTaskId: null,
-          lastCurrentTaskId: null,
-          isDataLoaded: true,
-        },
-        project: {
-          ...base.project,
-          entities: {
-            INBOX: {
-              ...base.project.entities['INBOX']!,
-              taskIds: ['task_a', 'task_b'],
-            },
-          },
-        },
-        taskRelationshipType: { ids: [], entities: {} },
-      };
-
+      const backupData = relationshipFixture('deleted-type');
       await service.importCompleteBackup(backupData, true, true);
 
       const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {

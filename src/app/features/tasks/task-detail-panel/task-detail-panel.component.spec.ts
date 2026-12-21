@@ -507,6 +507,64 @@ describe('TaskDetailPanelComponent', () => {
   });
 });
 
+const makeItem = (): TaskDetailItemComponent =>
+  ({
+    elementRef: { nativeElement: { focus: jasmine.createSpy('focus') } },
+  }) as unknown as TaskDetailItemComponent;
+
+const configureFocusPanel = async (notes: boolean): Promise<void> => {
+  await TestBed.configureTestingModule({
+    imports: [TaskDetailPanelComponent],
+    providers: [
+      {
+        provide: TaskService,
+        useValue: {
+          taskDetailPanelTargetPanel$: notes ? of(TaskDetailTargetPanel.Notes) : EMPTY,
+          selectedTaskId: () => (notes ? 'B' : undefined),
+          getByIdWithSubTaskData$: () => of(null),
+          update: () => undefined,
+          setSelectedId: () => undefined,
+          focusTaskIfPossible: () => undefined,
+        },
+      },
+      { provide: TaskAttachmentService, useValue: {} },
+      { provide: ClipboardImageService, useValue: {} },
+      { provide: LayoutService, useValue: { isXs: () => false } },
+      {
+        provide: GlobalConfigService,
+        useValue: {
+          cfg: () => ({}),
+          misc: () => ({}),
+          appFeatures: () => ({ isRelatedTasksEnabled: true }),
+          tasks: () => ({ isMarkdownFormattingInNotesEnabled: false }),
+        },
+      },
+      { provide: IssueService, useValue: { getById$: () => of(null) } },
+      {
+        provide: TaskRepeatCfgService,
+        useValue: { getTaskRepeatCfgByIdAllowUndefined$: () => of(null) },
+      },
+      { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
+      { provide: MatDialog, useValue: {} },
+      {
+        provide: Store,
+        useValue: {
+          select: () => EMPTY,
+          selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
+          dispatch: () => undefined,
+        },
+      },
+      { provide: TranslateService, useValue: { instant: (k: string) => k } },
+      { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
+    ],
+  })
+    // Drop the real template/child components — only the focus timing logic is under test.
+    .overrideComponent(TaskDetailPanelComponent, {
+      set: { template: '', imports: [], schemas: [NO_ERRORS_SCHEMA] },
+    })
+    .compileComponents();
+};
+
 const fakeTask = (id: string): TaskWithSubTasks =>
   ({ id, subTasks: [], tagIds: [] }) as unknown as TaskWithSubTasks;
 
@@ -521,62 +579,8 @@ describe('TaskDetailPanelComponent stale-focus guard', () => {
   let component: TaskDetailPanelComponent;
   let fixture: ComponentFixture<TaskDetailPanelComponent>;
 
-  const makeItem = (): TaskDetailItemComponent =>
-    ({
-      elementRef: { nativeElement: { focus: jasmine.createSpy('focus') } },
-    }) as unknown as TaskDetailItemComponent;
-
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [TaskDetailPanelComponent],
-      providers: [
-        {
-          provide: TaskService,
-          useValue: {
-            taskDetailPanelTargetPanel$: EMPTY,
-            selectedTaskId: () => undefined,
-            getByIdWithSubTaskData$: () => of(null),
-            update: () => undefined,
-            setSelectedId: () => undefined,
-            focusTaskIfPossible: () => undefined,
-          },
-        },
-        { provide: TaskAttachmentService, useValue: {} },
-        { provide: ClipboardImageService, useValue: {} },
-        { provide: LayoutService, useValue: { isXs: () => false } },
-        {
-          provide: GlobalConfigService,
-          useValue: {
-            cfg: () => ({}),
-            misc: () => ({}),
-            appFeatures: () => ({ isRelatedTasksEnabled: true }),
-            tasks: () => ({ isMarkdownFormattingInNotesEnabled: false }),
-          },
-        },
-        { provide: IssueService, useValue: { getById$: () => of(null) } },
-        {
-          provide: TaskRepeatCfgService,
-          useValue: { getTaskRepeatCfgByIdAllowUndefined$: () => of(null) },
-        },
-        { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
-        { provide: MatDialog, useValue: {} },
-        {
-          provide: Store,
-          useValue: {
-            select: () => EMPTY,
-            selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
-            dispatch: () => undefined,
-          },
-        },
-        { provide: TranslateService, useValue: { instant: (k: string) => k } },
-        { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
-      ],
-    })
-      // Drop the real template/child components — only the focus timing logic is under test.
-      .overrideComponent(TaskDetailPanelComponent, {
-        set: { template: '', imports: [], schemas: [NO_ERRORS_SCHEMA] },
-      })
-      .compileComponents();
+    await configureFocusPanel(false);
 
     fixture = TestBed.createComponent(TaskDetailPanelComponent);
     component = fixture.componentInstance;
@@ -757,62 +761,7 @@ describe('TaskDetailPanelComponent notes target does not auto-edit', () => {
   let component: TaskDetailPanelComponent;
   let fixture: ComponentFixture<TaskDetailPanelComponent>;
 
-  const makeItem = (): TaskDetailItemComponent =>
-    ({
-      elementRef: { nativeElement: { focus: jasmine.createSpy('focus') } },
-    }) as unknown as TaskDetailItemComponent;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [TaskDetailPanelComponent],
-      providers: [
-        {
-          provide: TaskService,
-          useValue: {
-            taskDetailPanelTargetPanel$: of(TaskDetailTargetPanel.Notes),
-            selectedTaskId: () => 'B',
-            getByIdWithSubTaskData$: () => of(null),
-            update: () => undefined,
-            setSelectedId: () => undefined,
-            focusTaskIfPossible: () => undefined,
-          },
-        },
-        { provide: TaskAttachmentService, useValue: {} },
-        { provide: ClipboardImageService, useValue: {} },
-        { provide: LayoutService, useValue: { isXs: () => false } },
-        {
-          provide: GlobalConfigService,
-          useValue: {
-            cfg: () => ({}),
-            misc: () => ({}),
-            appFeatures: () => ({ isRelatedTasksEnabled: true }),
-            tasks: () => ({ isMarkdownFormattingInNotesEnabled: false }),
-          },
-        },
-        { provide: IssueService, useValue: { getById$: () => of(null) } },
-        {
-          provide: TaskRepeatCfgService,
-          useValue: { getTaskRepeatCfgByIdAllowUndefined$: () => of(null) },
-        },
-        { provide: DateTimeFormatService, useValue: { currentLocale: () => 'en-US' } },
-        { provide: MatDialog, useValue: {} },
-        {
-          provide: Store,
-          useValue: {
-            select: () => EMPTY,
-            selectSignal: () => signal(buildTaskRelationshipTypeVocabulary([])),
-            dispatch: () => undefined,
-          },
-        },
-        { provide: TranslateService, useValue: { instant: (k: string) => k } },
-        { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
-      ],
-    })
-      .overrideComponent(TaskDetailPanelComponent, {
-        set: { template: '', imports: [], schemas: [NO_ERRORS_SCHEMA] },
-      })
-      .compileComponents();
-  });
+  beforeEach(() => configureFocusPanel(true));
 
   // The fixture is created INSIDE fakeAsync on purpose. The suite runs zoneless
   // (src/test.ts provides provideZonelessChangeDetection globally), and
