@@ -10,7 +10,7 @@ import {
   TaskRelationship,
   TaskWithSubTasks,
 } from '../../../features/tasks/task.model';
-import { selectRelatedTasks } from '../../../features/tasks/store/task-relationship.selectors';
+import { getRelatedTasks } from '../../../features/tasks/task-relationship.util';
 import { initialTaskRelationshipTypeState } from '../../../features/task-relationship-type/store/task-relationship-type.reducer';
 import { buildTaskRelationshipTypeVocabulary } from '../../../features/task-relationship-type/task-relationship-type.vocabulary';
 import { Tag } from '../../../features/tag/tag.model';
@@ -4215,12 +4215,10 @@ describe('taskSharedCrudMetaReducer', () => {
         expect(relationshipsOf(createdFirst, 'a')).toEqual([...relationship]);
         expect(relationshipsOf(convertedFirst, 'a')).toEqual([...relationship]);
         expect(
-          selectRelatedTasks.projector(
+          getRelatedTasks(
             convertedFirst[TASK_FEATURE_NAME],
-            RELATIONSHIP_TYPES,
-            {
-              taskId: 'a',
-            },
+            RELATIONSHIP_TYPES.typeByTypeId,
+            'a',
           ),
         ).toEqual([]);
       });
@@ -4409,9 +4407,11 @@ describe('taskSharedCrudMetaReducer', () => {
           { targetTaskId: 'c', typeId: 'related-to' },
         ]);
         expect(
-          selectRelatedTasks
-            .projector(result[TASK_FEATURE_NAME], RELATIONSHIP_TYPES, { taskId: 'a' })
-            .map(({ task: linkedTask }) => linkedTask.id),
+          getRelatedTasks(
+            result[TASK_FEATURE_NAME],
+            RELATIONSHIP_TYPES.typeByTypeId,
+            'a',
+          ).map(({ task: linkedTask }) => linkedTask.id),
         ).toEqual(['c']);
       });
 
@@ -4523,9 +4523,11 @@ describe('taskSharedCrudMetaReducer', () => {
           { targetTaskId: 'b', typeId: 'blocks' },
         ]);
         expect(
-          selectRelatedTasks.projector(deleted[TASK_FEATURE_NAME], RELATIONSHIP_TYPES, {
-            taskId: 'a',
-          }),
+          getRelatedTasks(
+            deleted[TASK_FEATURE_NAME],
+            RELATIONSHIP_TYPES.typeByTypeId,
+            'a',
+          ),
         ).toEqual([]);
 
         const restored = metaReducer(
@@ -4541,9 +4543,11 @@ describe('taskSharedCrudMetaReducer', () => {
           { targetTaskId: 'b', typeId: 'blocks' },
         ]);
         expect(
-          selectRelatedTasks
-            .projector(restored[TASK_FEATURE_NAME], RELATIONSHIP_TYPES, { taskId: 'a' })
-            .map(({ task: linkedTask, isReversed }) => [linkedTask.id, isReversed]),
+          getRelatedTasks(
+            restored[TASK_FEATURE_NAME],
+            RELATIONSHIP_TYPES.typeByTypeId,
+            'a',
+          ).map(({ task: linkedTask, isReversed }) => [linkedTask.id, isReversed]),
         ).toEqual([['b', false]]);
       });
 

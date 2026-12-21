@@ -6,16 +6,13 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { Store } from '@ngrx/store';
 import { TranslatePipe } from '@ngx-translate/core';
-import { distinctUntilChanged, map, switchMap } from 'rxjs';
 import { T } from '../../../../t.const';
 import { NavigateToTaskService } from '../../../../core-ui/navigate-to-task/navigate-to-task.service';
-import { selectAllProjects } from '../../../project/store/project.selectors';
-import { Project } from '../../../project/project.model';
 import { TaskRelationshipProjectIconComponent } from '../../task-relationship-project-icon/task-relationship-project-icon.component';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import { Task } from '../../task.model';
@@ -33,7 +30,7 @@ import {
   taskRelationshipDedupeKey,
 } from '../../task-relationship.util';
 import { selectAllTasks } from '../../store/task.selectors';
-import { selectRelatedTasks } from '../../store/task-relationship.selectors';
+import { TaskRelationshipDisplayService } from '../../task-relationship-display.service';
 import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
 
 @Component({
@@ -68,10 +65,7 @@ export class TaskRelatedTasksPanelComponent {
   readonly pickerRemountKeys = computed(() => [this._pickerRemountKey()]);
   readonly sourceProjectId = computed(() => this.task().projectId || null);
 
-  private readonly _projects = toSignal(this._store.select(selectAllProjects), {
-    initialValue: [] as Project[],
-  });
-
+  private readonly _display = inject(TaskRelationshipDisplayService);
   private readonly _allTasks = toSignal(this._store.select(selectAllTasks), {
     initialValue: [] as Task[],
   });
@@ -111,52 +105,45 @@ export class TaskRelatedTasksPanelComponent {
     });
   });
 
-  private readonly _relatedTasks = toSignal(
-    toObservable(this.task).pipe(
-      map((task) => task.id),
-      distinctUntilChanged(),
-      switchMap((taskId) => this._store.select(selectRelatedTasks, { taskId })),
-    ),
-    { initialValue: [] as RelatedTask[] },
-  );
-
   readonly rows = computed(() => {
     const task = this.task();
-    const projectsById = new Map(this._projects().map((p) => [p.id, p]));
-    return this._relatedTasks().map((related) => {
-      // Whether this task stores a copy of the displayed fact, read from this
-      // end's perspective (`holdsFact`). Matching on the reading from this end
-      // (rather than rebuilding the holder's form) also finds a copy a
-      // pre-canonicalization build left on the higher-ID end. Stored ids
-      // resolve through the vocabulary, so a copy created before its type was
-      // merged into a collision winner still counts as this fact.
-      const isStoredHere = holdsFact(
-        task.relationships,
-        related.task.id,
-        related,
-        this._typesById(),
-        true,
-      );
-      // The icon marks a different project, like the related rows in task
-      // lists: a same-project relation reads plain, no marker by its title.
-      const project =
-        related.task.projectId && related.task.projectId !== task.projectId
-          ? projectsById.get(related.task.projectId)
-          : undefined;
-      return {
-        key: taskRelationshipDedupeKey(
+    const projectsById = new Map(this._display.projects().map((p) => [p.id, p]));
+    return this._display
+      .relatedTasksForTask(task.id)()
+      .map((related) => {
+        // Whether this task stores a copy of the displayed fact, read from this
+        // end's perspective (`holdsFact`). Matching on the reading from this end
+        // (rather than rebuilding the holder's form) also finds a copy a
+        // pre-canonicalization build left on the higher-ID end. Stored ids
+        // resolve through the vocabulary, so a copy created before its type was
+        // merged into a collision winner still counts as this fact.
+        const isStoredHere = holdsFact(
+          task.relationships,
           related.task.id,
-          related.typeId,
-          related.isReversed,
-        ),
-        related,
-        isStoredHere,
-        label: related.label,
-        typeId: related.typeId,
-        isReversed: related.isReversed,
-        project,
-      };
-    });
+          related,
+          this._typesById(),
+          true,
+        );
+        // The icon marks a different project, like the related rows in task
+        // lists: a same-project relation reads plain, no marker by its title.
+        const project =
+          related.task.projectId && related.task.projectId !== task.projectId
+            ? projectsById.get(related.task.projectId)
+            : undefined;
+        return {
+          key: taskRelationshipDedupeKey(
+            related.task.id,
+            related.typeId,
+            related.isReversed,
+          ),
+          related,
+          isStoredHere,
+          label: related.label,
+          typeId: related.typeId,
+          isReversed: related.isReversed,
+          project,
+        };
+      });
   });
 
   onTypeChange(event: Event): void {

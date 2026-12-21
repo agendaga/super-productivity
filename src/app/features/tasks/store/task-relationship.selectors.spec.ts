@@ -1,9 +1,7 @@
+import { getRelatedTasks } from '../task-relationship.util';
 import { TaskState, Task, TaskRelationship } from '../task.model';
 import { createMockTask } from '../../../root-store/meta/task-shared-meta-reducers/test-utils';
-import {
-  selectRelatedTasks,
-  selectRelationshipTypeUsageByTypeId,
-} from './task-relationship.selectors';
+import { selectRelationshipTypeUsageByTypeId } from './task-relationship.selectors';
 import { buildTaskRelationshipTypeVocabulary } from '../../task-relationship-type/task-relationship-type.vocabulary';
 import { TaskRelationshipType } from '../../task-relationship-type/task-relationship-type.model';
 import { BLOCKING_TASK_RELATIONSHIP_TYPE } from '../../task-relationship-type/task-relationship-type.const';
@@ -51,11 +49,13 @@ const rel = (
 });
 
 const read = (state: TaskState, taskId: string): [string, string, boolean][] =>
-  selectRelatedTasks
-    .projector(state, VOCABULARY, { taskId })
-    .map((related) => [related.task.id, related.typeId, related.isReversed]);
+  getRelatedTasks(state, VOCABULARY.typeByTypeId, taskId).map((related) => [
+    related.task.id,
+    related.typeId,
+    related.isReversed,
+  ]);
 
-describe('selectRelatedTasks', () => {
+describe('getRelatedTasks', () => {
   it('reads an outgoing relationship with the forward label', () => {
     const state = stateOf([task('a', [rel('b', 'blocks')]), task('b')]);
 
@@ -156,7 +156,7 @@ describe('selectRelatedTasks', () => {
     const vocabulary = buildTaskRelationshipTypeVocabulary([older, newer]);
     const state = stateOf([task('a', [rel('b', 'older')]), task('b')]);
 
-    const [related] = selectRelatedTasks.projector(state, vocabulary, { taskId: 'a' });
+    const [related] = getRelatedTasks(state, vocabulary.typeByTypeId, 'a');
 
     expect(related.typeId).toBe('newer');
     expect(related.isReversed).toBe(false);
@@ -169,7 +169,7 @@ describe('selectRelatedTasks', () => {
     const source = task('a', [rel('old', 'blocks')]);
     const state = stateOf([source]);
 
-    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
+    expect(getRelatedTasks(state, VOCABULARY.typeByTypeId, 'a')).toEqual([]);
     expect(source.relationships).toEqual([rel('old', 'blocks')]);
   });
 
@@ -180,8 +180,8 @@ describe('selectRelatedTasks', () => {
       task('parent', undefined, { subTaskIds: ['b'] }),
     ]);
 
-    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
-    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'b' })).toEqual([]);
+    expect(getRelatedTasks(state, VOCABULARY.typeByTypeId, 'a')).toEqual([]);
+    expect(getRelatedTasks(state, VOCABULARY.typeByTypeId, 'b')).toEqual([]);
     expect(state.entities.a?.relationships).toEqual([rel('b', 'blocks')]);
   });
 
@@ -208,11 +208,11 @@ describe('selectRelatedTasks', () => {
       'my-type': { id: 'my-type', forwardLabel: 'depends on', modified: 1 },
     };
 
-    const labels = selectRelatedTasks
-      .projector(state, buildTaskRelationshipTypeVocabulary(Object.values(types)), {
-        taskId: 'a',
-      })
-      .map((related) => related.label);
+    const labels = getRelatedTasks(
+      state,
+      buildTaskRelationshipTypeVocabulary(Object.values(types)).typeByTypeId,
+      'a',
+    ).map((related) => related.label);
 
     expect(labels[0].key).toBeTruthy();
     expect(labels[0].text).toBeUndefined();
@@ -222,7 +222,7 @@ describe('selectRelatedTasks', () => {
   it('returns nothing for a task that is not in the state', () => {
     const state = stateOf([task('b', [rel('a', 'blocks')])]);
 
-    expect(selectRelatedTasks.projector(state, VOCABULARY, { taskId: 'a' })).toEqual([]);
+    expect(getRelatedTasks(state, VOCABULARY.typeByTypeId, 'a')).toEqual([]);
   });
 });
 

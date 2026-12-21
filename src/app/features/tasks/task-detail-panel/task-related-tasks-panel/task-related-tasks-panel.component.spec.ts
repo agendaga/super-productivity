@@ -9,7 +9,8 @@ import { TaskService } from '../../task.service';
 import { Task, TaskRelationship, TaskState } from '../../task.model';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import { selectAllTasks } from '../../store/task.selectors';
-import { selectRelatedTasks } from '../../store/task-relationship.selectors';
+import { selectAppFeaturesConfig } from '../../../config/store/global-config.reducer';
+import { selectTaskFeatureState } from '../../store/task.selectors';
 import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
@@ -76,22 +77,15 @@ describe('TaskRelatedTasksPanelComponent', () => {
   ): Promise<void> => {
     const taskState = stateOf(tasks);
     const mockStore = {
-      selectSignal: (selector: unknown) =>
-        selector === selectTaskRelationshipTypeVocabulary
-          ? signal(VOCABULARY)
-          : signal(undefined),
-      select: (selector: unknown, props?: { taskId: string }) =>
-        selector === selectAllProjects
-          ? of(projects)
-          : selector === selectAllTasks
-            ? of(tasks)
-            : of(
-                selectRelatedTasks.projector(
-                  taskState,
-                  VOCABULARY,
-                  props ?? { taskId: sourceId },
-                ),
-              ),
+      selectSignal: (selector: unknown) => {
+        if (selector === selectTaskRelationshipTypeVocabulary) return signal(VOCABULARY);
+        if (selector === selectTaskFeatureState) return signal(taskState);
+        if (selector === selectAllProjects) return signal(projects);
+        if (selector === selectAppFeaturesConfig)
+          return signal({ isRelatedTasksEnabled: true });
+        throw new Error('Unexpected selector');
+      },
+      select: (selector: unknown) => (selector === selectAllTasks ? of(tasks) : of([])),
       dispatch: () => undefined,
     };
     mockTaskService = jasmine.createSpyObj('TaskService', ['update', 'add']);

@@ -1,14 +1,6 @@
 import { createSelector } from '@ngrx/store';
-import { getRelatedTasks } from '../task-relationship.util';
 import { selectTaskFeatureState } from './task.selectors';
 import { selectTaskRelationshipTypeVocabulary } from '../../task-relationship-type/store/task-relationship-type.reducer';
-
-export const selectRelatedTasks = createSelector(
-  selectTaskFeatureState,
-  selectTaskRelationshipTypeVocabulary,
-  (taskState, vocabulary, props: { taskId: string }) =>
-    getRelatedTasks(taskState, vocabulary.typeByTypeId, props.taskId),
-);
 
 /**
  * How many stored relationships use each type, across live tasks (subtasks

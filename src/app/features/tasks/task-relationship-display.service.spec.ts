@@ -1,3 +1,4 @@
+import { selectAppFeaturesConfig } from '../config/store/global-config.reducer';
 import { signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Store } from '@ngrx/store';
@@ -21,12 +22,15 @@ const stateOf = (tasks: Task[]): TaskState => ({
 describe('TaskRelationshipDisplayService', () => {
   let taskState: WritableSignal<TaskState>;
 
+  const features = signal({ isRelatedTasksEnabled: true });
   const setup = (tasks: Task[]): TaskRelationshipDisplayService => {
+    features.set({ isRelatedTasksEnabled: true });
     taskState = signal(stateOf(tasks));
     const storeMock = {
       // Fail loudly on a new selector dependency instead of silently returning
       // an empty signal that would make the assertion pass for the wrong reason.
       selectSignal: (selector: unknown) => {
+        if (selector === selectAppFeaturesConfig) return features;
         if (selector === selectTaskFeatureState) return taskState;
         if (selector === selectAllProjects) return signal([]);
         if (selector === selectTaskRelationshipTypeVocabulary) {
@@ -40,6 +44,35 @@ describe('TaskRelationshipDisplayService', () => {
     });
     return TestBed.inject(TaskRelationshipDisplayService);
   };
+
+  it('does not traverse links before first demand or on disabled updates', () => {
+    const read = jasmine
+      .createSpy('relationships')
+      .and.returnValue([{ targetTaskId: 'b', typeId: 'blocks' }]);
+    const a = Object.defineProperty(createMockTask({ id: 'a' }), 'relationships', {
+      get: read,
+    });
+    const tasks = [a, createMockTask({ id: 'b' })];
+    const service = setup(tasks);
+    TestBed.flushEffects();
+    expect(read).not.toHaveBeenCalled();
+    features.set({ isRelatedTasksEnabled: false });
+    const links = service.relatedTasksForTask('a');
+    taskState.set(stateOf([...tasks, createMockTask({ id: 'c' })]));
+    TestBed.flushEffects();
+    expect(links()).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    features.set({ isRelatedTasksEnabled: true });
+    TestBed.flushEffects();
+    expect(links().length).toBe(1);
+    read.calls.reset();
+    features.set({ isRelatedTasksEnabled: false });
+    TestBed.flushEffects();
+    taskState.set(stateOf(tasks));
+    TestBed.flushEffects();
+    expect(read).not.toHaveBeenCalled();
+    expect(links()).toEqual([]);
+  });
 
   it('prunes the signal of a task that leaves the task state', () => {
     const a = createMockTask({ id: 'a' });
