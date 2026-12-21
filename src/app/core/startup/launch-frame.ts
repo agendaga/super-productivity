@@ -1,4 +1,5 @@
 import { LS } from '../persistence/storage-keys.const';
+import { resolveSystemSurfaceColor } from '../theme/global-theme.service';
 
 /**
  * What the launch screen in `src/index.html` needs to paint the app's frame
@@ -12,6 +13,8 @@ import { LS } from '../persistence/storage-keys.const';
 export interface LaunchFrame {
   /** Page background (body). */
   bg: string;
+  /** Resolved `--system-surface` (what the theme-color meta tracks), as hex. */
+  systemSurface: string;
   /** Text color, for the logo and tip. */
   fg: string;
   /** Theme backdrop (body::before), resolved; empty when the theme shows none. */
@@ -27,7 +30,7 @@ export type LaunchFrames = Partial<Record<'dark' | 'light', LaunchFrame>>;
 const MIN_BOTTOM_BAR = 30;
 const MAX_BOTTOM_BAR = 200;
 
-export const readLaunchFrame = (doc: Document): LaunchFrame | null => {
+export const readLaunchFrame = (doc: Document, isDark: boolean): LaunchFrame | null => {
   const win = doc.defaultView;
   const body = doc.body;
   // Only a rendered shell is a frame worth repeating (not e.g. focus mode).
@@ -47,6 +50,10 @@ export const readLaunchFrame = (doc: Document): LaunchFrame | null => {
 
   return {
     bg: bodyStyle.backgroundColor,
+    systemSurface: resolveSystemSurfaceColor(
+      bodyStyle.getPropertyValue('--system-surface'),
+      isDark,
+    ),
     fg: bodyStyle.color,
     backdrop: isBackdropShown ? before.backgroundImage : '',
     bottomBar:
@@ -60,7 +67,7 @@ export const readLaunchFrame = (doc: Document): LaunchFrame | null => {
 /** Stores the current frame for the next launch; never throws. */
 export const saveLaunchFrame = (doc: Document, isDark: boolean): void => {
   try {
-    const frame = readLaunchFrame(doc);
+    const frame = readLaunchFrame(doc, isDark);
     if (!frame) {
       return;
     }

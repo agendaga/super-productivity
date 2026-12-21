@@ -43,9 +43,10 @@ describe('launch-frame', () => {
     JSON.parse(localStorage.getItem(LS.LAUNCH_FRAME) as string);
 
   it('reads the theme colors of the rendered shell', () => {
-    expect(readLaunchFrame(doc)).toEqual(
+    expect(readLaunchFrame(doc, false)).toEqual(
       jasmine.objectContaining({
         bg: 'rgb(10, 20, 30)',
+        systemSurface: '#f8f8f7',
         fg: 'rgb(200, 210, 220)',
         bottomBar: null,
         isRtl: false,
@@ -53,16 +54,22 @@ describe('launch-frame', () => {
     );
   });
 
+  it('resolves --system-surface for the frame', () => {
+    doc.body.style.setProperty('--system-surface', 'rgb(26, 24, 22)');
+
+    expect(readLaunchFrame(doc, true)?.systemSurface).toBe('#1a1816');
+  });
+
   it('records RTL', () => {
     doc.documentElement.dir = 'rtl';
 
-    expect(readLaunchFrame(doc)?.isRtl).toBe(true);
+    expect(readLaunchFrame(doc, false)?.isRtl).toBe(true);
   });
 
   it('measures the bottom bar from the viewport bottom', () => {
     host.insertAdjacentHTML('beforeend', '<div class="mobile-bottom-nav"></div>');
 
-    expect(readLaunchFrame(doc)?.bottomBar).toBe(44);
+    expect(readLaunchFrame(doc, false)?.bottomBar).toBe(44);
   });
 
   it('ignores a bottom bar that is hidden', () => {
@@ -71,7 +78,7 @@ describe('launch-frame', () => {
       '<div class="mobile-bottom-nav" style="display: none"></div>',
     );
 
-    expect(readLaunchFrame(doc)?.bottomBar).toBeNull();
+    expect(readLaunchFrame(doc, false)?.bottomBar).toBeNull();
   });
 
   it('ignores a shell and bottom bar in the runner document', () => {
@@ -82,9 +89,9 @@ describe('launch-frame', () => {
     document.body.appendChild(foreignHost);
 
     try {
-      expect(readLaunchFrame(doc)?.bottomBar).toBeNull();
+      expect(readLaunchFrame(doc, false)?.bottomBar).toBeNull();
       host.classList.remove('app-container');
-      expect(readLaunchFrame(doc)).toBeNull();
+      expect(readLaunchFrame(doc, false)).toBeNull();
     } finally {
       foreignHost.remove();
     }
@@ -93,7 +100,7 @@ describe('launch-frame', () => {
   it('reads nothing while the shell is not rendered', () => {
     host.classList.remove('app-container');
 
-    expect(readLaunchFrame(doc)).toBeNull();
+    expect(readLaunchFrame(doc, false)).toBeNull();
   });
 
   it('stores frames per mode, keeping the other one', () => {
