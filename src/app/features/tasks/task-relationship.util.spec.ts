@@ -5,6 +5,7 @@ import {
   createRelatedTaskId,
   getBlockingTasks,
   getCanonicalTaskRelationship,
+  getRelatedTasks,
   getRelatedTasksByTaskId,
   getStoredFactReading,
   getTaskRelationshipLabel,
@@ -406,4 +407,40 @@ describe('createRelatedTaskId', () => {
       ).toBe(id);
     }
   });
+});
+
+describe('single-task relationship reads', () => {
+  const state = stateOf([
+    createMockTask({
+      id: 'a',
+      relationships: [
+        { targetTaskId: 'b', typeId: 'blocks' },
+        { targetTaskId: 'b', typeId: 'causes' },
+      ],
+    }),
+    createMockTask({
+      id: 'b',
+      relationships: [
+        { targetTaskId: 'a', typeId: 'related-to', reversed: true },
+        { targetTaskId: 'a', typeId: 'blocks', reversed: true },
+      ],
+    }),
+    createMockTask({ id: 'child', parentId: 'a' }),
+  ]);
+  it('keeps own links first, collapses mirrored copies and ignores symmetric direction', () => {
+    expect(
+      getRelatedTasks(state, TYPES, 'b').map((r) => [r.typeId, r.isReversed]),
+    ).toEqual([
+      ['related-to', false],
+      ['blocks', true],
+      ['causes', true],
+    ]);
+  });
+  for (const id of ['a', 'b', 'child', 'missing']) {
+    it('matches the full index for ' + id, () => {
+      expect(getRelatedTasks(state, TYPES, id)).toEqual(
+        getRelatedTasksByTaskId(state, TYPES).get(id) ?? [],
+      );
+    });
+  }
 });

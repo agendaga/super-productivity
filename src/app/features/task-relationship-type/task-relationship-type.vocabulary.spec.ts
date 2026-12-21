@@ -189,3 +189,16 @@ describe('buildTaskRelationshipTypeVocabulary', () => {
     expect(types).toEqual(snapshot);
   });
 });
+
+it('preserves group order when a late type bridges two existing groups', () => {
+  const vocabulary = buildTaskRelationshipTypeVocabulary([
+    type('a', 'one'),
+    type('b', 'two'),
+    type('c', 'ONE', { inverseLabel: 'one' }),
+    type('d', 'two', { inverseLabel: 'one', createdAt: 5 }),
+  ]);
+  for (const id of ['a', 'b', 'c', 'd']) {
+    expect(vocabulary.idsByGroupId.get(id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(vocabulary.winnerIdByTypeId.get(id)).toBe('d');
+  }
+});
