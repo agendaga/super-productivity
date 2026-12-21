@@ -16,7 +16,7 @@ import { WorkContextService } from '../../../work-context/work-context.service';
 import { TaskFocusService } from '../../task-focus.service';
 import { LocaleDatePipe } from 'src/app/ui/pipes/locale-date.pipe';
 import { DateAdapter } from '@angular/material/core';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import {
   selectTaskByIdWithSubTaskData,
   selectTaskFeatureState,
@@ -79,6 +79,7 @@ describe('TaskContextMenuInnerComponent', () => {
       'moveToProject',
       'remove',
       'getTasksWithSubTasksByRepeatCfgId$',
+      'setDone',
       'update',
       'setCurrentId',
       'moveToTop',
@@ -736,6 +737,47 @@ describe('TaskContextMenuInnerComponent', () => {
           .createSpy('open')
           .and.returnValue({ afterClosed: () => of(dialogResult) }));
       };
+
+      it('completes the clicked task when the answer arrives after menu teardown', fakeAsync(() => {
+        const answer = new Subject<boolean>();
+        setupBlocked(true).and.returnValue({ afterClosed: () => answer });
+        fixture.detectChanges();
+        component.contextMenuTrigger()?.openMenu();
+        fixture.detectChanges();
+        tick();
+        const buttons = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '.cdk-overlay-container button[mat-menu-item]',
+          ),
+        );
+        const done = buttons.find(
+          (button) => button.querySelector('mat-icon')?.textContent?.trim() === 'check',
+        );
+        expect(done).toBeDefined();
+        const id = component.task.id;
+        done!.click();
+        expect(answer.observed).toBeTrue();
+        flush();
+        fixture.destroy();
+        answer.next(true);
+        answer.complete();
+        expect(taskService.setDone).toHaveBeenCalledOnceWith(id);
+      }));
+
+      it('keeps the original task for a delayed won’t-do decision', () => {
+        const answer = new Subject<boolean>();
+        setupBlocked(true).and.returnValue({ afterClosed: () => answer });
+        const id = component.task.id;
+        component.setWontDo();
+        component.task = { ...component.task, id: 'other' };
+        fixture.destroy();
+        answer.next(true);
+        answer.complete();
+        expect(taskService.update).toHaveBeenCalledOnceWith(
+          id,
+          jasmine.objectContaining({ isDone: true, wontDoOn: jasmine.any(Number) }),
+        );
+      });
 
       it('prompts and does not finish the task when the user declines', () => {
         const dialogOpen = setupBlocked(false);
