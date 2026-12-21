@@ -1855,6 +1855,41 @@ describe('ConflictResolutionService', () => {
           suggestedResolution: 'manual',
         });
 
+        for (const reverse of [false, true]) {
+          it(
+            'keeps both group primaries when replacing overlapping local deletes, reverse=' +
+              reverse,
+            async () => {
+              const first = createMarkedGroupDelete('first', 'client-a', 1000);
+              const last = {
+                ...createMarkedGroupDelete('last', 'client-a', 2000),
+                entityId: 'other',
+                entityIds: ['other', SIBLING_ID],
+                payload: {
+                  actionPayload: {
+                    id: 'other',
+                    additionalIds: [SIBLING_ID],
+                    taskRelationshipTypeDeleteWins: true,
+                  },
+                  entityChanges: [],
+                },
+              };
+              await service.autoResolveConflictsLWW([
+                siblingConflict(reverse ? [last, first] : [first, last], [
+                  createSiblingRename('rename', 'client-b', 3000),
+                ]),
+              ]);
+              const replacement = getFirstMixedLocalOp();
+              expect(extractActionPayload(replacement.payload)).toEqual({
+                id: 'other',
+                additionalIds: [PRIMARY_ID, SIBLING_ID],
+                taskRelationshipTypeDeleteWins: true,
+              });
+              expect(replacement.entityIds).toEqual([PRIMARY_ID, SIBLING_ID, 'other']);
+            },
+          );
+        }
+
         it('re-emits a local marked group delete with its full sibling scope intact', async () => {
           const groupDelete = createMarkedGroupDelete(
             'local-group-delete',

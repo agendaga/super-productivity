@@ -202,6 +202,63 @@ describe('task relationship type delete-wins classifier (#17)', () => {
     expect(isMarkerDeleteWinsOperation(unmarkedGroupDelete)).toBe(false);
   });
 
+  it('excludes the winning primary and never copies envelope-only ids into replay', () => {
+    const earlier = typeDelete(
+      { entityId: 'b', entityIds: ['b', 'type-a', 'envelope-only'], timestamp: 1 },
+      {
+        id: 'b',
+        additionalIds: ['type-a'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+    const replacement = mergeMarkedDeleteWinsOps([
+      earlier,
+      typeDelete({ timestamp: 2 }),
+    ])!;
+    expect(extractActionPayload(replacement.payload)).toEqual({
+      id: 'type-a',
+      additionalIds: ['b'],
+      [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+    });
+  });
+
+  for (const siblings of [[], ['d']]) {
+    it(
+      'preserves both delete payloads when the second group has ' +
+        siblings.length +
+        ' siblings',
+      () => {
+        const group = (
+          id: string,
+          additionalIds: string[],
+          timestamp: number,
+        ): Operation =>
+          typeDelete(
+            { id, entityId: id, entityIds: [id, ...additionalIds], timestamp },
+            {
+              id,
+              additionalIds,
+              [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+            },
+          );
+        const first = group('a', ['b'], 1000);
+        const last = group('c', siblings, 2000);
+        for (const ops of [
+          [first, last],
+          [last, first],
+        ]) {
+          const merged = mergeMarkedDeleteWinsOps(ops)!;
+          expect(extractActionPayload(merged.payload)).toEqual({
+            id: 'c',
+            additionalIds: ['a', 'b', ...siblings],
+            [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+          });
+          expect(merged.entityIds).toEqual(['a', 'b', 'c', ...siblings]);
+        }
+      },
+    );
+  }
+
   it('unions the collision-group footprints of same-entity marked deletes (two tabs)', () => {
     // Two tabs share one op log (web build). Each computed its cascade
     // footprint from what it had read at dispatch time, so each delete knows a

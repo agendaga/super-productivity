@@ -155,16 +155,9 @@ export const mergeMarkedDeleteWinsOps = (
     // carries the UNION of their `entityIds`, or the sibling only an earlier
     // delete knew survives on a client that receives just the replacement.
     //
-    // Their payloads are not identical either: a relationship-type delete
-    // rides its label-collision group in `additionalIds`
-    // (`deleteTaskRelationshipType`), and the replay reducers remove rows by
-    // `action.additionalIds` (`relationshipTypeSharedMetaReducer`,
-    // `task-relationship-type.reducer`), while tag deletes carry none. The
-    // replacement therefore also carries the UNION of every delete's
-    // `additionalIds`, matching the widened footprint — else the sibling only
-    // an earlier delete's payload knew survives on a client that receives just
-    // the replacement. Deletes without the field contribute nothing, so a
-    // merge over sibling-less deletes still widens the footprint only.
+    // A shared sibling can group deletes with different primaries. Replay
+    // reads the payload, so include every authenticated primary as well as
+    // the siblings. Never promote plaintext envelope ids into the payload.
     const markerDeletes = localOps.filter(isMarkerDeleteWinsOperation);
     let latest: Operation | undefined;
     for (const op of markerDeletes) {
@@ -175,18 +168,24 @@ export const mergeMarkedDeleteWinsOps = (
     for (const op of markerDeletes) {
       for (const id of getOpEntityIds(op)) entityIds.add(id);
     }
-    const additionalIds = unionPayloadArrayIds(markerDeletes, 'additionalIds');
+    const additionalIds = new Set(unionPayloadArrayIds(markerDeletes, 'additionalIds'));
+    for (const op of markerDeletes) {
+      const id = extractActionPayload(op.payload)['id'];
+      if (typeof id === 'string') additionalIds.add(id);
+    }
+    const primary = extractActionPayload(latest.payload)['id'];
+    if (typeof primary === 'string') additionalIds.delete(primary);
     // Keep the single-entity wire shape: `entityIds: [id]` beside `entityId`
     // is exactly the "both declarations" shape `getOpEntityIds` calls
     // legacy/malformed, and a plain tag delete never carried it.
     if (entityIds.size <= 1) return latest;
     const sortedEntityIds = [...entityIds].sort(compareIds);
-    if (additionalIds.length === 0) {
+    if (additionalIds.size === 0) {
       return { ...latest, entityIds: sortedEntityIds };
     }
     return {
       ...mergeOpActionPayload(latest, {
-        additionalIds: additionalIds.sort(compareIds),
+        additionalIds: [...additionalIds].sort(compareIds),
       }),
       entityIds: sortedEntityIds,
     };
