@@ -26,13 +26,7 @@ export const adapter: EntityAdapter<TaskRelationshipType> =
 export const selectTaskRelationshipTypeFeatureState =
   createFeatureSelector<TaskRelationshipTypeState>(TASK_RELATIONSHIP_TYPE_FEATURE_NAME);
 
-export const { selectIds, selectEntities, selectAll, selectTotal } =
-  adapter.getSelectors();
-
-export const selectAllTaskRelationshipTypes = createSelector(
-  selectTaskRelationshipTypeFeatureState,
-  selectAll,
-);
+export const { selectEntities } = adapter.getSelectors();
 
 export const selectTaskRelationshipTypeEntities = createSelector(
   selectTaskRelationshipTypeFeatureState,

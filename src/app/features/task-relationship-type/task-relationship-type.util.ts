@@ -9,7 +9,7 @@ export interface TaskRelationshipTypeDraft {
 }
 
 /** Trims and collapses internal whitespace: the raw text a user typed. */
-const collapseLabelWhitespace = (label: string): string =>
+export const cleanTaskRelationshipTypeLabel = (label: string): string =>
   label.trim().replace(/\s+/g, ' ');
 
 /**
@@ -18,22 +18,7 @@ const collapseLabelWhitespace = (label: string): string =>
  * label. Stored labels keep the user's capitalization.
  */
 export const normalizeTaskRelationshipTypeLabel = (label: string): string =>
-  collapseLabelWhitespace(label).toLowerCase();
-
-/** The label a user typed, ready to store: trimmed and single-spaced. */
-export const cleanTaskRelationshipTypeLabel = (label: string): string =>
-  collapseLabelWhitespace(label);
-
-/**
- * Ties break by id in JavaScript code-unit order — NOT locale-aware — so every
- * replica orders (and derives) identically regardless of locale. Shared by the
- * display sort and the label-collision winner selection in
- * `task-relationship-type.vocabulary.ts`.
- */
-export const compareTaskRelationshipTypeId = (
-  a: { id: string },
-  b: { id: string },
-): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  cleanTaskRelationshipTypeLabel(label).toLowerCase();
 
 /**
  * Sort key shared by every view that orders relationship types (settings list,
@@ -52,7 +37,9 @@ export const compareTaskRelationshipTypes = (
     Number(b.id === BLOCKING_TASK_RELATIONSHIP_TYPE_ID) -
     Number(a.id === BLOCKING_TASK_RELATIONSHIP_TYPE_ID);
   if (byBuiltInKind) return byBuiltInKind;
-  return (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
+  return (
+    (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
 };
 
 /**

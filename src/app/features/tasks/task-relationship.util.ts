@@ -43,41 +43,27 @@ export interface TaskRelationshipPickerOption {
   label: TaskRelationshipLabel;
 }
 
-/**
- * The translation keys of the built-in blocking labels. User types, including
- * the legacy defaults a pre-release build seeded, render their stored label
- * verbatim: only a label the app still owns is translated.
- */
-const DEFAULT_LABEL_KEYS: Readonly<
-  Record<string, { forward: string; inverse?: string }>
-> = {
-  [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: {
-    forward: T.F.TASK.RELATED_TASKS.TYPE_BLOCKS,
-    inverse: T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY,
-  },
-};
-
 const LEGACY_INVERSE_LABELS: ReadonlySet<string> = new Set(['blocked by', 'caused by']);
 
 export const getTaskRelationshipLabel = (
   type: TaskRelationshipType,
   isReversed: boolean,
 ): TaskRelationshipLabel => {
-  const isInverse = isReversed && !!type.inverseLabel;
-  const label = isInverse ? (type.inverseLabel as string) : type.forwardLabel;
-
-  const keys = DEFAULT_LABEL_KEYS[type.id];
-  const key = isInverse ? keys?.inverse : keys?.forward;
-  // `DEFAULT_LABEL_KEYS` only holds the built-in kind, so its owned labels are
-  // the seeded defaults to compare against: translate while unedited, render
-  // verbatim once renamed.
-  const defaultLabel = isInverse
-    ? BLOCKING_TASK_RELATIONSHIP_TYPE.inverseLabel
-    : BLOCKING_TASK_RELATIONSHIP_TYPE.forwardLabel;
-  if (key && defaultLabel === label) {
-    return { key };
+  const field = isReversed && type.inverseLabel ? 'inverseLabel' : 'forwardLabel';
+  const label = type[field] ?? type.forwardLabel;
+  // Only the unchanged built-in labels are translated.
+  if (
+    type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID ||
+    label !== BLOCKING_TASK_RELATIONSHIP_TYPE[field]
+  ) {
+    return { text: label };
   }
-  return { text: label };
+  return {
+    key:
+      field === 'inverseLabel'
+        ? T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY
+        : T.F.TASK.RELATED_TASKS.TYPE_BLOCKS,
+  };
 };
 
 export const buildTaskRelationshipPickerOptions = (
@@ -87,52 +73,21 @@ export const buildTaskRelationshipPickerOptions = (
   types
     .filter((type) => isIncludeBlocking || type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE_ID)
     .sort(compareTaskRelationshipTypes)
-    .flatMap((type) => {
-      const forward: TaskRelationshipPickerOption = {
-        key: `${type.id}:f`,
+    .flatMap((type) =>
+      (type.inverseLabel ? [false, true] : [false]).map((isReversed) => ({
+        key: `${type.id}:${isReversed ? 'r' : 'f'}`,
         typeId: type.id,
-        isReversed: false,
-        label: getTaskRelationshipLabel(type, false),
-      };
-      if (!type.inverseLabel) return [forward];
-      return [
-        forward,
-        {
-          key: `${type.id}:r`,
-          typeId: type.id,
-          isReversed: true,
-          label: getTaskRelationshipLabel(type, true),
-        },
-      ];
-    });
+        isReversed,
+        label: getTaskRelationshipLabel(type, isReversed),
+      })),
+    );
 
-/** Whether the task holding `relationship` reads the type's inverse label. */
-export const getHolderRelationshipReading = (
-  relationship: TaskRelationship,
-  isDirected: boolean,
-): boolean => isDirected && relationship.reversed === true;
-
-/** Flips a reading for the other endpoint; a symmetric type has only one. */
-export const getOtherEndpointReading = (
-  isDirected: boolean,
-  isReversed: boolean,
-): boolean => (isDirected ? !isReversed : false);
-
-/**
- * Whether a relationship reads the type's inverse label from `viewer`.
- * `reversed` is stored relative to the task holding the copy, so the endpoint
- * reading the same copy gets the opposite reading.
- */
+// Directed links read the opposite way at the endpoint without the stored copy.
 const readsInverse = (
   viewerHoldsCopy: boolean,
   relationship: TaskRelationship,
   isDirected: boolean,
-): boolean => {
-  const holderReading = getHolderRelationshipReading(relationship, isDirected);
-  return viewerHoldsCopy
-    ? holderReading
-    : getOtherEndpointReading(isDirected, holderReading);
-};
+): boolean => isDirected && (relationship.reversed === true) === viewerHoldsCopy;
 
 /** A fact as one endpoint reads it: the vocabulary id to compare and the reading. */
 export interface TaskRelationshipFact {
@@ -192,39 +147,6 @@ export const holdsFact = (
   );
 
 /**
- * Resolves one scanned endpoint pair into a `RelatedTask`, applying the
- * display rules both related-task views share. Unknown type ids (deleted type,
- * or a type from a newer client) are not displayed, but the stored
- * relationship is kept. A merged type resolves to its group's winner, so
- * `type.id` is the vocabulary id to show and dedupe. Duplicates collapse by
- * `taskRelationshipDedupeKey` against `seen`, which tracks the keys already
- * shown to the viewer, so the first scan pass to produce a key wins. Returns
- * `undefined` when the pair is not displayed.
- */
-const toRelatedTask = (
-  viewerTaskId: string,
-  relatedTask: Task,
-  relationship: TaskRelationship,
-  viewerHoldsCopy: boolean,
-  types: TaskRelationshipTypeLookup,
-  seen: Set<string>,
-): RelatedTask | undefined => {
-  if (viewerTaskId === relatedTask.id) return undefined;
-  const type = types[relationship.typeId];
-  if (!type) return undefined;
-  const isReversed = readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel);
-  const key = taskRelationshipDedupeKey(relatedTask.id, type.id, isReversed);
-  if (seen.has(key)) return undefined;
-  seen.add(key);
-  return {
-    task: relatedTask,
-    typeId: type.id,
-    isReversed,
-    label: getTaskRelationshipLabel(type, isReversed),
-  };
-};
-
-/**
  * Walks every live task's stored relationships from both endpoints' view, in
  * two passes over the task state: pass one reads each relationship from the
  * holder's copy (the viewer holds what it stores), pass two from the target's
@@ -267,37 +189,32 @@ const forEachStoredRelationshipPair = (
 export const getRelatedTasksByTaskId = (
   taskState: TaskState,
   types: TaskRelationshipTypeLookup,
+  onlyTaskId?: string,
 ): Map<string, RelatedTask[]> => {
-  const relatedTasksByTaskId = new Map<string, RelatedTask[]>();
-  const seenByTaskId = new Map<string, Set<string>>();
+  const rows = new Map<string, RelatedTask[]>();
+  const seen = new Map<string, Set<string>>();
+  forEachStoredRelationshipPair(taskState, (viewer, task, relationship, holdsCopy) => {
+    if (onlyTaskId !== undefined && viewer !== onlyTaskId) return;
+    const type = types[relationship.typeId];
+    if (!type || viewer === task.id) return;
 
-  forEachStoredRelationshipPair(
-    taskState,
-    (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) => {
-      let seen = seenByTaskId.get(viewerTaskId);
-      if (!seen) {
-        seen = new Set();
-        seenByTaskId.set(viewerTaskId, seen);
-      }
-      const related = toRelatedTask(
-        viewerTaskId,
-        relatedTask,
-        relationship,
-        viewerHoldsCopy,
-        types,
-        seen,
-      );
-      if (!related) return;
-      let relatedTasks = relatedTasksByTaskId.get(viewerTaskId);
-      if (!relatedTasks) {
-        relatedTasks = [];
-        relatedTasksByTaskId.set(viewerTaskId, relatedTasks);
-      }
-      relatedTasks.push(related);
-    },
-  );
-
-  return relatedTasksByTaskId;
+    // Merged types use the winner id. The viewer's own copies win ties.
+    const isReversed = readsInverse(holdsCopy, relationship, !!type.inverseLabel);
+    const key = taskRelationshipDedupeKey(task.id, type.id, isReversed);
+    const keys = seen.get(viewer) ?? new Set<string>();
+    if (keys.has(key)) return;
+    keys.add(key);
+    seen.set(viewer, keys);
+    const related = rows.get(viewer) ?? [];
+    related.push({
+      task,
+      typeId: type.id,
+      isReversed,
+      label: getTaskRelationshipLabel(type, isReversed),
+    });
+    rows.set(viewer, related);
+  });
+  return rows;
 };
 
 type TaskRelationshipEndpoint = Pick<Task, 'id'> & {
@@ -530,28 +447,7 @@ export const getRelatedTasks = (
   const source = taskState.entities[taskId];
   if (!source || source.parentId) return [];
 
-  const result: RelatedTask[] = [];
-  const seen = new Set<string>();
-  forEachStoredRelationshipPair(
-    taskState,
-    (viewerTaskId, relatedTask, relationship, viewerHoldsCopy) => {
-      // Only this task's own copies (pass one) and the copies other tasks hold
-      // about it (pass two) are displayed; the rest of the scan is skipped
-      // per pair, so no per-viewer container beyond `result` is built.
-      if (viewerTaskId !== taskId) return;
-      const related = toRelatedTask(
-        viewerTaskId,
-        relatedTask,
-        relationship,
-        viewerHoldsCopy,
-        types,
-        seen,
-      );
-      if (related) result.push(related);
-    },
-  );
-
-  return result;
+  return getRelatedTasksByTaskId(taskState, types, taskId).get(taskId) ?? [];
 };
 
 /** The only type the blocking rule reads, as the relationship scan takes it. */
@@ -559,40 +455,15 @@ const BLOCKING_TYPE_LOOKUP: TaskRelationshipTypeLookup = {
   [BLOCKING_TASK_RELATIONSHIP_TYPE_ID]: BLOCKING_TASK_RELATIONSHIP_TYPE,
 };
 
-/**
- * Open tasks that block `taskId`. A blocked-by reading is the inverse of the
- * built-in kind, so this reuses the same direction resolution as the panel:
- * a relationship stored on either endpoint produces the same answer, and only
- * the stored type id (never a label) decides what counts as blocking.
- *
- * The result is derived from task state on every call: nothing about being
- * blocked is persisted, so no op, conflict or replay path is involved. A
- * completed blocker does not block; "won't do" also sets `isDone`, so it stops
- * blocking too.
- */
-export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] =>
-  getRelatedTasks(taskState, BLOCKING_TYPE_LOOKUP, taskId)
-    .filter(
-      (related) =>
-        related.typeId === BLOCKING_TASK_RELATIONSHIP_TYPE_ID &&
-        related.isReversed &&
-        !related.task.isDone,
-    )
-    .map((related) => related.task);
+/** A single completion uses the same direction and deduplication rules as a batch. */
+export const getBlockingTasks = (taskState: TaskState, taskId: string): Task[] => {
+  const source = taskState.entities[taskId];
+  return source && !source.parentId ? getBlockingTasksForMany(taskState, [taskId]) : [];
+};
 
 /**
- * The open tasks blocking any of `taskIds`, resolved in one pass over the
- * task state and merged: each blocker appears once, and a blocker that is
- * itself requested is left out — completing a blocker and its blocked task
- * together is one intent, so a batch must not warn about its own members.
- * A completion confirming many tasks at once reads through this instead of
- * looping `getBlockingTasks` per id, which rescanned all tasks each time.
- *
- * Direction resolution is the same single point the per-task read goes
- * through (`getStoredFactReading`, as `getRelatedTasks`/`toRelatedTask` use
- * it): a relationship stored on either endpoint gives the same answer, only
- * the stored type id decides what counts as blocking, a completed blocker
- * does not block, and subtask pairs never appear (the pair scan skips them).
+ * Collect open blockers once in scan order. A batch never warns about its
+ * own members, even if they block one another.
  */
 export const getBlockingTasksForMany = (
   taskState: TaskState,
@@ -615,8 +486,6 @@ export const getBlockingTasksForMany = (
         !fact.isReversed ||
         relatedTask.isDone ||
         requestedIds.has(relatedTask.id) ||
-        // A task blocking itself cannot exist, but mirror the display rule.
-        relatedTask.id === viewerTaskId ||
         blockersById.has(relatedTask.id)
       ) {
         return;

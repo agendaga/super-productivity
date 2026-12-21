@@ -1,7 +1,7 @@
 import { TaskRelationshipType } from './task-relationship-type.model';
 import { BLOCKING_TASK_RELATIONSHIP_TYPE } from './task-relationship-type.const';
 import {
-  compareTaskRelationshipTypeId,
+  compareTaskRelationshipTypes,
   normalizeTaskRelationshipTypeLabel,
   sortTaskRelationshipTypes,
 } from './task-relationship-type.util';
@@ -23,18 +23,6 @@ export interface TaskRelationshipTypeVocabulary {
   idsByGroupId: ReadonlyMap<string, readonly string[]>;
 }
 
-/**
- * Orders records for winner selection. `createdAt` is part of the definition
- * payload and survives the LWW path unchanged, so every replica holds the same
- * value per id. `modified` cannot be used: the LWW reducer re-stamps it with the
- * local application time on each device, which would let two devices pick
- * different winners for one label group. The id tie-break is the shared
- * code-unit comparison (`compareTaskRelationshipTypeId`), so it is identical
- * everywhere too.
- */
-const compareTypeIdentity = (a: TaskRelationshipType, b: TaskRelationshipType): number =>
-  (a.createdAt ?? 0) - (b.createdAt ?? 0) || compareTaskRelationshipTypeId(a, b);
-
 export const buildTaskRelationshipTypeVocabulary = (
   storedTypes: readonly TaskRelationshipType[],
 ): TaskRelationshipTypeVocabulary => {
@@ -42,50 +30,35 @@ export const buildTaskRelationshipTypeVocabulary = (
   const types = storedTypes.filter(
     (type) => type.id !== BLOCKING_TASK_RELATIONSHIP_TYPE.id,
   );
+  // Each normalized label needs only one representative. Link matching
+  // records as we encounter them, including bridges across label groups.
   const parent = new Map<string, string>();
   const find = (id: string): string => {
-    let root = id;
-    while (parent.get(root) !== root) {
-      const next = parent.get(root);
-      if (!next) break;
-      root = next;
-    }
-    // Path compression keeps repeated lookups cheap for long collision chains.
+    // Halve the remaining path at each step, without recursive calls.
     let current = id;
-    while (current !== root) {
-      const next = parent.get(current);
-      if (!next) break;
-      parent.set(current, root);
-      current = next;
+    let next = parent.get(current);
+    while (next !== undefined) {
+      const ancestor = parent.get(next) ?? next;
+      parent.set(current, ancestor);
+      current = ancestor;
+      next = parent.get(current);
     }
-    return root;
+    return current;
   };
-  const union = (a: string, b: string): void => {
-    const rootA = find(a);
-    const rootB = find(b);
-    if (rootA !== rootB) parent.set(rootB, rootA);
-  };
-
-  for (const type of types) parent.set(type.id, type.id);
-
-  const idsByLabel = new Map<string, string[]>();
+  const firstByLabel = new Map<string, string>();
   for (const type of types) {
     for (const label of [type.forwardLabel, type.inverseLabel]) {
       if (label === undefined) continue;
       const normalized = normalizeTaskRelationshipTypeLabel(label);
       if (!normalized) continue;
-      const ids = idsByLabel.get(normalized);
-      if (ids) {
-        ids.push(type.id);
+      const first = firstByLabel.get(normalized);
+      if (first === undefined) {
+        firstByLabel.set(normalized, type.id);
       } else {
-        idsByLabel.set(normalized, [type.id]);
+        const root = find(type.id);
+        const other = find(first);
+        if (root !== other) parent.set(root, other);
       }
-    }
-  }
-
-  for (const ids of idsByLabel.values()) {
-    for (let index = 1; index < ids.length; index++) {
-      union(ids[0], ids[index]);
     }
   }
 
@@ -106,8 +79,9 @@ export const buildTaskRelationshipTypeVocabulary = (
   const winners: TaskRelationshipType[] = [];
 
   for (const members of membersByRoot.values()) {
+    // With the built-in excluded, picker order compares creation time then id.
     const winner = members.reduce((best, candidate) =>
-      compareTypeIdentity(candidate, best) > 0 ? candidate : best,
+      compareTaskRelationshipTypes(candidate, best) > 0 ? candidate : best,
     );
     const ids = members.map((member) => member.id);
     winners.push(winner);
@@ -118,19 +92,14 @@ export const buildTaskRelationshipTypeVocabulary = (
     }
   }
 
+  const builtIn = BLOCKING_TASK_RELATIONSHIP_TYPE;
+  typeByTypeId[builtIn.id] = builtIn;
+  winnerIdByTypeId.set(builtIn.id, builtIn.id);
+  idsByGroupId.set(builtIn.id, [builtIn.id]);
   return {
-    types: [BLOCKING_TASK_RELATIONSHIP_TYPE, ...sortTaskRelationshipTypes(winners)],
-    typeByTypeId: {
-      ...typeByTypeId,
-      [BLOCKING_TASK_RELATIONSHIP_TYPE.id]: BLOCKING_TASK_RELATIONSHIP_TYPE,
-    },
-    winnerIdByTypeId: new Map([
-      ...winnerIdByTypeId,
-      [BLOCKING_TASK_RELATIONSHIP_TYPE.id, BLOCKING_TASK_RELATIONSHIP_TYPE.id],
-    ]),
-    idsByGroupId: new Map([
-      ...idsByGroupId,
-      [BLOCKING_TASK_RELATIONSHIP_TYPE.id, [BLOCKING_TASK_RELATIONSHIP_TYPE.id]],
-    ]),
+    types: [builtIn, ...sortTaskRelationshipTypes(winners)],
+    typeByTypeId: { ...typeByTypeId },
+    winnerIdByTypeId,
+    idsByGroupId,
   };
 };
