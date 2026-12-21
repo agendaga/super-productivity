@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { FormsModule, ReactiveFormsModule, UntypedFormControl } from '@angular/forms';
 import { Task } from '../task.model';
-import { combineLatest, Observable } from 'rxjs';
+import { combineLatest } from 'rxjs';
 import { startWith, switchMap } from 'rxjs/operators';
 import { T } from '../../../t.const';
 import { WorkContextService } from '../../work-context/work-context.service';
@@ -101,13 +101,27 @@ export class SelectTaskComponent {
       toObservable(this.isIncludeDoneTasks),
       toObservable(this.isIncludeParentTasks),
     ]).pipe(
-      switchMap(([isLimitToProject, isIncludeDoneTasks, isIncludeParentTasks]) =>
-        this._selectPickableTasks(
-          isLimitToProject,
-          isIncludeDoneTasks,
-          isIncludeParentTasks,
-        ),
-      ),
+      switchMap(([limitToProject, includeDone, includeParents]) => {
+        if (limitToProject && !includeParents) {
+          return includeDone
+            ? this._workContextService.trackableTasksForActiveContext$
+            : this._workContextService.startableTasksForActiveContext$;
+        }
+        if (limitToProject) {
+          return this._store.select(
+            includeDone
+              ? selectTrackableTasksWithParentsForActiveContext
+              : selectStartableTasksWithParentsForActiveContext,
+          );
+        }
+        const trackable = includeParents
+          ? selectTrackableTasksWithParentsActiveContextFirst
+          : selectTrackableTasksActiveContextFirst;
+        const startable = includeParents
+          ? selectStartableTasksWithParentsActiveContextFirst
+          : selectStartableTasksActiveContextFirst;
+        return this._store.select(includeDone ? trackable : startable);
+      }),
     ),
     { initialValue: [] as Task[] },
   );
@@ -193,41 +207,9 @@ export class SelectTaskComponent {
     });
   }
 
-  private _selectPickableTasks(
-    isLimitToProject: boolean,
-    isIncludeDoneTasks: boolean,
-    isIncludeParentTasks: boolean,
-  ): Observable<Task[]> {
-    if (isLimitToProject) {
-      if (isIncludeParentTasks) {
-        return this._store.select(
-          isIncludeDoneTasks
-            ? selectTrackableTasksWithParentsForActiveContext
-            : selectStartableTasksWithParentsForActiveContext,
-        );
-      }
-      return isIncludeDoneTasks
-        ? this._workContextService.trackableTasksForActiveContext$
-        : this._workContextService.startableTasksForActiveContext$;
-    }
-    if (isIncludeParentTasks) {
-      return this._store.select(
-        isIncludeDoneTasks
-          ? selectTrackableTasksWithParentsActiveContextFirst
-          : selectStartableTasksWithParentsActiveContextFirst,
-      );
-    }
-    return this._store.select(
-      isIncludeDoneTasks
-        ? selectTrackableTasksActiveContextFirst
-        : selectStartableTasksActiveContextFirst,
-    );
-  }
-
   // Excluded tasks are never listed, so Enter must check them separately to avoid
   // creating a duplicate of one.
-  private _hasExcludedTaskTitled(title: string): boolean {
-    const normalized = title.toLowerCase();
+  private _hasExcludedTaskTitled(normalized: string): boolean {
     return this._tasks().some(
       (task) =>
         this._excludedIds().has(task.id) &&
@@ -280,7 +262,7 @@ export class SelectTaskComponent {
     if (
       !typed?.title ||
       this.filteredTasks().length > 0 ||
-      this._hasExcludedTaskTitled(typed.title)
+      this._hasExcludedTaskTitled(typed.searchTerm)
     ) {
       return;
     }

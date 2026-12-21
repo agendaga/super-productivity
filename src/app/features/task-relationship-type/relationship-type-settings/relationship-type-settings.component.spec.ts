@@ -187,6 +187,25 @@ describe('RelationshipTypeSettingsComponent', () => {
     expect(texts).toEqual(['related to', 'custom']);
   });
 
+  it('renders both user labels literally and confirms deletion with the forward label', async () => {
+    const { fixture, dialogOpen } = await setup({
+      types: [
+        { id: 'user', forwardLabel: 'blocks', inverseLabel: 'blocked by', modified: 0 },
+      ],
+    });
+    const row: HTMLElement = fixture.nativeElement.querySelector('[data-type-id="user"]');
+    expect(row.querySelector('.relationship-types__label')?.textContent?.trim()).toBe(
+      'blocks',
+    );
+    expect(row.querySelector('.relationship-types__inverse')?.textContent?.trim()).toBe(
+      'blocked by',
+    );
+    row.querySelector<HTMLButtonElement>('.relationship-types__delete')?.click();
+    expect(dialogOpen.calls.mostRecent().args[1].data.translateParams).toEqual({
+      label: 'blocks',
+    });
+  });
+
   it('shows the built-in blocking toggle, on by default', async () => {
     const { fixture, updateSection } = await setup();
 

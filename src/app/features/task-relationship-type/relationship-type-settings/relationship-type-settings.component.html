@@ -22,31 +22,23 @@
   </p>
 
   <ul class="relationship-types">
-    @for (row of typeRows(); track row.type.id) {
+    @for (type of types(); track type.id) {
       <li
         class="relationship-types__item"
-        [attr.data-type-id]="row.type.id"
+        [attr.data-type-id]="type.id"
       >
         <div class="relationship-types__labels">
           <span class="relationship-types__label">
-            @if (row.forward.key) {
-              {{ row.forward.key | translate }}
-            } @else {
-              {{ row.forward.text }}
-            }
+            {{ type.forwardLabel }}
           </span>
-          @if (row.type.inverseLabel) {
+          @if (type.inverseLabel) {
             <span class="relationship-types__inverse">
-              @if (row.inverse.key) {
-                {{ row.inverse.key | translate }}
-              } @else {
-                {{ row.inverse.text }}
-              }
+              {{ type.inverseLabel }}
             </span>
           }
         </div>
 
-        @if (row.usage; as count) {
+        @if (usageByTypeId().get(type.id); as count) {
           <span class="relationship-types__usage">
             {{
               (count === 1
@@ -62,7 +54,7 @@
           mat-icon-button
           [attr.aria-label]="T.G.EDIT | translate"
           [matTooltip]="T.G.EDIT | translate"
-          (click)="editType(row.type)"
+          (click)="editType(type)"
           type="button"
         >
           <mat-icon>edit</mat-icon>
@@ -72,7 +64,7 @@
           mat-icon-button
           [attr.aria-label]="T.G.DELETE | translate"
           [matTooltip]="T.G.DELETE | translate"
-          (click)="deleteType(row.type)"
+          (click)="deleteType(type)"
           type="button"
         >
           <mat-icon>delete</mat-icon>

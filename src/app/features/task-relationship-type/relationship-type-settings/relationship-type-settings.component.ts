@@ -17,17 +17,13 @@ import { MatSlideToggle } from '@angular/material/slide-toggle';
 import { MatTooltip } from '@angular/material/tooltip';
 import { Store } from '@ngrx/store';
 import { Log } from '../../../core/log';
-import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe } from '@ngx-translate/core';
 import { T } from '../../../t.const';
 import { CollapsibleComponent } from '../../../ui/collapsible/collapsible.component';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
 import { GlobalConfigService } from '../../config/global-config.service';
 import { TaskArchiveService } from '../../archive/task-archive.service';
 import { selectRelationshipTypeUsageByTypeId } from '../../tasks/store/task-relationship.selectors';
-import {
-  getTaskRelationshipLabel,
-  TaskRelationshipLabel,
-} from '../../tasks/task-relationship.util';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import {
   BLOCKING_TASK_RELATIONSHIP_TYPE,
@@ -70,7 +66,6 @@ export class RelationshipTypeSettingsComponent implements OnInit {
   private readonly _typeService = inject(TaskRelationshipTypeService);
   private readonly _taskArchiveService = inject(TaskArchiveService);
   private readonly _globalConfigService = inject(GlobalConfigService);
-  private readonly _translate = inject(TranslateService);
   private readonly _destroyRef = inject(DestroyRef);
 
   readonly isExpanded = input(false);
@@ -105,17 +100,6 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     ),
   );
 
-  /** Per-row view model so the template reads plain values instead of calling
-   * `label()` and `usageCount()` up to five times per row. */
-  readonly typeRows = computed(() =>
-    this.types().map((type) => ({
-      type,
-      forward: getTaskRelationshipLabel(type, false),
-      inverse: getTaskRelationshipLabel(type, true),
-      usage: this.usageByTypeId().get(type.id) ?? 0,
-    })),
-  );
-
   /**
    * Validation vocabulary: the built-in kind plus EVERY stored user record,
    * winners and hidden collision losers alike. Validating against the visible
@@ -124,7 +108,7 @@ export class RelationshipTypeSettingsComponent implements OnInit {
    * relabeling relationships the local uniqueness rule was supposed to
    * protect.
    */
-  readonly validationTypes = computed<readonly TaskRelationshipType[]>(() => [
+  private readonly _validationTypes = computed<readonly TaskRelationshipType[]>(() => [
     BLOCKING_TASK_RELATIONSHIP_TYPE,
     ...Object.values(this._storedEntities() ?? {}).filter(
       (type): type is TaskRelationshipType =>
@@ -140,11 +124,13 @@ export class RelationshipTypeSettingsComponent implements OnInit {
    * other groups still collide, and adding keeps the full list: a new label
    * used only by a hidden loser is a real collision unless the winner has it.
    */
-  validationTypesForEdit(type: TaskRelationshipType): readonly TaskRelationshipType[] {
+  private _validationTypesForEdit(
+    type: TaskRelationshipType,
+  ): readonly TaskRelationshipType[] {
     const ownGroupIds = new Set(
       this._vocabulary().idsByGroupId.get(type.id) ?? [type.id],
     );
-    return this.validationTypes().filter((candidate) => !ownGroupIds.has(candidate.id));
+    return this._validationTypes().filter((candidate) => !ownGroupIds.has(candidate.id));
   }
 
   readonly usageByTypeId = computed<ReadonlyMap<string, number>>(() => {
@@ -183,23 +169,15 @@ export class RelationshipTypeSettingsComponent implements OnInit {
       });
   }
 
-  usageCount(typeId: string): number {
-    return this.usageByTypeId().get(typeId) ?? 0;
-  }
-
   setBlockingEnabled(isEnabled: boolean): void {
     this._globalConfigService.updateSection('appFeatures', {
       isBlockedByRelationshipsEnabled: isEnabled,
     });
   }
 
-  label(type: TaskRelationshipType, isInverse: boolean): TaskRelationshipLabel {
-    return getTaskRelationshipLabel(type, isInverse);
-  }
-
   addType(): void {
     this._openDialog({
-      types: this.validationTypes(),
+      types: this._validationTypes(),
       isDirectionLocked: signal(false),
     });
   }
@@ -213,22 +191,19 @@ export class RelationshipTypeSettingsComponent implements OnInit {
     void (this._archivedUsageLoad ?? Promise.resolve()).then(() => {
       this._openDialog({
         type,
-        types: this.validationTypesForEdit(type),
-        isDirectionLocked: computed(() => this.usageCount(type.id) > 0),
+        types: this._validationTypesForEdit(type),
+        isDirectionLocked: computed(() => (this.usageByTypeId().get(type.id) ?? 0) > 0),
       });
     });
   }
 
   deleteType(type: TaskRelationshipType): void {
-    const label = this.label(type, false);
     this._matDialog
       .open(DialogConfirmComponent, {
         data: {
           title: T.F.TASK.RELATED_TASKS.DELETE_TITLE,
           message: T.F.TASK.RELATED_TASKS.DELETE_MESSAGE,
-          translateParams: {
-            label: label.key ? this._translate.instant(label.key) : (label.text ?? ''),
-          },
+          translateParams: { label: type.forwardLabel },
           okTxt: T.G.DELETE,
         },
       })

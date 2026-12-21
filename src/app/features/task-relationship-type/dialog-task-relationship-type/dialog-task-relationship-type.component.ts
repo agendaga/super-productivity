@@ -72,7 +72,7 @@ export class DialogTaskRelationshipTypeComponent {
   readonly forwardLabel = signal(this.data.type?.forwardLabel ?? '');
   readonly inverseLabel = signal(this.data.type?.inverseLabel ?? '');
   readonly isDirected = signal(!!this.data.type?.inverseLabel);
-  readonly isDirectionLocked = computed(() => this.data.isDirectionLocked());
+  readonly isDirectionLocked = this.data.isDirectionLocked;
 
   private readonly _isTouched = signal(false);
 
@@ -117,9 +117,6 @@ export class DialogTaskRelationshipTypeComponent {
         draft = { forwardLabel: draft.forwardLabel };
       }
     }
-    this._matDialogRef.close({
-      forwardLabel: draft.forwardLabel,
-      ...(draft.inverseLabel !== undefined ? { inverseLabel: draft.inverseLabel } : {}),
-    });
+    this._matDialogRef.close({ ...draft });
   }
 }

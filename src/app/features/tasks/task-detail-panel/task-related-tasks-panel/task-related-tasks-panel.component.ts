@@ -94,15 +94,18 @@ export class TaskRelatedTasksPanelComponent {
       this.options()[0],
   );
 
-  readonly excludedTaskIds = computed(() => {
+  private readonly _selection = computed(() => {
     const option = this.selectedOption();
-    if (!option) return [];
-    const type = this._typesById()[option.typeId];
-    if (!type) return [];
+    const type = option && this._typesById()[option.typeId];
+    return type && { type, isReversed: option.isReversed };
+  });
+
+  readonly excludedTaskIds = computed(() => {
+    const selection = this._selection();
+    if (!selection) return [];
     return getUnlinkableTaskIds({
       source: this.task(),
-      type,
-      isReversed: option.isReversed,
+      ...selection,
       candidates: this._allTasks(),
       types: this._typesById(),
     });
@@ -130,7 +133,7 @@ export class TaskRelatedTasksPanelComponent {
       const isStoredHere = holdsFact(
         task.relationships,
         related.task.id,
-        { typeId: related.typeId, isReversed: related.isReversed },
+        related,
         this._typesById(),
         true,
       );
@@ -167,18 +170,16 @@ export class TaskRelatedTasksPanelComponent {
     // A typed title that matches nothing is not a relationship yet.
     if (typeof value === 'string') return;
 
-    const option = this.selectedOption();
-    if (!option) return;
-    const type = this._typesById()[option.typeId];
-    if (!type) return;
+    const selection = this._selection();
+    if (!selection) return;
 
     const canonical = getCanonicalTaskRelationship(
       this.task().id,
       value.id,
-      type,
-      option.isReversed,
+      selection.type,
+      selection.isReversed,
     );
-    const holder = this._getHolderOrThrow(this._allTasks(), canonical.holderTaskId);
+    const holder = this._getHolderOrThrow(canonical.holderTaskId);
     if (
       !(holder.relationships ?? []).some((relationship) =>
         isSameRelationship(relationship, canonical.relationship),
@@ -193,10 +194,8 @@ export class TaskRelatedTasksPanelComponent {
 
   onPickerCreate(request: { title: string; projectId: string | null }): void {
     const task = this.task();
-    const option = this.selectedOption();
-    if (!option) return;
-    const type = this._typesById()[option.typeId];
-    if (!type) return;
+    const selection = this._selection();
+    if (!selection) return;
     // Create-and-link is one op on one entity: the created task's ID is
     // generated up front, biased to sort below this task's so the created task
     // is the canonical holder, and the relationship rides on the add op.
@@ -204,8 +203,8 @@ export class TaskRelatedTasksPanelComponent {
     const canonical = getCanonicalTaskRelationship(
       task.id,
       newTaskId,
-      type,
-      option.isReversed,
+      selection.type,
+      selection.isReversed,
     );
     this._taskService.add(request.title, false, {
       id: newTaskId,
@@ -220,8 +219,8 @@ export class TaskRelatedTasksPanelComponent {
   }
 
   /** The one throw-on-missing-holder edge, shared by both write paths. */
-  private _getHolderOrThrow(tasks: readonly Task[], id: string): Task {
-    const holder = tasks.find((candidate) => candidate.id === id);
+  private _getHolderOrThrow(id: string): Task {
+    const holder = this._allTasks().find((candidate) => candidate.id === id);
     if (!holder) {
       throw new Error(`Task relationship holder not found: ${id}`);
     }
@@ -234,40 +233,22 @@ export class TaskRelatedTasksPanelComponent {
     typeId: string;
     isReversed: boolean;
   }): void {
-    // Facts live on the canonical (lower-ID) holder, and the row knows whether
-    // this task's list holds the stored copy, so removal is a single op on the
-    // end that stores the fact: this task when its list holds the copy, the
-    // holder otherwise. Data from before this canonicalization may hold a copy
-    // only on the non-holder end — remove it by clicking the row from that
-    // end; a click from the holder finds nothing stored and dispatches
-    // nothing, rather than mirroring a cleanup write onto the other list.
+    // Prefer a local copy, including legacy links on the higher-id end.
+    // Otherwise check the canonical holder, reading its copy in reverse.
     const task = this.task();
-    const type = this._typesById()[row.typeId];
-    if (!type) return;
-    const otherTaskId = row.related.task.id;
-
-    if (row.isStoredHere) {
-      const fact = { typeId: row.typeId, isReversed: row.isReversed };
-      const relationships = (task.relationships ?? []).filter(
-        (relationship) =>
-          !isStoredFact(relationship, otherTaskId, fact, this._typesById(), true),
-      );
-      if (relationships.length !== (task.relationships ?? []).length) {
-        this._taskService.update(task.id, { relationships });
-      }
-      return;
-    }
-
-    const holderTaskId = task.id < otherTaskId ? task.id : otherTaskId;
-    const holder = this._getHolderOrThrow(this._allTasks(), holderTaskId);
-    // The fact stays expressed from this task's reading; `viewerHoldsCopy:
-    // false` resolves the holder's copy, which stores the other way round.
-    const fact = { typeId: row.typeId, isReversed: row.isReversed };
-    const relationships = (holder.relationships ?? []).filter(
+    const types = this._typesById();
+    if (!types[row.typeId]) return;
+    const otherId = row.related.task.id;
+    const holder = row.isStoredHere
+      ? task
+      : this._getHolderOrThrow(task.id < otherId ? task.id : otherId);
+    const targetId = row.isStoredHere ? otherId : task.id;
+    const previous = holder.relationships ?? [];
+    const relationships = previous.filter(
       (relationship) =>
-        !isStoredFact(relationship, task.id, fact, this._typesById(), false),
+        !isStoredFact(relationship, targetId, row, types, row.isStoredHere),
     );
-    if (relationships.length !== (holder.relationships ?? []).length) {
+    if (relationships.length !== previous.length) {
       this._taskService.update(holder.id, { relationships });
     }
   }
