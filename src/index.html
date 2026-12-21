@@ -73,7 +73,7 @@
       rel="manifest"
     />
     <meta
-      content="#131314"
+      content="#f8f8f7"
       name="theme-color"
     />
     <meta
@@ -154,6 +154,7 @@
         root.style.setProperty('--sp-nav-w', (isCollapsed ? 56 : width) + 'px');
 
         var launchBg = '';
+        var launchSurface = '';
         try {
           var frame = JSON.parse(get('SUP_LAUNCH_FRAME') || '{}')[
             isDark ? 'dark' : 'light'
@@ -161,6 +162,7 @@
           if (frame) {
             root.style.setProperty('--sp-bg', frame.bg);
             launchBg = frame.bg;
+            launchSurface = frame.systemSurface;
             root.style.setProperty('--sp-fg', frame.fg);
             if (frame.backdrop) {
               root.style.setProperty('--sp-backdrop', frame.backdrop);
@@ -179,13 +181,19 @@
         // frame; GlobalThemeService keeps it in sync once the app boots.
         var metaThemeColor = document.querySelector('meta[name="theme-color"]');
         if (metaThemeColor) {
-          var isSolidLaunchBg =
-            /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i.test(
-              launchBg,
-            );
+          var solidColor =
+            /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i;
+          // Prefer --system-surface: it is what GlobalThemeService keeps the
+          // meta on, so the bar does not shift once the app boots.
           metaThemeColor.setAttribute(
             'content',
-            isSolidLaunchBg ? launchBg : isDark ? '#131314' : '#f8f8f7',
+            solidColor.test(launchSurface)
+              ? launchSurface
+              : solidColor.test(launchBg)
+                ? launchBg
+                : isDark
+                  ? '#131314'
+                  : '#f8f8f7',
           );
         }
       })();
