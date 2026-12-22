@@ -1,5 +1,6 @@
+import { GlobalConfigService } from '../../../config/global-config.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { Store } from '@ngrx/store';
 import { TranslateModule } from '@ngx-translate/core';
@@ -47,11 +48,13 @@ describe('TaskRelatedTasksPanelComponent', () => {
   let mockTaskService: jasmine.SpyObj<TaskService>;
   let mockNavigate: jasmine.SpyObj<NavigateToTaskService>;
 
+  const features = signal({ isBlockedByRelationshipsEnabled: true });
   const setup = async (
     tasks: Task[],
     sourceId: string,
     projects: Project[] = [],
   ): Promise<void> => {
+    features.set({ isBlockedByRelationshipsEnabled: true });
     const taskState = stateOf(tasks);
     const mockStore = {
       select: (selector: unknown, props?: { taskId: string }) =>
@@ -69,6 +72,7 @@ describe('TaskRelatedTasksPanelComponent', () => {
       imports: [TaskRelatedTasksPanelComponent, TranslateModule.forRoot()],
       providers: [
         { provide: Store, useValue: mockStore },
+        { provide: GlobalConfigService, useValue: { appFeatures: features } },
         { provide: TaskService, useValue: mockTaskService },
         { provide: NavigateToTaskService, useValue: mockNavigate },
       ],
@@ -102,6 +106,24 @@ describe('TaskRelatedTasksPanelComponent', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
   };
+
+  it('clears a blocked-by selection when the feature is switched off remotely', async () => {
+    const target = createMockTask({ id: 'b' });
+    await setup([createMockTask({ id: 'a' }), target], 'a');
+    chooseType('blocked by');
+    features.set({ isBlockedByRelationshipsEnabled: false });
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(Array.from(select.options, (option) => option.value)).toEqual([
+      'related to',
+      'causes',
+      'caused by',
+    ]);
+    picker().taskChange.emit(target);
+    expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
+      relationships: [rel('b', 'related to')],
+    });
+  });
 
   it('shows each related task with the label read from this task', async () => {
     await setup(

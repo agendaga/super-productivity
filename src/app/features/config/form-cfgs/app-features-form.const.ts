@@ -77,6 +77,18 @@ export const APP_FEATURES_FORM_CFG: ConfigFormSection<AppFeaturesConfig> = {
       },
     },
     {
+      key: 'isBlockedByRelationshipsEnabled',
+      type: 'slide-toggle',
+      className: 'blocked-by-toggle',
+      hideExpression: '!model.isRelatedTasksEnabled',
+      resetOnHide: false,
+      templateOptions: {
+        label: T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE,
+        description: T.F.TASK.RELATED_TASKS.BLOCKING_TOGGLE_HINT,
+        icon: 'block',
+      },
+    },
+    {
       key: 'isHabitsEnabled',
       type: 'slide-toggle',
       templateOptions: {

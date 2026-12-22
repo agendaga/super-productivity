@@ -43,7 +43,7 @@
       (change)="onTypeChange($event)"
       (keydown)="$event.stopPropagation()"
     >
-      @for (type of linkableTypes; track type) {
+      @for (type of linkableTypes(); track type) {
         <option [value]="type">{{ typeLabelKeyOf(type) | translate }}</option>
       }
     </select>
