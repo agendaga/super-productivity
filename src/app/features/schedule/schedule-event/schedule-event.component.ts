@@ -39,6 +39,7 @@ import { TaskCopy } from '../../tasks/task.model';
 import { selectTaskByIdWithSubTaskData } from '../../tasks/store/task.selectors';
 import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions';
 import { TaskService } from '../../tasks/task.service';
+import { injectConfirmComplete } from '../../tasks/task-blocking.service';
 import { DialogTimeEstimateComponent } from '../../tasks/dialog-time-estimate/dialog-time-estimate.component';
 import { TaskContextMenuComponent } from '../../tasks/task-context-menu/task-context-menu.component';
 import { RepeatCfgContextMenuComponent } from '../../task-repeat-cfg/repeat-cfg-context-menu/repeat-cfg-context-menu.component';
@@ -107,6 +108,7 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
   private _translateService = inject(TranslateService);
   private _dateService = inject(DateService);
   private _taskService = inject(TaskService);
+  private readonly _confirmComplete = injectConfirmComplete();
   private _calEventActions = inject(CalendarEventActionsService);
   private _ngZone = inject(NgZone);
   readonly titleHasLinks = computed(() => {
@@ -584,16 +586,18 @@ export class ScheduleEventComponent implements AfterViewInit, OnDestroy {
     const t = this.task();
     if (!t) return;
 
-    this._store.dispatch(
-      TaskSharedActions.updateTask({
-        task: {
-          id: t.id,
-          changes: {
-            isDone: true,
+    this._confirmComplete(t.id, () => {
+      this._store.dispatch(
+        TaskSharedActions.updateTask({
+          task: {
+            id: t.id,
+            changes: {
+              isDone: true,
+            },
           },
-        },
-      }),
-    );
+        }),
+      );
+    });
   }
 
   markAsUnDone(): void {

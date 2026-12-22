@@ -49,10 +49,12 @@ import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions'
 import { ShortTimeHtmlPipe } from '../../../ui/pipes/short-time-html.pipe';
 import { GlobalTrackingIntervalService } from '../../../core/global-tracking-interval/global-tracking-interval.service';
 import { TaskBulkActionService } from '../../tasks/task-bulk-action.service';
+import { DialogBlockedTaskComponent } from '../../tasks/dialog-blocked-task/dialog-blocked-task.component';
 import { SnackService } from '../../../core/snack/snack.service';
 import { T } from '../../../t.const';
 import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
 import { selectAllTagIds } from '../../tag/store/tag.reducer';
+import { selectAppFeaturesConfig } from '../../config/store/global-config.reducer';
 import { AddTaskBarComponent } from '../../tasks/add-task-bar/add-task-bar.component';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
@@ -955,7 +957,7 @@ describe('BoardPanelComponent - drop()', () => {
     currentIndex: opts.currentIndex ?? 0,
   });
 
-  const setup = async (tasks: TaskCopy[]): Promise<void> => {
+  const setup = async (tasks: TaskCopy[], appFeatures: unknown = {}): Promise<void> => {
     actions$ = new ReplaySubject(1);
     dispatchSpy = jasmine.createSpy('dispatch');
     scheduleForSpy = jasmine.createSpy('scheduleFor').and.resolveTo();
@@ -963,11 +965,17 @@ describe('BoardPanelComponent - drop()', () => {
     updateTagsSpy = jasmine.createSpy('updateTags');
 
     const storeMock = {
-      // The list layout builds rows from the task entities.
+      // The list layout builds rows from the task entities; the blocked-task
+      // gate reads the same state plus the feature switches.
       selectSignal: (selector: unknown) =>
         selector === selectTaskFeatureState
-          ? signal({ entities: Object.fromEntries(tasks.map((task) => [task.id, task])) })
-          : storeSignal(selector, existingTagIds),
+          ? signal({
+              ids: tasks.map((task) => task.id),
+              entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
+            })
+          : selector === selectAppFeaturesConfig
+            ? signal(appFeatures)
+            : storeSignal(selector, existingTagIds),
       select: (selectorFn: any, props?: { id: string }) => {
         if (selectorFn === selectUnarchivedProjects)
           return of([{ id: 'p1', backlogTaskIds: [] }]);
@@ -1321,6 +1329,173 @@ describe('BoardPanelComponent - drop()', () => {
     expect(dispatchSpy).not.toHaveBeenCalled();
     expect(dispatchedTagIds()).toEqual([]);
     expect(component.isMoving()).toBeFalse();
+  });
+
+  describe('drop into a Done panel and the blocked-task gate (#13)', () => {
+    const donePanel = (taskIds: string[] = []): BoardPanelCfg =>
+      ({
+        ...DEFAULT_PANEL_CFG,
+        id: 'p',
+        taskIds,
+        taskDoneState: BoardPanelCfgTaskDoneState.Done,
+      }) as BoardPanelCfg;
+
+    const blockedPair = (): TaskCopy[] => [
+      mkTask({
+        id: 'blocker',
+        relationships: [{ targetTaskId: 'waiting', type: 'blocks' }],
+      }),
+      mkTask({ id: 'waiting' }),
+    ];
+
+    const blockedFeatures = { isRelatedTasksEnabled: true };
+    const dialogAnswering = (answer: boolean): jasmine.Spy =>
+      (TestBed.inject(MatDialog).open = jasmine
+        .createSpy('open')
+        .and.returnValue({ afterClosed: () => of(answer) }));
+
+    it('does not complete a blocked task or move it when the user declines', async () => {
+      await setup(blockedPair(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['waiting'])).toBeFalse();
+
+      // Nothing at all: not the completion, not the panel placement.
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).not.toHaveBeenCalled();
+    });
+
+    it('completes a blocked task dropped into a Done panel once confirmed', async () => {
+      await setup(blockedPair(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(true);
+
+      expect(await component.moveTasks(['waiting'])).toBeTrue();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).toHaveBeenCalledWith(
+        TaskSharedActions.updateTask({
+          task: { id: 'waiting', changes: { isDone: true } },
+        }),
+      );
+      expect(dispatchSpy.calls.mostRecent().args[0]).toEqual(
+        BoardsActions.updatePanelCfgTaskIds({ panelId: 'p', taskIds: ['waiting'] }),
+      );
+    });
+
+    it('completes an unblocked task dropped into a Done panel without prompting', async () => {
+      await setup([mkTask({ id: 'solo' })], blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['solo'])).toBeTrue();
+
+      expect(dialogOpen).not.toHaveBeenCalled();
+      expect(dispatchSpy).toHaveBeenCalledWith(
+        TaskSharedActions.updateTask({
+          task: { id: 'solo', changes: { isDone: true } },
+        }),
+      );
+    });
+
+    // A relationship lives on the lower-id endpoint, so the holder sorts
+    // below the tasks it blocks.
+    const twoBlockedCards = (): TaskCopy[] => [
+      mkTask({
+        id: 'e1',
+        title: 'The blocker',
+        relationships: [
+          { targetTaskId: 'w1', type: 'blocks' },
+          { targetTaskId: 'w2', type: 'blocks' },
+        ],
+      }),
+      mkTask({ id: 'w1' }),
+      mkTask({ id: 'w2' }),
+    ];
+
+    it('asks once for a multi-card move completing two blocked tasks and applies all on confirm', async () => {
+      await setup(twoBlockedCards(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(true);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeTrue();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dialogOpen).toHaveBeenCalledWith(DialogBlockedTaskComponent, {
+        data: { blockers: ['The blocker'] },
+      });
+      for (const id of ['w1', 'w2']) {
+        expect(dispatchSpy).toHaveBeenCalledWith(
+          TaskSharedActions.updateTask({
+            task: { id, changes: { isDone: true } },
+          }),
+        );
+      }
+      expect(dispatchSpy.calls.mostRecent().args[0]).toEqual(
+        BoardsActions.updatePanelCfgTaskIds({ panelId: 'p', taskIds: ['w1', 'w2'] }),
+      );
+    });
+
+    it('applies nothing when the one multi-card gate is declined', async () => {
+      await setup(twoBlockedCards(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeFalse();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).not.toHaveBeenCalled();
+      expect(component.isMoving()).toBeFalse();
+    });
+
+    it('completes a blocker and its blocked task in one move without prompting', async () => {
+      await setup(
+        [
+          mkTask({
+            id: 'w1',
+            relationships: [{ targetTaskId: 'w2', type: 'blocks' }],
+          }),
+          mkTask({ id: 'w2' }),
+        ],
+        blockedFeatures,
+      );
+      fixture.componentRef.setInput('panelCfg', donePanel());
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      expect(await component.moveTasks(['w1', 'w2'])).toBeTrue();
+
+      expect(dialogOpen).not.toHaveBeenCalled();
+      for (const id of ['w1', 'w2']) {
+        expect(dispatchSpy).toHaveBeenCalledWith(
+          TaskSharedActions.updateTask({
+            task: { id, changes: { isDone: true } },
+          }),
+        );
+      }
+    });
+
+    it('still asks once on the single-task add path and applies nothing on a decline', async () => {
+      await setup(blockedPair(), blockedFeatures);
+      fixture.componentRef.setInput('panelCfg', donePanel(['waiting']));
+      fixture.detectChanges();
+      const dialogOpen = dialogAnswering(false);
+
+      await component.afterTaskAdd({
+        taskId: 'waiting',
+        isAddToBottom: false,
+        isNewTask: false,
+      });
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('list layout', () => {

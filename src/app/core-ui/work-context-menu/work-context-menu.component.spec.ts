@@ -8,6 +8,7 @@ import { firstValueFrom, Observable, of } from 'rxjs';
 import { WorkContextMenuComponent } from './work-context-menu.component';
 import { WorkContextService } from '../../features/work-context/work-context.service';
 import { ProjectService } from '../../features/project/project.service';
+import { TaskBlockingService } from '../../features/tasks/task-blocking.service';
 import { TagService } from '../../features/tag/tag.service';
 import { SnackService } from '../../core/snack/snack.service';
 import { WorkContextMarkdownService } from '../../features/work-context/work-context-markdown.service';
@@ -54,6 +55,7 @@ describe('WorkContextMenuComponent', () => {
   let host: HostComponent;
   let fixture: ComponentFixture<HostComponent>;
   let mockProjectService: jasmine.SpyObj<ProjectService>;
+  let mockTaskBlockingService: jasmine.SpyObj<TaskBlockingService>;
   let mockTagService: jasmine.SpyObj<TagService>;
   let mockWorkContextService: {
     activeWorkContextId: string | undefined;
@@ -112,6 +114,11 @@ describe('WorkContextMenuComponent', () => {
     );
     mockProjectService.moveTasksToInbox.and.returnValue(Promise.resolve());
     mockProjectService.markTasksDone.and.returnValue(Promise.resolve());
+    // Default: nothing blocks, so the gate confirms.
+    mockTaskBlockingService = jasmine.createSpyObj('TaskBlockingService', [
+      'confirmCompleteMany',
+    ]);
+    mockTaskBlockingService.confirmCompleteMany.and.returnValue(of(true));
     mockProjectService.getByIdLive$.and.returnValue(
       of({ id: 'project-123', title: 'Demo project' } as any),
     );
@@ -168,6 +175,7 @@ describe('WorkContextMenuComponent', () => {
         provideTranslateService(),
         provideRouter([]),
         { provide: ProjectService, useValue: mockProjectService },
+        { provide: TaskBlockingService, useValue: mockTaskBlockingService },
         { provide: WorkContextService, useValue: mockWorkContextService },
         { provide: SnackService, useValue: { open: () => {} } },
         { provide: MatDialog, useValue: mockMatDialog },
@@ -302,6 +310,23 @@ describe('WorkContextMenuComponent', () => {
       expect(mockProjectService.markTasksDone).toHaveBeenCalledBefore(
         mockProjectService.complete,
       );
+    });
+
+    it('aborts the completion when the blocking gate cancels the markDone resolution', async () => {
+      mockProjectService.getCompletionInfo.and.returnValue(Promise.resolve(undoneInfo));
+      resolveResult$ = of('markDone');
+      mockTaskBlockingService.confirmCompleteMany.and.returnValue(of(false));
+
+      await component.completeProject();
+
+      // The gate was declined: nothing was marked done, so completing the
+      // project would archive it around its still-open tasks.
+      expect(mockTaskBlockingService.confirmCompleteMany).toHaveBeenCalledWith(
+        undoneInfo.unfinishedTasks.map((task) => task.id),
+      );
+      expect(mockProjectService.markTasksDone).not.toHaveBeenCalled();
+      expect(mockProjectService.complete).not.toHaveBeenCalled();
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
     });
 
     it('does not move unfinished tasks when Inbox is chosen but confirmation is cancelled', async () => {
