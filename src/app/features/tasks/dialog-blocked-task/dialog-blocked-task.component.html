@@ -1,0 +1,32 @@
+<h1 mat-dialog-title>
+  {{ T.F.TASK.RELATED_TASKS.BLOCKED_TITLE | translate }}
+</h1>
+<mat-dialog-content>
+  <p class="blocked-task__message">
+    {{ T.F.TASK.RELATED_TASKS.BLOCKED_MESSAGE | translate }}
+  </p>
+  <ul class="blocked-task__list">
+    @for (title of data.blockers; track $index) {
+      <li class="blocked-task__item">{{ title }}</li>
+    }
+  </ul>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    (click)="close(false)"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    cdkFocusInitial
+    e2e="completeAnywayBtn"
+    (click)="close(true)"
+  >
+    {{ T.F.TASK.RELATED_TASKS.BLOCKED_OK | translate }}
+  </button>
+</mat-dialog-actions>

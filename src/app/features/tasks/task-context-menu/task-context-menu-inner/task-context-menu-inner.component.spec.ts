@@ -16,15 +16,21 @@ import { WorkContextService } from '../../../work-context/work-context.service';
 import { TaskFocusService } from '../../task-focus.service';
 import { LocaleDatePipe } from 'src/app/ui/pipes/locale-date.pipe';
 import { DateAdapter } from '@angular/material/core';
-import { of, throwError } from 'rxjs';
-import { selectTaskByIdWithSubTaskData } from '../../store/task.selectors';
+import { of, Subject, throwError } from 'rxjs';
+import {
+  selectTaskByIdWithSubTaskData,
+  selectTaskFeatureState,
+} from '../../store/task.selectors';
+import { selectAppFeaturesConfig } from '../../../config/store/global-config.reducer';
 import { TaskSharedActions } from '../../../../root-store/meta/task-shared.actions';
 import { DateService } from '../../../../core/date/date.service';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { AddSubtaskInputService } from '../../add-subtask-input/add-subtask-input.service';
 import { Project } from '../../../project/project.model';
 import { Tag } from '../../../tag/tag.model';
-import { DEFAULT_TASK, Task, TaskWithSubTasks } from '../../task.model';
+import { DEFAULT_TASK, Task, TaskState, TaskWithSubTasks } from '../../task.model';
+import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
+import { AppFeaturesConfig } from '../../../config/global-config.model';
 import { By } from '@angular/platform-browser';
 import { MatMenu } from '@angular/material/menu';
 import { TaskDuplicateService } from '../../task-duplicate.service';
@@ -73,6 +79,7 @@ describe('TaskContextMenuInnerComponent', () => {
       'moveToProject',
       'remove',
       'getTasksWithSubTasksByRepeatCfgId$',
+      'setDone',
       'update',
       'setCurrentId',
       'moveToTop',
@@ -700,6 +707,116 @@ describe('TaskContextMenuInnerComponent', () => {
         isDone: true,
         doneOn: 1_700_000_000_000,
         wontDoOn: 1_700_000_000_000,
+      });
+    });
+
+    describe('with a blocker (#13)', () => {
+      const stateOf = (tasks: Task[]): TaskState => ({
+        ids: tasks.map((task) => task.id),
+        entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
+        currentTaskId: null,
+        selectedTaskId: null,
+        lastCurrentTaskId: null,
+        isDataLoaded: true,
+      });
+
+      const setupBlocked = (dialogResult: boolean): jasmine.Spy => {
+        const blocker = createMockTask({
+          id: 'blocker',
+          title: 'The blocker',
+          relationships: [{ targetTaskId: component.task.id, type: 'blocks' }],
+        });
+        store.overrideSelector(
+          selectTaskFeatureState,
+          stateOf([blocker, component.task as Task]),
+        );
+        store.overrideSelector(selectAppFeaturesConfig, {
+          isRelatedTasksEnabled: true,
+        } as AppFeaturesConfig);
+        return (TestBed.inject(MatDialog).open = jasmine
+          .createSpy('open')
+          .and.returnValue({ afterClosed: () => of(dialogResult) }));
+      };
+
+      it('completes the clicked task when the answer arrives after menu teardown', fakeAsync(() => {
+        const answer = new Subject<boolean>();
+        setupBlocked(true).and.returnValue({ afterClosed: () => answer });
+        fixture.detectChanges();
+        component.contextMenuTrigger()?.openMenu();
+        fixture.detectChanges();
+        tick();
+        const buttons = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '.cdk-overlay-container button[mat-menu-item]',
+          ),
+        );
+        const done = buttons.find(
+          (button) => button.querySelector('mat-icon')?.textContent?.trim() === 'check',
+        );
+        expect(done).toBeDefined();
+        const id = component.task.id;
+        done!.click();
+        expect(answer.observed).toBeTrue();
+        flush();
+        fixture.destroy();
+        answer.next(true);
+        answer.complete();
+        expect(taskService.setDone).toHaveBeenCalledOnceWith(id);
+      }));
+
+      it('keeps the original task for a delayed won’t-do decision', () => {
+        const answer = new Subject<boolean>();
+        setupBlocked(true).and.returnValue({ afterClosed: () => answer });
+        const id = component.task.id;
+        component.setWontDo();
+        component.task = { ...component.task, id: 'other' };
+        fixture.destroy();
+        answer.next(true);
+        answer.complete();
+        expect(taskService.update).toHaveBeenCalledOnceWith(
+          id,
+          jasmine.objectContaining({ isDone: true, wontDoOn: jasmine.any(Number) }),
+        );
+      });
+
+      it('prompts and does not finish the task when the user declines', () => {
+        const dialogOpen = setupBlocked(false);
+
+        component.setWontDo();
+
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+        expect(taskService.update).not.toHaveBeenCalled();
+      });
+
+      it("finishes the task as won't do once confirmed", () => {
+        jasmine.clock().install();
+        jasmine.clock().mockDate(new Date(1_700_000_000_000));
+        const dialogOpen = setupBlocked(true);
+        try {
+          component.setWontDo();
+        } finally {
+          jasmine.clock().uninstall();
+        }
+
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+        expect(taskService.update).toHaveBeenCalledOnceWith(component.task.id, {
+          isDone: true,
+          doneOn: 1_700_000_000_000,
+          wontDoOn: 1_700_000_000_000,
+        });
+      });
+
+      it('finishes an unblocked task without prompting', () => {
+        store.overrideSelector(selectTaskFeatureState, stateOf([component.task as Task]));
+        store.overrideSelector(selectAppFeaturesConfig, {
+          isRelatedTasksEnabled: true,
+        } as AppFeaturesConfig);
+        const dialogOpen = (TestBed.inject(MatDialog).open = jasmine.createSpy('open'));
+
+        component.setWontDo();
+
+        expect(dialogOpen).not.toHaveBeenCalled();
+        expect(taskService.update).toHaveBeenCalled();
       });
     });
   });

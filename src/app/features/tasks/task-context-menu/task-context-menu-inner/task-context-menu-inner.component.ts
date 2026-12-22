@@ -45,6 +45,7 @@ import {
 } from 'rxjs/operators';
 import { Project } from '../../../project/project.model';
 import { TaskService } from '../../task.service';
+import { TaskBlockingService } from '../../task-blocking.service';
 import { MatDialog } from '@angular/material/dialog';
 import { IssueService } from '../../../issue/issue.service';
 import { SnackService } from '../../../../core/snack/snack.service';
@@ -133,6 +134,7 @@ import { DIALOG_AUTO_FOCUS_TYPING } from '../../../../util/dialog-auto-focus';
 export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   private readonly _datePipe = inject(LocaleDatePipe);
   private readonly _taskService = inject(TaskService);
+  private readonly _blocking = inject(TaskBlockingService);
   private readonly _matDialog = inject(MatDialog);
   private readonly _issueService = inject(IssueService);
   private readonly _elementRef = inject(ElementRef);
@@ -677,14 +679,26 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   toggleTaskDone(): void {
     if (this.task.isDone) {
       this._taskService.setUnDone(this.task.id);
-    } else {
-      this._taskService.setDone(this.task.id);
+      return;
     }
+    // The menu closes before the dialog resolves. Let the service own the
+    // subscription and keep the clicked task id even if the menu is reused.
+    const { id } = this.task;
+    this._blocking.confirmCompleteAnd(id, () => this._taskService.setDone(id));
   }
 
   // Finishing as won't do still marks the task done; only the reason differs.
+  // So the same completion gate as a plain done applies first; on an already
+  // done task it is a relabel only, nothing completes here.
   setWontDo(): void {
-    this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
+    if (this.task.isDone) {
+      this._taskService.update(this.task.id, getWontDoChanges(Date.now()));
+      return;
+    }
+    const { id } = this.task;
+    this._blocking.confirmCompleteAnd(id, () =>
+      this._taskService.update(id, getWontDoChanges(Date.now())),
+    );
   }
 
   addToMyDay(): void {
