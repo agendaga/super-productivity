@@ -1,9 +1,11 @@
+import { GlobalConfigService } from '../../../config/global-config.service';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
   input,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -59,9 +61,23 @@ export class TaskRelatedTasksPanelComponent {
   readonly task = input.required<Task>();
 
   readonly T = T;
-  readonly linkableTypes = TASK_RELATIONSHIP_TYPES;
+  private readonly _features = inject(GlobalConfigService).appFeatures;
+  readonly linkableTypes = computed(() =>
+    TASK_RELATIONSHIP_TYPES.filter(
+      (type) =>
+        this._features()?.isBlockedByRelationshipsEnabled !== false ||
+        (type !== 'blocks' && type !== 'blocked by'),
+    ),
+  );
   readonly typeLabelKeyOf = getTaskRelationshipTypeLabelKey;
-  readonly selectedType = signal<TaskRelationshipType>('related to');
+  readonly selectedType = linkedSignal<
+    readonly TaskRelationshipType[],
+    TaskRelationshipType
+  >({
+    source: this.linkableTypes,
+    computation: (types, previous) =>
+      previous && types.includes(previous.value) ? previous.value : 'related to',
+  });
   // Bumping the key re-creates the picker after a pick, which clears its typed text.
   private readonly _pickerRemountKey = signal(0);
   readonly pickerRemountKeys = computed(() => [this._pickerRemountKey()]);
@@ -121,7 +137,7 @@ export class TaskRelatedTasksPanelComponent {
 
   onTypeChange(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
-    const type = TASK_RELATIONSHIP_TYPES.find((allowed) => allowed === value);
+    const type = this.linkableTypes().find((allowed) => allowed === value);
     if (type) {
       this.selectedType.set(type);
     }
