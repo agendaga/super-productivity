@@ -42,6 +42,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MatIcon } from '@angular/material/icon';
 import { INBOX_PROJECT } from '../../features/project/project.const';
 import { SnackService } from '../../core/snack/snack.service';
+import { TaskBlockingService } from '../../features/tasks/task-blocking.service';
 import { WorkContextMarkdownService } from '../../features/work-context/work-context-markdown.service';
 import { ShareService, ShareSupport } from '../../core/share/share.service';
 import { Store } from '@ngrx/store';
@@ -85,6 +86,7 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
   private _workContextService = inject(WorkContextService);
   private _router = inject(Router);
   private _snackService = inject(SnackService);
+  private _taskBlockingService = inject(TaskBlockingService);
   private _markdownService = inject(WorkContextMarkdownService);
   private _shareService = inject(ShareService);
   private _cd = inject(ChangeDetectorRef);
@@ -285,8 +287,11 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
     // Resolve unfinished work via the normal per-task actions BEFORE completing,
     // so every downstream effect (issue sync, reminders, repeat-cfg) and
     // per-entity conflict detection fires naturally. Completion itself is then a
-    // plain single-entity project flag flip.
-    await this._applyResolution(resolution, info);
+    // plain single-entity project flag flip. A cancelled blocking gate aborts
+    // the whole completion: marking nothing done means the project stays open.
+    if (!(await this._applyResolution(resolution, info))) {
+      return;
+    }
 
     // Recompute after resolution so the stats reflect the final task list.
     let statsInfo = info;
@@ -318,15 +323,31 @@ export class WorkContextMenuComponent implements OnInit, OnChanges {
     this._openCelebrationDialog(project, stats);
   }
 
+  /** Resolves `false` when the chosen resolution was cancelled by the user. */
   private async _applyResolution(
     resolution: ResolveUnfinishedTasksChoice | undefined,
     info: ProjectCompletionInfo,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (resolution === 'inbox') {
       await this._projectService.moveTasksToInbox(info.topLevelTasksWithUnfinishedWork);
-    } else if (resolution === 'markDone') {
-      await this._projectService.markTasksDone(info.unfinishedTasks);
+      return true;
     }
+    if (resolution === 'markDone') {
+      // The blocking gate runs here, not inside ProjectService: core-ui may
+      // import tasks/ where the project feature may not (#8299). A declined
+      // gate aborts completion before anything is marked done.
+      const isConfirmed = await firstValueFrom(
+        this._taskBlockingService.confirmCompleteMany(
+          info.unfinishedTasks.map((task) => task.id),
+        ),
+      );
+      if (!isConfirmed) {
+        return false;
+      }
+      await this._projectService.markTasksDone(info.unfinishedTasks);
+      return true;
+    }
+    return true;
   }
 
   private _openCelebrationDialog(project: Project, stats: ProjectCompletionStats): void {

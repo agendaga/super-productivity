@@ -6,6 +6,7 @@ import { first } from 'rxjs/operators';
 import { TaskService } from './task.service';
 import { TaskDuplicateService } from './task-duplicate.service';
 import { TaskSchedulingService } from './task-scheduling.service';
+import { TaskBlockingService } from './task-blocking.service';
 import { TaskMultiSelectService } from './task-multi-select.service';
 import { TaskMoveToProjectService } from './task-move-to-project.service';
 import { ProjectService } from '../project/project.service';
@@ -86,6 +87,7 @@ export class TaskBulkActionService {
   private readonly _taskService = inject(TaskService);
   private readonly _taskDuplicateService = inject(TaskDuplicateService);
   private readonly _taskSchedulingService = inject(TaskSchedulingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _multiSelect = inject(TaskMultiSelectService);
   private readonly _moveToProjectService = inject(TaskMoveToProjectService);
   private readonly _projectService = inject(ProjectService);
@@ -174,6 +176,10 @@ export class TaskBulkActionService {
       this._snackNothingToDo();
       return;
     }
+    const isConfirmed = await firstValueFrom(
+      this._taskBlockingService.confirmCompleteMany(tasks.map((task) => task.id)),
+    );
+    if (!isConfirmed) return;
     const focusTargetId = this._getFocusTargetAfterRemoval();
     await this._runSuppressed(() =>
       tasks.forEach((t) => this._taskService.setDone(t.id)),

@@ -2,6 +2,7 @@ import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/
 import { Task, TaskState } from './task.model';
 import {
   createRelatedTaskId,
+  getBlockingTasks,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
@@ -77,5 +78,63 @@ describe('createRelatedTaskId', () => {
       expect(id < sourceId).toBeTrue();
       expect(getCanonicalTaskRelationship(sourceId, id, 'blocks').holderTaskId).toBe(id);
     }
+  });
+});
+describe('getBlockingTasks', () => {
+  it('returns the unfinished task that blocks from the stored forward link', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocker',
+        relationships: [{ targetTaskId: 'waiting', type: 'blocks' }],
+      }),
+      createMockTask({ id: 'waiting' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting').map((task) => task.id)).toEqual([
+      'blocker',
+    ]);
+  });
+
+  it('reads the link from the waiting task as well', () => {
+    const state = stateOf([
+      createMockTask({ id: 'blocker' }),
+      createMockTask({
+        id: 'waiting',
+        relationships: [{ targetTaskId: 'blocker', type: 'blocked by' }],
+      }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting').map((task) => task.id)).toEqual([
+      'blocker',
+    ]);
+  });
+
+  it('stops blocking when the blocker is done', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocker',
+        isDone: true,
+        relationships: [{ targetTaskId: 'waiting', type: 'blocks' }],
+      }),
+      createMockTask({ id: 'waiting' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'waiting')).toEqual([]);
+  });
+
+  it('ignores the inverse direction and other relationship types', () => {
+    const state = stateOf([
+      createMockTask({
+        id: 'blocked',
+        relationships: [{ targetTaskId: 'viewer', type: 'blocked by' }],
+      }),
+      createMockTask({
+        id: 'related',
+        relationships: [{ targetTaskId: 'viewer', type: 'related to' }],
+      }),
+      createMockTask({ id: 'viewer' }),
+    ]);
+
+    expect(getBlockingTasks(state, 'viewer')).toEqual([]);
   });
 });
