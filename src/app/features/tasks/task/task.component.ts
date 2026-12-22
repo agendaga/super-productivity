@@ -19,6 +19,7 @@ import {
 import { TaskService } from '../task.service';
 import { NestedTaskService } from '../nested-task.service';
 import { TaskSchedulingService } from '../task-scheduling.service';
+import { TaskBlockingService } from '../task-blocking.service';
 import { TaskDuplicateService } from '../task-duplicate.service';
 import { VIEW_TASK_LIST } from '../view-task-list.token';
 import { TaskMultiSelectService } from '../task-multi-select.service';
@@ -211,6 +212,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   private readonly _taskService = inject(TaskService);
   private readonly _nestedTaskService = inject(NestedTaskService);
   private readonly _taskSchedulingService = inject(TaskSchedulingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private readonly _taskDuplicateService = inject(TaskDuplicateService);
   private readonly _matDialog = inject(MatDialog);
   private readonly _location = inject(Location);
@@ -1368,10 +1370,19 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
 
   toggleTaskDone(): void {
     if (!this._multiSelect.isTouchSelectionMode()) this._multiSelect.clear();
-    this.focusNext(true, true);
-    this._taskService.toggleDoneWithAnimation(this.task().id, this.task().isDone, (v) =>
-      this.showDoneAnimation.set(v),
-    );
+    window.clearTimeout(this._doneAnimationTimeout);
+
+    const { id, isDone } = this.task();
+    const toggle = (): void => {
+      this.focusNext(true, true);
+      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+        id,
+        isDone,
+        (v) => this.showDoneAnimation.set(v),
+      );
+    };
+    if (isDone) toggle();
+    else this._taskBlockingService.confirmCompleteAnd(id, toggle, this._destroyRef);
   }
 
   showDetailPanel(): void {

@@ -5,6 +5,7 @@ import { of, Subject } from 'rxjs';
 import { PlannerTaskComponent } from './planner-task.component';
 import { TaskService } from '../../tasks/task.service';
 import { TaskSchedulingService } from '../../tasks/task-scheduling.service';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { DEFAULT_TASK, TaskCopy, TaskReminderOptionId } from '../../tasks/task.model';
 import { DoneToggleComponent } from '../../../ui/done-toggle/done-toggle.component';
 import { MsToStringPipe } from '../../../ui/duration/ms-to-string.pipe';
@@ -134,6 +135,14 @@ describe('PlannerTaskComponent', () => {
         { provide: TaskService, useValue: taskServiceMock },
         { provide: TaskSchedulingService, useValue: taskSchedulingMock },
         {
+          provide: TaskBlockingService,
+          useValue: {
+            confirmCompleteAnd: (_taskId: string, onConfirm: () => void): void =>
+              onConfirm(),
+            isEnabled: () => true,
+          },
+        },
+        {
           provide: GlobalConfigService,
           useValue: {
             cfg: () => config,
@@ -191,8 +200,14 @@ describe('PlannerTaskComponent', () => {
   describe('relationships count chip', () => {
     it('shows the derived relationship count on cards with relationships', () => {
       relatedTasksStub.set([
-        { task: makeTask({ id: 'x' }), type: 'related to' },
-        { task: makeTask({ id: 'y' }), type: 'blocks' },
+        {
+          task: makeTask({ id: 'x' }),
+          type: 'related to',
+        },
+        {
+          task: makeTask({ id: 'y' }),
+          type: 'blocks',
+        },
       ]);
       const { fixture } = create(makeTask());
       const chip = fixture.nativeElement.querySelector('.relationship-count');

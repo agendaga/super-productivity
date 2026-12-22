@@ -17,6 +17,7 @@ import {
 import { DropListModelSource, Task, TaskCopy, TaskWithSubTasks } from '../task.model';
 import { TaskPromotionService } from '../task-promotion.service';
 import { TaskService } from '../task.service';
+import { injectConfirmComplete } from '../task-blocking.service';
 import { isWontDoTask } from '../util/is-wont-do-task';
 import { expandFadeFastAnimation } from '../../../ui/animations/expand.ani';
 import { filterDoneTasks } from '../filter-done-tasks.pipe';
@@ -133,6 +134,7 @@ export class TaskListComponent implements OnDestroy {
   readonly multiDrag = inject(TaskMultiDragService);
   private _taskService = inject(TaskService);
   private _taskPromotionService = inject(TaskPromotionService);
+  private readonly _confirmComplete = injectConfirmComplete();
   private _workContextService = inject(WorkContextService);
   private _store = inject(Store);
   private _sectionService = inject(SectionService);
@@ -885,6 +887,7 @@ export class TaskListComponent implements OnDestroy {
     targetListId: TaskListId,
     newOrderedIds: string[],
     draggedTask?: TaskWithSubTasks,
+    isBlockedConfirmed = false,
   ): void {
     const isSrcRegularList = src === 'DONE' || src === 'UNDONE';
     const isTargetRegularList = target === 'DONE' || target === 'UNDONE';
@@ -901,6 +904,25 @@ export class TaskListComponent implements OnDestroy {
     // other devices. Dragging a task OUT of Done (DONE -> UNDONE) still falls
     // through below.
     if (src === 'DONE' && target === 'DONE') {
+      return;
+    }
+
+    // Dropping an open task into Done is a completion. Ask first when another
+    // task blocks it; the move (and the effect that stamps isDone) is dispatched
+    // only after the user confirms.
+    if (target === 'DONE' && draggedTask && !draggedTask.isDone && !isBlockedConfirmed) {
+      this._confirmComplete(taskId, () => {
+        this._move(
+          taskId,
+          src,
+          target,
+          srcListId,
+          targetListId,
+          newOrderedIds,
+          draggedTask,
+          true,
+        );
+      });
       return;
     }
 

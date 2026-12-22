@@ -16,6 +16,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TaskCopy } from '../../tasks/task.model';
+import { TaskBlockingService } from '../../tasks/task-blocking.service';
 import { TaskService } from '../../tasks/task.service';
 import { TaskSchedulingService } from '../../tasks/task-scheduling.service';
 import { isTouchActive } from '../../../util/input-intent';
@@ -109,6 +110,7 @@ import { IssueSyncStateService } from '../../issue/two-way-sync/issue-sync-state
 export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   private _taskService = inject(TaskService);
   private _taskSchedulingService = inject(TaskSchedulingService);
+  private readonly _taskBlockingService = inject(TaskBlockingService);
   private _cd = inject(ChangeDetectorRef);
   private _destroyRef = inject(DestroyRef);
   private _elementRef = inject(ElementRef);
@@ -890,10 +892,17 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   toggleTaskDone(): void {
-    const t = this.task();
-    this._taskService.toggleDoneWithAnimation(t.id, t.isDone, (v) =>
-      this.showDoneAnimation.set(v),
-    );
+    window.clearTimeout(this._doneAnimationTimeout);
+    const { id, isDone } = this.task();
+    const toggle = (): void => {
+      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+        id,
+        isDone,
+        (v) => this.showDoneAnimation.set(v),
+      );
+    };
+    if (isDone) toggle();
+    else this._taskBlockingService.confirmCompleteAnd(id, toggle, this._destroyRef);
   }
 
   openContextMenu(event?: TouchEvent | MouseEvent): void {

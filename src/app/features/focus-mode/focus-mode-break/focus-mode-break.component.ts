@@ -31,6 +31,7 @@ import { FocusModeTaskRowComponent } from '../focus-mode-task-row/focus-mode-tas
 import { FocusModeTaskSelectorComponent } from '../focus-mode-task-selector/focus-mode-task-selector.component';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TaskService } from '../../tasks/task.service';
+import { injectConfirmComplete } from '../../tasks/task-blocking.service';
 
 @Component({
   selector: 'focus-mode-break',
@@ -55,6 +56,7 @@ export class FocusModeBreakComponent {
   readonly focusModeService = inject(FocusModeService);
   private readonly _store = inject(Store);
   private readonly _taskService = inject(TaskService);
+  private readonly _confirmComplete = injectConfirmComplete();
   T: typeof T = T;
 
   // Get pausedTaskId before break ends (passed in action to avoid race condition)
@@ -155,12 +157,22 @@ export class FocusModeBreakComponent {
   }
 
   finishCurrentTask(): void {
-    this._store.dispatch(completeTask());
     const t = this.currentTask();
-    if (t) {
+    if (!t) {
+      this._finishCurrentTask(undefined);
+      return;
+    }
+    // Same gate as every other in-app completion path: a blocked task asks
+    // first, and a cancellation leaves the break and the task untouched.
+    this._confirmComplete(t.id, () => this._finishCurrentTask(t.id));
+  }
+
+  private _finishCurrentTask(id: string | undefined): void {
+    this._store.dispatch(completeTask());
+    if (id) {
       this._store.dispatch(
         TaskSharedActions.updateTask({
-          task: { id: t.id, changes: { isDone: true, doneOn: Date.now() } },
+          task: { id, changes: { isDone: true, doneOn: Date.now() } },
         }),
       );
     }
