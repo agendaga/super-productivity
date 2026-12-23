@@ -1473,8 +1473,7 @@ describe('TaskListComponent', () => {
 
     it('completes nothing when the completion gate declines an open task dropped into DONE', async () => {
       const taskBlockingService = TestBed.inject(TaskBlockingService);
-      // No call-through: the confirm-then-act callback (the recursive _move
-      // that completes the task) must not run for a decline.
+      const resetSort = spyOn(TestBed.inject(TaskViewCustomizerService), 'setSort');
       spyOn(taskBlockingService, 'confirmCompleteAnd');
 
       await component.drop(
@@ -1486,6 +1485,7 @@ describe('TaskListComponent', () => {
         }),
       );
 
+      expect(resetSort).not.toHaveBeenCalled();
       expect(taskBlockingService.confirmCompleteAnd).toHaveBeenCalledOnceWith(
         'a',
         jasmine.any(Function),
