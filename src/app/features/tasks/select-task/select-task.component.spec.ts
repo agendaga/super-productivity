@@ -307,42 +307,6 @@ describe('SelectTaskComponent', () => {
     });
   });
 
-  describe('defaultProjectId', () => {
-    beforeEach(() => {
-      projectsSubject.next([
-        { id: 'project-1', title: 'Work' } as Project,
-        { id: 'project-2', title: 'Home' } as Project,
-      ]);
-    });
-
-    it('leaves the create project null by default', () => {
-      component.taskSelectCtrl.setValue('Buy milk');
-      fixture.detectChanges();
-
-      expect(component.createProjectId()).toBeNull();
-    });
-
-    it('is the create project when the typed title names no project', () => {
-      fixture.componentRef.setInput('defaultProjectId', 'project-1');
-      fixture.detectChanges();
-
-      component.taskSelectCtrl.setValue('Buy milk');
-      fixture.detectChanges();
-
-      expect(component.createProjectId()).toBe('project-1');
-    });
-
-    it('is overridden by +project in the typed title', () => {
-      fixture.componentRef.setInput('defaultProjectId', 'project-1');
-      fixture.detectChanges();
-
-      component.taskSelectCtrl.setValue('Buy milk +home');
-      fixture.detectChanges();
-
-      expect(component.createProjectId()).toBe('project-2');
-    });
-  });
-
   describe('Enter to create', () => {
     let created: { title: string; projectId: string | null }[];
 

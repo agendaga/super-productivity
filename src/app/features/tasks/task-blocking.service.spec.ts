@@ -7,17 +7,9 @@ import { TaskBlockingService } from './task-blocking.service';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAppFeaturesConfig } from '../config/store/global-config.reducer';
 import { Task, TaskState } from './task.model';
+import { stateOf } from './task.test-helper';
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { DialogBlockedTaskComponent } from './dialog-blocked-task/dialog-blocked-task.component';
-
-const stateOf = (tasks: Task[]): TaskState => ({
-  ids: tasks.map((task) => task.id),
-  entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
-});
 
 const features = (
   overrides: Partial<{
