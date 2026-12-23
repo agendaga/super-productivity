@@ -19,6 +19,8 @@ import { MarkdownModule } from 'ngx-markdown';
 import { DEFAULT_TASK, TaskDetailTargetPanel, TaskWithSubTasks } from '../task.model';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
 import { TaskContextMenuComponent } from '../task-context-menu/task-context-menu.component';
+import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel/task-related-tasks-panel.component';
+import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { Navigation, Router } from '@angular/router';
 import { AddSubtaskInputComponent } from '../add-subtask-input/add-subtask-input.component';
 import { TaskAttachmentListComponent } from '../task-attachment/task-attachment-list/task-attachment-list.component';
@@ -43,8 +45,6 @@ const PROJECT_ROW_PROVIDERS = [
     useValue: { moveToProject: () => Promise.resolve() },
   },
 ];
-import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel/task-related-tasks-panel.component';
-import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { T } from '../../../t.const';
 import { NavigateToTaskService } from '../../../core-ui/navigate-to-task/navigate-to-task.service';
 
