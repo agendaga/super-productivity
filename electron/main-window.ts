@@ -103,6 +103,34 @@ const mainWinModule: {
   isAppReady: false,
 };
 
+// Set in createWindow once the custom title bar decision is made. Gates both
+// the renderer-driven IPC and the nativeTheme-driven sync below.
+let isTitleBarOverlaySyncEnabled = false;
+
+/**
+ * Re-apply the title-bar overlay colors for the given dark state.
+ *
+ * Shared by the renderer-driven IPC (`UPDATE_TITLE_BAR_DARK_MODE`) and the
+ * `nativeTheme.on('updated')` sync in system-theme.ts, so window chrome
+ * reacts to OS-level theme flips without a renderer round-trip. No-op when
+ * the custom title bar (and with it the WCO overlay) is disabled.
+ */
+export const syncTitleBarOverlay = (isDarkMode: boolean): void => {
+  if (!isTitleBarOverlaySyncEnabled) return;
+  const win = mainWinModule.win;
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.setTitleBarOverlay({
+      color: getTitleBarColor(isDarkMode),
+      symbolColor: isDarkMode ? '#fff' : '#000',
+      height: WCO_HEIGHT,
+    });
+  } catch (e) {
+    // setTitleBarOverlay may not be available on all platforms
+    log('Failed to update title bar overlay:', e);
+  }
+};
+
 export const getWin = (): BrowserWindow => {
   if (!mainWinModule.win) {
     throw new Error('No main window');
@@ -205,6 +233,7 @@ export const createWindow = async ({
   const isUseCustomWindowTitleBar = IS_GNOME_WAYLAND
     ? false
     : userPrefersCustomWindowTitleBar;
+  isTitleBarOverlaySyncEnabled = isUseCustomWindowTitleBar && !IS_MAC;
   // On macOS use 'hiddenInset' so AppKit positions the traffic lights at the
   // standard inset other native apps use (Notes, Mail, VS Code) instead of
   // crowding the top-left corner. Other platforms keep the existing logic.
@@ -644,18 +673,8 @@ export const createWindow = async ({
 
   // Listen for theme changes to update title bar overlay color and symbol
   if (isUseCustomWindowTitleBar && !IS_MAC) {
-    ipcMain.on(IPC.UPDATE_TITLE_BAR_DARK_MODE, (ev, isDarkMode: boolean) => {
-      try {
-        const symbolColor = isDarkMode ? '#fff' : '#000';
-        mainWin.setTitleBarOverlay({
-          color: getTitleBarColor(isDarkMode),
-          symbolColor,
-          height: WCO_HEIGHT,
-        });
-      } catch (e) {
-        // setTitleBarOverlay may not be available on all platforms
-        log('Failed to update title bar overlay:', e);
-      }
+    ipcMain.on(IPC.UPDATE_TITLE_BAR_DARK_MODE, (_ev, isDarkMode: boolean) => {
+      syncTitleBarOverlay(isDarkMode);
     });
   }
 
