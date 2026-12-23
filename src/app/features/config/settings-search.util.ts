@@ -19,11 +19,17 @@ export interface SettingsSearchTarget {
 /** Index of the Time & Tracking tab in the config page's `mat-tab-group`. */
 export const SETTINGS_TIME_TRACKING_TAB_INDEX = 2;
 
+/** Index of the Tasks tab in the config page's `mat-tab-group`. */
+export const SETTINGS_TASKS_TAB_INDEX = 1;
+
 /** Index of the Plugins tab in the config page's `mat-tab-group`. */
 export const SETTINGS_PLUGINS_TAB_INDEX = 4;
 
 /** Index of the Sync & Backup tab, the last one in the config page's `mat-tab-group`. */
 export const SETTINGS_SYNC_BACKUP_TAB_INDEX = 5;
+
+/** Key of the bespoke relationship-type manager at the bottom of the Tasks tab. */
+export const RELATIONSHIP_TYPES_SECTION_KEY = 'relationshipTypes';
 
 /** Tab order must mirror the `mat-tab-group` in `config-page.component.html`. */
 export interface SettingsSearchTab {
@@ -72,7 +78,7 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
   {
     labelKey: T.GCF.SOUND.TITLE,
     tabLabelKey: T.PS.TABS.TASKS,
-    tabIndex: 1,
+    tabIndex: SETTINGS_TASKS_TAB_INDEX,
     scrollSelector: '.sound-section',
   },
   {
@@ -80,6 +86,13 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
     tabLabelKey: T.PS.TABS.PLUGINS,
     tabIndex: SETTINGS_PLUGINS_TAB_INDEX,
     scrollSelector: '.plugin-section',
+  },
+  {
+    labelKey: T.F.TASK.RELATED_TASKS.SETTINGS_TITLE,
+    tabLabelKey: T.PS.TABS.TASKS,
+    tabIndex: SETTINGS_TASKS_TAB_INDEX,
+    scrollSelector: `.section-${RELATIONSHIP_TYPES_SECTION_KEY}`,
+    sectionKey: RELATIONSHIP_TYPES_SECTION_KEY,
   },
   {
     labelKey: T.PS.SYNC.SET_UP_SYNC,
@@ -116,6 +129,17 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
 const _allFields = (fields: FormlyFieldConfig[] = []): FormlyFieldConfig[] =>
   fields.flatMap((field) => [field, ..._allFields(field.fieldGroup)]);
 
+/** Per-call switches for `searchSettings`. */
+export interface SettingsSearchOptions {
+  /**
+   * The bespoke relationship-type section only renders when Related tasks is
+   * on, so with the feature off its targets would navigate to a missing
+   * element. Defaults to `true` so callers that don't know the feature state
+   * keep the full list.
+   */
+  isRelatedTasksEnabled?: boolean;
+}
+
 /**
  * Turns a query into a flat, jump-to-able list of settings across every tab.
  *
@@ -126,6 +150,7 @@ export const searchSettings = (
   tabs: readonly SettingsSearchTab[],
   query: string,
   translate: (key: string) => string,
+  { isRelatedTasksEnabled = true }: SettingsSearchOptions = {},
 ): SettingsSearchTarget[] => {
   const q = query.trim().toLowerCase();
   if (!q) {
@@ -166,8 +191,14 @@ export const searchSettings = (
     });
 
     return [
+      // The relationship-type section is not rendered when Related tasks is
+      // off (the settings component is gated), so those targets have nowhere
+      // to scroll to — not even on a tab-name match.
       ...CUSTOM_TARGETS.filter(
-        (target) => target.tabIndex === tabIndex && (isTabMatch || has(target.labelKey)),
+        (target) =>
+          target.tabIndex === tabIndex &&
+          (isTabMatch || has(target.labelKey)) &&
+          (isRelatedTasksEnabled || target.sectionKey !== RELATIONSHIP_TYPES_SECTION_KEY),
       ),
       ...sectionTargets,
     ];

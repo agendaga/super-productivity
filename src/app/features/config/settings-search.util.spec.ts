@@ -1,8 +1,15 @@
 import { searchSettings, SettingsSearchTab } from './settings-search.util';
+import { T } from '../../t.const';
 
 // Translation keys are namespaced paths; the fake strips the namespace so the
 // assertions read like the English strings users actually type.
 const translate = (key: string): string => key.split('.').pop() as string;
+
+/** Real strings for the hand-written relationship-type search target. */
+const relationshipTypeTitles =
+  (base: (key: string) => string): ((key: string) => string) =>
+  (key) =>
+    key === T.F.TASK.RELATED_TASKS.SETTINGS_TITLE ? 'Relationship types' : base(key);
 
 const TABS: SettingsSearchTab[] = [
   {
@@ -22,6 +29,14 @@ const TABS: SettingsSearchTab[] = [
       },
     ],
   },
+  // Hand-written search targets are keyed by tab index (`tabIndex`), so the
+  // fixture must mirror the real tab order: Tasks is 1, Sync & Backup is 5.
+  ...[1, 2, 3, 4].map(
+    (index): SettingsSearchTab => ({
+      labelKey: `PS.TABS.Tab ${index}`,
+      sections: [],
+    }),
+  ),
   {
     labelKey: 'PS.TABS.Sync & Backup',
     sections: [
@@ -126,15 +141,15 @@ describe('searchSettings', () => {
   it('should match a label nested inside a fieldGroup', () => {
     const [hit] = searchSettings(TABS, 'server url', translate);
     expect(hit.sectionKey).toBe('sync');
-    expect(hit.tabIndex).toBe(1);
+    expect(hit.tabIndex).toBe(5);
   });
 
   it('should return every section of a tab when the tab name matches', () => {
     const hits = searchSettings(TABS, 'sync & backup', translate);
-    const sectionHits = hits.filter((h) => h.sectionKey);
-    expect(sectionHits.map((h) => h.sectionKey)).toEqual(['sync']);
+    const syncHit = hits.find((h) => h.sectionKey === 'sync');
+    expect(syncHit).toBeDefined();
     // ...and without a field-level hint, since the tab itself is the match
-    expect(sectionHits[0].matchedLabelKey).toBeUndefined();
+    expect(syncHit?.matchedLabelKey).toBeUndefined();
   });
 
   it('should find non-formly settings via the hand-written targets', () => {
@@ -173,6 +188,75 @@ describe('searchSettings', () => {
       2,
       '.time-tracking-switch',
     ]);
+  });
+
+  it('should find the relationship type manager and expand its section', () => {
+    // The manager is not a formly section, so its title needs a hand-written
+    // target. It lives at the bottom of the Tasks tab and is collapsed by
+    // default, hence the sectionKey.
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const withRealTitle = (key: string): string =>
+      key === T.F.TASK.RELATED_TASKS.SETTINGS_TITLE
+        ? 'Relationship types'
+        : translate(key);
+
+    const [hit] = searchSettings(allTabs, 'relationship types', withRealTitle);
+    expect(hit.tabIndex).toBe(1);
+    expect(hit.sectionKey).toBe('relationshipTypes');
+    expect(hit.scrollSelector).toBe('.section-relationshipTypes');
+  });
+
+  it('should return the relationship type target when the feature is on', () => {
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const withRealTitles = relationshipTypeTitles(translate);
+
+    const titleHit = searchSettings(allTabs, 'relationship types', withRealTitles, {
+      isRelatedTasksEnabled: true,
+    });
+    expect(titleHit.map((hit) => hit.labelKey)).toEqual([
+      T.F.TASK.RELATED_TASKS.SETTINGS_TITLE,
+    ]);
+    expect(titleHit[0].sectionKey).toBe('relationshipTypes');
+
+    // The blocking toggle itself lives in the App Features formly section, so
+    // the field scan finds it; no hand-written target exists for it here.
+  });
+
+  it('should hide the relationship type targets when Related tasks is off', () => {
+    // The section is not rendered with the feature off, so its targets would
+    // navigate to a missing element — not even a tab-name match may list them.
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+
+    expect(
+      searchSettings(allTabs, 'relationship types', relationshipTypeTitles(translate), {
+        isRelatedTasksEnabled: false,
+      }),
+    ).toEqual([]);
+    const tabHits = searchSettings(allTabs, 'tab 1', relationshipTypeTitles(translate), {
+      isRelatedTasksEnabled: false,
+    });
+    expect(tabHits.filter((hit) => hit.sectionKey === 'relationshipTypes')).toEqual([]);
+  });
+
+  it('should keep the other hand-written targets when Related tasks is off', () => {
+    const allTabs: SettingsSearchTab[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+      labelKey: `PS.TABS.Tab ${i}`,
+      sections: [],
+    }));
+    const [hit] = searchSettings(allTabs, 'wallpaper', translate, {
+      isRelatedTasksEnabled: false,
+    });
+    expect(hit.scrollSelector).toBe('.wallpaper-select');
+    expect(hit.tabIndex).toBe(0);
   });
 
   it('should return an empty array when nothing matches', () => {

@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+
+.relationship-types__hint {
+  margin: 0 0 var(--s);
+  color: var(--text-color-muted);
+  font-size: var(--font-size-sm);
+}
+
+.relationship-types {
+  margin: 0 0 calc(var(--s) + var(--s-half));
+  padding: 0;
+  list-style: none;
+}
+
+.relationship-types__item {
+  display: flex;
+  gap: var(--s);
+  align-items: center;
+  padding: var(--s-half) 0;
+  border-bottom: 1px solid var(--extra-border-color);
+}
+
+.relationship-types__labels {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--s-half);
+  min-width: 0;
+}
+
+.relationship-types__label {
+  font-weight: var(--font-weight-medium);
+}
+
+.relationship-types__inverse {
+  color: var(--text-color-muted);
+}
+
+.relationship-types__inverse::before {
+  content: '· ';
+}
+
+.relationship-types__usage {
+  color: var(--text-color-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.relationship-types__empty {
+  padding: var(--s-half) 0;
+  color: var(--text-color-muted);
+}
