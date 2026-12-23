@@ -33,7 +33,8 @@ const isTaskDone = (page: Page, title: string): Promise<boolean> =>
     const task = Object.values(state?.tasks?.entities ?? {}).find((candidate) =>
       candidate?.title?.includes(taskTitle),
     );
-    return task?.isDone === true;
+    if (!task) throw new Error('Expected task missing from store: ' + taskTitle);
+    return task.isDone === true;
   }, title);
 
 const openTaskPanel = async (page: Page, title: string): Promise<void> => {
@@ -112,6 +113,10 @@ test.describe('Task blocking', () => {
     await expect(dialog).toContainText('The blocker');
     await dialog.getByRole('button', { name: /cancel/i }).click();
     await expect(dialog).toHaveCount(0);
+    // A mistaken confirmation schedules completion after the 200 ms checkmark animation.
+    await page.evaluate(
+      () => new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+    );
     expect(await isTaskDone(page, 'The blocked task')).toBe(false);
 
     // Override completes it.
