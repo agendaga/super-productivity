@@ -32,6 +32,7 @@ import {
 } from './protocol-handler';
 import { getIsQuiting } from './shared-state';
 import { initPowerMonitorHandlers } from './power-monitor-handlers';
+import { initSystemTheme } from './system-theme';
 import { evaluateGpuStartupGuard } from './gpu-startup-guard';
 import { START_MINIMIZED_ARG } from './start-minimized';
 import * as fs from 'fs';
@@ -276,6 +277,11 @@ export const startApp = (): void => {
   appIN.on('ready', () => initLocalFileSyncAdapter());
   appIN.on('ready', () => initFullScreenBlocker(IS_DEV));
   appIN.on('ready', () => initLauncherShortcuts(appIN, () => mainWin));
+
+  // Follow the underlying OS theme: portal color-scheme + omarchy palette on
+  // Linux, nativeTheme-driven chrome/tray sync everywhere. Re-pushes the
+  // scheme to the renderer on APP_READY and on every nativeTheme change.
+  appIN.on('ready', () => initSystemTheme({ getWin: () => mainWin }));
 
   if (!isDisableTray) {
     appIN.on('ready', createIndicator);

@@ -19,6 +19,7 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatTooltip } from '@angular/material/tooltip';
 import { MatDialog } from '@angular/material/dialog';
 import { GlobalThemeService } from '../global-theme.service';
+import { SystemColorSchemeService } from '../system-color-scheme.service';
 import { DialogWallpaperComponent } from '../dialog-wallpaper/dialog-wallpaper.component';
 import {
   CustomTheme,
@@ -168,6 +169,15 @@ const valueToRef = (value: string): CustomThemeRef => {
           />
         </div>
       </div>
+
+      @if (appliedOsSchemeName(); as osSchemeName) {
+        <p
+          class="os-scheme-note"
+          role="note"
+        >
+          {{ T.GCF.MISC.OS_COLOR_SCHEME_FOLLOWING | translate: { name: osSchemeName } }}
+        </p>
+      }
 
       <div class="wallpaper-select">
         <span class="setting-label">{{ T.GCF.MISC.WALLPAPER | translate }}</span>
@@ -342,6 +352,17 @@ const valueToRef = (value: string): CustomThemeRef => {
         margin-inline-start: var(--s-half);
       }
 
+      /*
+       * Moment-of-relevance note for OS color-scheme following: only
+       * rendered while the OS palette is actively applied (the service's
+       * gate handles that), so no always-visible badge.
+       */
+      .os-scheme-note {
+        margin: calc(var(--s-half) * -1) 0 0;
+        font-size: var(--font-size-sm);
+        opacity: var(--muted-alpha);
+      }
+
       .remove-theme-btn {
         margin-inline-start: var(--s);
         flex: 0 0 auto;
@@ -381,6 +402,7 @@ const valueToRef = (value: string): CustomThemeRef => {
 export class ThemeSelectorComponent {
   readonly globalThemeService = inject(GlobalThemeService);
   readonly customThemeService = inject(CustomThemeService);
+  private readonly _systemColorSchemeService = inject(SystemColorSchemeService);
   private readonly _themeStorage = inject(ThemeStorageService);
   private readonly _snackService = inject(SnackService);
   private readonly _matDialog = inject(MatDialog);
@@ -392,6 +414,11 @@ export class ThemeSelectorComponent {
 
   readonly activeRequiredMode = computed(() =>
     getRequiredThemeMode(this.customThemeService.activeRef()),
+  );
+
+  /** Shown only while the OS color scheme is actively applied (see service). */
+  readonly appliedOsSchemeName = computed(() =>
+    this._systemColorSchemeService.appliedSchemeName(),
   );
 
   optionValue(theme: CustomTheme): string {

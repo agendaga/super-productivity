@@ -27,6 +27,7 @@ import {
 } from './shared-with-frontend/preload-api';
 import { createOneShotApiConsumer } from './shared-with-frontend/one-shot-api-consumer';
 import { CertTrustElectronApi } from './shared-with-frontend/cert-trust-hosts';
+import { OsColorScheme } from './shared-with-frontend/os-color-scheme.model';
 
 let pluginNodeExecutionApiConsumed = false;
 
@@ -42,6 +43,18 @@ const consumeCertTrustApi = createOneShotApiConsumer<CertTrustElectronApi>(() =>
   setTrustedHosts: (hosts) =>
     _invoke('SET_CERT_TRUSTED_HOSTS', hosts).then(() => undefined),
 }));
+
+// The renderer's Angular services bootstrap long after preload runs, so
+// buffer the last scheme here: pushes that arrive before anyone subscribed
+// are still handed over via `getOsColorScheme()`.
+let lastOsColorScheme: OsColorScheme | null = null;
+const osColorSchemeListeners = new Set<(payload: OsColorScheme) => void>();
+ipcRenderer.on(IPC.OS_COLOR_SCHEME_CHANGED, (_event, payload) => {
+  lastOsColorScheme = (payload as OsColorScheme | undefined) ?? null;
+  osColorSchemeListeners.forEach((listener) =>
+    listener(lastOsColorScheme as OsColorScheme),
+  );
+});
 
 const ea: ElectronAPI = {
   on: (channel: string, listener: (...args: unknown[]) => void) => {
@@ -222,6 +235,10 @@ const ea: ElectronAPI = {
   updateTaskWidgetSettings: (cfg) => _send('UPDATE_TASK_WIDGET_SETTINGS', cfg),
   updateTitleBarDarkMode: (isDarkMode: boolean) =>
     _send('UPDATE_TITLE_BAR_DARK_MODE', isDarkMode),
+  getOsColorScheme: () => lastOsColorScheme,
+  onOsColorSchemeChanged: (listener: (payload: OsColorScheme) => void) => {
+    osColorSchemeListeners.add(listener);
+  },
   registerGlobalShortcuts: (keyboardCfg) =>
     _send('REGISTER_GLOBAL_SHORTCUTS', keyboardCfg),
   showFullScreenBlocker: (args) => _send('FULL_SCREEN_BLOCKER', args),

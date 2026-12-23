@@ -1,5 +1,6 @@
 import { EnvironmentInjector, signal, Signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Observable, of } from 'rxjs';
 import { type WorkContextThemeCfg } from '../../features/work-context/work-context.model';
 import {
   GlobalThemeService,
@@ -15,6 +16,8 @@ interface GlobalThemeInitHarness {
   _hasInitialized: boolean;
   _environmentInjector: EnvironmentInjector;
   _customThemeService: { activeRef: Signal<CustomThemeRef> };
+  _systemColorSchemeService: { init(args: unknown): void };
+  _workContextService: { isThemeAtDefaults$: Observable<boolean> };
   _setBackgroundTint(value: boolean): void;
   _initIcons(): void;
   _initHandlersForInitialBodyClasses(): void;
@@ -77,6 +80,8 @@ describe('GlobalThemeService fixed-mode initialization', () => {
       service._hasInitialized = false;
       service._environmentInjector = TestBed.inject(EnvironmentInjector);
       service._customThemeService = { activeRef: activeRef.asReadonly() };
+      service._systemColorSchemeService = { init: (): void => undefined };
+      service._workContextService = { isThemeAtDefaults$: of(false) };
       service._setBackgroundTint = (): void => undefined;
       service._initIcons = (): void => undefined;
       service._initHandlersForInitialBodyClasses = (): void => undefined;

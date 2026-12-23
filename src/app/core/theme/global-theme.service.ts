@@ -71,6 +71,7 @@ import { OverlayContainer } from '@angular/cdk/overlay';
 import { sanitizeSvgIconContent } from '../../util/sanitize-svg-icon.util';
 import { CustomThemeService, getRequiredThemeMode } from './custom-theme.service';
 import { BUILT_IN_SVG_ICONS } from './built-in-svg-icons.const';
+import { SystemColorSchemeService } from './system-color-scheme.service';
 
 interface NavigationBarPlugin {
   setColor(options: { color: string; style: 'LIGHT' | 'DARK' }): Promise<void>;
@@ -202,6 +203,7 @@ export class GlobalThemeService {
   private _http = inject(HttpClient);
   private _platformService = inject(CapacitorPlatformService);
   private _customThemeService = inject(CustomThemeService);
+  private _systemColorSchemeService = inject(SystemColorSchemeService);
   private _environmentInjector = inject(EnvironmentInjector);
   private _destroyRef = inject(DestroyRef);
   private _inputIntentService = inject(InputIntentService);
@@ -304,6 +306,11 @@ export class GlobalThemeService {
       this._setBackgroundTint(true);
       this._initIcons();
       this._initRequiredThemeMode();
+      // OS color-scheme following (Electron): gate on the work context's
+      // theme being at its defaults; the service stays inert elsewhere.
+      this._systemColorSchemeService.init({
+        themeDefaults$: this._workContextService.isThemeAtDefaults$,
+      });
       this._initHandlersForInitialBodyClasses();
       this._initThemeWatchers();
 
@@ -336,6 +343,10 @@ export class GlobalThemeService {
   }
 
   private _setColorTheme(theme: WorkContextThemeCfg): void {
+    // When the OS color scheme applies (work-context theme at its defaults,
+    // no explicit CSS theme picked), the theme already arrives with the OS
+    // accent merged into primary/accent/warn by _initThemeWatchers — surfaces
+    // travel separately, through SystemColorSchemeService's stylesheet.
     this._materialCssVarsService.setAutoContrastEnabled(!!theme.isAutoContrast);
     this._setBackgroundTint(!!theme.isDisableBackgroundTint);
 
@@ -432,10 +443,31 @@ export class GlobalThemeService {
   }
 
   private _initThemeWatchers(): void {
-    // init theme watchers
-    this._workContextService.currentTheme$
-      .pipe(takeUntilDestroyed(this._destroyRef))
+    // Work-context colors, overlaid by the OS color scheme while the
+    // context's theme is at its defaults (paletteOverride$ emits null
+    // otherwise, so this reduces to the plain context theme).
+    combineLatest([
+      this._workContextService.currentTheme$,
+      this._systemColorSchemeService.paletteOverride$,
+    ])
+      .pipe(
+        map(([theme, osOverride]) =>
+          osOverride
+            ? {
+                ...theme,
+                primary: osOverride.primary ?? theme.primary,
+                accent: osOverride.accent ?? theme.accent,
+                warn: osOverride.warn ?? theme.warn,
+              }
+            : theme,
+        ),
+        // All-flat object; a key-order mismatch between the two sources can
+        // only cause a redundant no-op apply, never a wrong one.
+        distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+        takeUntilDestroyed(this._destroyRef),
+      )
       .subscribe((theme: WorkContextThemeCfg) => this._setColorTheme(theme));
+
     this._isDarkThemeObs$
       .pipe(takeUntilDestroyed(this._destroyRef))
       .subscribe((isDarkTheme) => this._setDarkTheme(isDarkTheme));
