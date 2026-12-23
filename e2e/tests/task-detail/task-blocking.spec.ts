@@ -94,12 +94,24 @@ const openBlockingSetting = async (page: Page): Promise<void> => {
 test.describe('Task blocking', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
-  test('asks before completing a blocked task and allows an override', async ({
+  test('the prompt starts off when only Related tasks is enabled', async ({
     page,
     workViewPage,
   }) => {
     await workViewPage.waitForTaskList();
     await enableRelatedTasks(page);
+    await openBlockingSetting(page);
+    await expect(
+      page.locator('.blocked-by-toggle button[role="switch"]'),
+    ).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('asks before completing a blocked task and allows an override', async ({
+    page,
+    workViewPage,
+  }) => {
+    await workViewPage.waitForTaskList();
+    await enableRelatedTasks(page, { blocking: true });
     await workViewPage.addTask('The blocker');
     await workViewPage.addTask('The blocked task');
     await expect(taskByTitle(page, 'The blocked task')).toBeVisible();
@@ -134,7 +146,7 @@ test.describe('Task blocking', () => {
     workViewPage,
   }) => {
     await workViewPage.waitForTaskList();
-    await enableRelatedTasks(page);
+    await enableRelatedTasks(page, { blocking: true });
     await workViewPage.addTask('Off blocker');
     await workViewPage.addTask('Off blocked task');
     await expect(taskByTitle(page, 'Off blocked task')).toBeVisible();
