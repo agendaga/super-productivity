@@ -1376,32 +1376,17 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
     if (!this._multiSelect.isTouchSelectionMode()) this._multiSelect.clear();
     window.clearTimeout(this._doneAnimationTimeout);
 
-    const taskId = this.task().id;
-    if (!this.task().isDone) {
-      // Completing a task is the one action a blocking relationship gates. The
-      // check is synchronous when nothing blocks; a cancellation leaves the row
-      // and focus untouched.
-      this._taskBlockingService.confirmCompleteAnd(
-        taskId,
-        () => {
-          this.focusNext(true, true);
-          this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-            taskId,
-            false,
-            (v) => this.showDoneAnimation.set(v),
-          );
-        },
-        this._destroyRef,
+    const { id, isDone } = this.task();
+    const toggle = (): void => {
+      this.focusNext(true, true);
+      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+        id,
+        isDone,
+        (v) => this.showDoneAnimation.set(v),
       );
-      return;
-    }
-
-    this.focusNext(true, true);
-    this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-      taskId,
-      true,
-      (v) => this.showDoneAnimation.set(v),
-    );
+    };
+    if (isDone) toggle();
+    else this._taskBlockingService.confirmCompleteAnd(id, toggle, this._destroyRef);
   }
 
   showDetailPanel(): void {

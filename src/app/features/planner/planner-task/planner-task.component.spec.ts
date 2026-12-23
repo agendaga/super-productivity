@@ -197,6 +197,30 @@ describe('PlannerTaskComponent', () => {
     });
   });
 
+  it('leaves an open card untouched when completion is declined', () => {
+    const { fixture } = create(makeTask({ id: 'blocked', isDone: false }));
+    const confirm = spyOn(TestBed.inject(TaskBlockingService), 'confirmCompleteAnd');
+    fixture.componentInstance.toggleTaskDone();
+    expect(confirm).toHaveBeenCalledOnceWith(
+      'blocked',
+      jasmine.any(Function),
+      jasmine.anything(),
+    );
+    expect(taskServiceMock.toggleDoneWithAnimation).not.toHaveBeenCalled();
+  });
+
+  it('reopens a completed card once without asking', () => {
+    const { fixture } = create(makeTask({ id: 'finished', isDone: true }));
+    const confirm = spyOn(TestBed.inject(TaskBlockingService), 'confirmCompleteAnd');
+    fixture.componentInstance.toggleTaskDone();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(taskServiceMock.toggleDoneWithAnimation).toHaveBeenCalledOnceWith(
+      'finished',
+      true,
+      jasmine.any(Function),
+    );
+  });
+
   describe('relationships count chip', () => {
     it('shows the derived relationship count on cards with relationships', () => {
       relatedTasksStub.set([
