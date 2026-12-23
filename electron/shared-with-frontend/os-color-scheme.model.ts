@@ -1,0 +1,53 @@
+/**
+ * Payload the main process pushes on `IPC.OS_COLOR_SCHEME_CHANGED` whenever
+ * the desktop's color scheme or the omarchy theme palette changes (and once
+ * when the renderer signals readiness).
+ *
+ * This file is pulled into the frontend TS program via `electronAPI.d.ts`,
+ * so it must stay free of electron imports.
+ */
+export interface OsColorScheme {
+  /** Whether the OS / omarchy palette is dark. */
+  isDark: boolean;
+  /** Desktop accent (omarchy `accent`, falling back to `blue`/`color4`). */
+  accent?: string;
+  /** Desktop background (omarchy `background`). Drives the app surfaces. */
+  background?: string;
+  /** Desktop text color (omarchy `foreground`). Drives the app ink tokens. */
+  foreground?: string;
+  /** Desktop urgent color (omarchy `red`). Maps onto the app's warn color. */
+  warn?: string;
+  /** Active omarchy theme name (from `current/theme.name`). */
+  name?: string;
+}
+
+const isHexColor = (value: unknown): value is string =>
+  typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value);
+
+/**
+ * Validate an untrusted main-process payload. Returns null when nothing
+ * applicable is present — e.g. an isDark-only push from a machine without an
+ * omarchy palette, which keeps the renderer inert instead of half-applying.
+ */
+export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null => {
+  if (!data || typeof data !== 'object') return null;
+  const raw = data as Record<string, unknown>;
+  if (typeof raw.isDark !== 'boolean') return null;
+  const accent = isHexColor(raw.accent) ? raw.accent : undefined;
+  const background = isHexColor(raw.background) ? raw.background : undefined;
+  const foreground = isHexColor(raw.foreground) ? raw.foreground : undefined;
+  if (!accent && !background && !foreground) return null;
+  const warn = isHexColor(raw.warn) ? raw.warn : undefined;
+  const name =
+    typeof raw.name === 'string' && raw.name.trim().length > 0
+      ? raw.name.trim()
+      : undefined;
+  return {
+    isDark: raw.isDark,
+    ...(accent ? { accent } : {}),
+    ...(background ? { background } : {}),
+    ...(foreground ? { foreground } : {}),
+    ...(warn ? { warn } : {}),
+    ...(name ? { name } : {}),
+  };
+};
