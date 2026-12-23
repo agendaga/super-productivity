@@ -1,4 +1,4 @@
-import { inject, Injectable, Injector } from '@angular/core';
+import { DestroyRef, inject, Injectable, Injector } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { firstValueFrom } from 'rxjs';
 import { TaskCopy } from '../../tasks/task.model';
@@ -20,16 +20,6 @@ import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
 import { getDeadlineAutoPlanFields } from '../../tasks/util/get-deadline-auto-plan-fields';
 import { DateService } from '../../../core/date/date.service';
 
-/** Options for `applyTaskChanges`. */
-export interface ApplyTaskChangesOptions {
-  /**
-   * Skips the blocked-task confirmation: the caller asked once for the
-   * whole batch up front (`confirmCompleteMany`), so applying must not
-   * ask again per task.
-   */
-  skipCompletionGate?: boolean;
-}
-
 /**
  * Writes what a task needs to match a board panel (`TaskMatchChanges`) with
  * the regular task actions, so their effects and ops are the usual ones.
@@ -40,27 +30,48 @@ export class PanelTaskChangesService {
   private readonly _injector = inject(Injector);
   private readonly _dateService = inject(DateService);
 
-  /**
-   * Applies the per-task part, in the order the changes depend on: project
-   * (moves the parent with its subtasks) → backlog (on the parent) → one
-   * `updateTask` for tags, done and priority → unschedule. Dates follow in
-   * `applyDateChanges`.
-   *
-   * Resolves `false` without applying anything when the changes would complete
-   * the task and the blocked-task gate is declined: the drop must leave both
-   * the task and the board untouched for it.
-   */
+  /** A dialog authorizes only the exact set of open cards it was asked about.
+   * Cancel the entire move if a concurrent edit changes that set. */
   async applyTaskChanges(
-    task: TaskCopy,
-    changes: TaskMatchChanges,
-    { skipCompletionGate = false }: ApplyTaskChangesOptions = {},
-  ): Promise<boolean> {
-    if (changes.isDone && !task.isDone && !skipCompletionGate) {
-      const isConfirmed = await firstValueFrom(
-        this._injector.get(TaskBlockingService).confirmCompleteMany([task.id]),
+    ids: readonly string[],
+    changesFor: (task: TaskCopy) => TaskMatchChanges | null,
+    destroyRef: DestroyRef,
+  ): Promise<string[]> {
+    type Entry = { task: TaskCopy; changes: TaskMatchChanges } | null;
+    const read = async (id: string): Promise<Entry> => {
+      const task = await firstValueFrom(this._store.select(selectTaskById, { id }));
+      const changes = task && changesFor(task);
+      return task && changes ? { task, changes } : null;
+    };
+    const completing = (entry: Entry): boolean =>
+      !!entry && !!entry.changes.isDone && !entry.task.isDone;
+    const plan = await Promise.all(ids.map(read));
+    if (destroyRef.destroyed || plan.some((entry) => !entry)) return [];
+    const authorized = new Set(ids.filter((_, i) => completing(plan[i])));
+    if (authorized.size) {
+      const confirmed = await firstValueFrom(
+        this._injector.get(TaskBlockingService).confirmCompleteMany([...authorized]),
       );
-      if (!isConfirmed) return false;
+      if (!confirmed || destroyRef.destroyed) return [];
+      const current = await Promise.all(ids.map(read));
+      if (
+        current.some((entry, i) => !entry || completing(entry) !== authorized.has(ids[i]))
+      )
+        return [];
     }
+    const moved: string[] = [];
+    for (const id of ids) {
+      // Moving a parent can change the next card's project and backlog.
+      const entry = await read(id);
+      if (destroyRef.destroyed) return [];
+      if (!entry || completing(entry) !== authorized.has(id)) continue;
+      await this._apply(entry.task, entry.changes);
+      moved.push(id);
+    }
+    return moved;
+  }
+
+  private async _apply(task: TaskCopy, changes: TaskMatchChanges): Promise<void> {
     if (changes.projectId) {
       const taskWithSubTasks = await firstValueFrom(
         this._store.select(selectTaskByIdWithSubTaskData, {
@@ -107,19 +118,6 @@ export class PanelTaskChangesService {
         }),
       );
     }
-    return true;
-  }
-
-  /**
-   * The completion gate for a whole multi-task move: one confirmation naming
-   * every blocker across `taskIds`, asked before anything is applied so a
-   * decline leaves the whole batch untouched. `applyTaskChanges` then runs
-   * with `skipCompletionGate`, so the move cannot ask again per card.
-   */
-  async confirmCompleteMany(taskIds: readonly string[]): Promise<boolean> {
-    return firstValueFrom(
-      this._injector.get(TaskBlockingService).confirmCompleteMany(taskIds),
-    );
   }
 
   /**
