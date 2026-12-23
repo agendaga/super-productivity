@@ -629,17 +629,29 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
       }
       return;
     }
-    this._move(
-      draggedTask.id,
-      srcListData.listModelId,
-      targetListData.listModelId,
-      srcListData.listId,
-      targetListData.listId,
-      newIds.map((p) => p.id),
-      draggedTask as TaskWithSubTasks,
-    );
+    const move = (): void => {
+      this._move(
+        draggedTask.id,
+        srcListData.listModelId,
+        targetListData.listModelId,
+        srcListData.listId,
+        targetListData.listId,
+        newIds.map((p) => p.id),
+        draggedTask as TaskWithSubTasks,
+      );
 
-    this._taskViewCustomizerService.setSort(DEFAULT_OPTIONS.sort);
+      this._taskViewCustomizerService.setSort(DEFAULT_OPTIONS.sort);
+    };
+    if (
+      targetListData.listModelId === 'DONE' &&
+      srcListData.listModelId !== 'DONE' &&
+      srcListData.listModelId !== 'LATER_TODAY' &&
+      !(draggedTask as TaskWithSubTasks).isDone
+    ) {
+      this._confirmComplete(draggedTask.id, move);
+    } else {
+      move();
+    }
   }
 
   private _isListGroupDrag(): boolean {
@@ -693,7 +705,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     targetListId: TaskListId,
     newOrderedIds: string[],
     draggedTask?: TaskWithSubTasks,
-    isBlockedConfirmed = false,
   ): void {
     const isSrcRegularList = src === 'DONE' || src === 'UNDONE';
     const isTargetRegularList = target === 'DONE' || target === 'UNDONE';
@@ -710,25 +721,6 @@ export class TaskListComponent implements OnDestroy, AfterViewInit {
     // other devices. Dragging a task OUT of Done (DONE -> UNDONE) still falls
     // through below.
     if (src === 'DONE' && target === 'DONE') {
-      return;
-    }
-
-    // Dropping an open task into Done is a completion. Ask first when another
-    // task blocks it; the move (and the effect that stamps isDone) is dispatched
-    // only after the user confirms.
-    if (target === 'DONE' && draggedTask && !draggedTask.isDone && !isBlockedConfirmed) {
-      this._confirmComplete(taskId, () => {
-        this._move(
-          taskId,
-          src,
-          target,
-          srcListId,
-          targetListId,
-          newOrderedIds,
-          draggedTask,
-          true,
-        );
-      });
       return;
     }
 
