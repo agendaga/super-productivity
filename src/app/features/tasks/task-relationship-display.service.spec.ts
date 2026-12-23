@@ -4,18 +4,10 @@ import { TestBed } from '@angular/core/testing';
 import { Store } from '@ngrx/store';
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { Task, TaskState } from './task.model';
+import { stateOf } from './task.test-helper';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAllProjects } from '../project/store/project.selectors';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
-
-const stateOf = (tasks: Task[]): TaskState => ({
-  ids: tasks.map((task) => task.id),
-  entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
-});
 
 describe('TaskRelationshipDisplayService', () => {
   let taskState: WritableSignal<TaskState>;

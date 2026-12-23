@@ -1,15 +1,7 @@
-import { TaskState, Task, TaskRelationship } from '../task.model';
+import { Task, TaskRelationship } from '../task.model';
+import { stateOf } from '../task.test-helper';
 import { createMockTask } from '../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { selectRelatedTasks } from './task-relationship.selectors';
-
-const stateOf = (tasks: Task[]): TaskState => ({
-  ids: tasks.map((t) => t.id),
-  entities: Object.fromEntries(tasks.map((t) => [t.id, t])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
-});
 
 const task = (
   id: string,
