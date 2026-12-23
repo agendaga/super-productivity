@@ -732,6 +732,7 @@ describe('TaskContextMenuInnerComponent', () => {
         );
         store.overrideSelector(selectAppFeaturesConfig, {
           isRelatedTasksEnabled: true,
+          isBlockedByRelationshipsEnabled: true,
         } as AppFeaturesConfig);
         return (TestBed.inject(MatDialog).open = jasmine
           .createSpy('open')
@@ -810,6 +811,7 @@ describe('TaskContextMenuInnerComponent', () => {
         store.overrideSelector(selectTaskFeatureState, stateOf([component.task as Task]));
         store.overrideSelector(selectAppFeaturesConfig, {
           isRelatedTasksEnabled: true,
+          isBlockedByRelationshipsEnabled: true,
         } as AppFeaturesConfig);
         const dialogOpen = (TestBed.inject(MatDialog).open = jasmine.createSpy('open'));
 

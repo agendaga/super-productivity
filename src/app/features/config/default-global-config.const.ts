@@ -27,7 +27,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalConfigState = {
     isPlannerEnabled: true,
     isBoardsEnabled: true,
     isRelatedTasksEnabled: false,
-    isBlockedByRelationshipsEnabled: true,
+    isBlockedByRelationshipsEnabled: false,
     isScheduleDayPanelEnabled: true,
     isIssuesPanelEnabled: true,
     isProjectNotesEnabled: true,

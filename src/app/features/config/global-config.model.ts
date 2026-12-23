@@ -15,7 +15,7 @@ export type AppFeaturesConfig = Readonly<{
   /** Opt-in (off by default); older persisted and synced data lacks the key, which means off. */
   isRelatedTasksEnabled?: boolean;
   /**
-   * Ask before completing a task another task blocks. Absent means on; only
+   * Ask before completing a task another task blocks. Absent means off; only
    * meaningful while related tasks are enabled. Turning it off hides the
    * built-in kind from the picker and stops the prompt, but keeps existing
    * links readable.
