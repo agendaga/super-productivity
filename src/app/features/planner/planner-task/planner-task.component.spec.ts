@@ -227,10 +227,12 @@ describe('PlannerTaskComponent', () => {
         {
           task: makeTask({ id: 'x' }),
           type: 'related to',
+          label: { key: 'related to' },
         },
         {
           task: makeTask({ id: 'y' }),
           type: 'blocks',
+          label: { key: 'blocks' },
         },
       ]);
       const { fixture } = create(makeTask());

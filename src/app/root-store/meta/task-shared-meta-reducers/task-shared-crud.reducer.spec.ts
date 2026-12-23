@@ -11,6 +11,7 @@ import {
   TaskWithSubTasks,
 } from '../../../features/tasks/task.model';
 import { selectRelatedTasks } from '../../../features/tasks/store/task-relationship.selectors';
+import { buildTaskRelationshipTypeVocabulary } from '../../../features/task-relationship-type/task-relationship-type.vocabulary';
 import { Tag } from '../../../features/tag/tag.model';
 import { Project } from '../../../features/project/project.model';
 import { WorkContextType } from '../../../features/work-context/work-context.model';
@@ -39,6 +40,9 @@ import {
   isCompletedTask,
   isWontDoTask,
 } from '../../../features/tasks/util/is-wont-do-task';
+
+/** User types are not part of these specs: built-in kinds need no lookup. */
+const EMPTY_VOCABULARY = buildTaskRelationshipTypeVocabulary([]);
 
 describe('taskSharedCrudMetaReducer', () => {
   let mockReducer: jasmine.Spy;
@@ -4551,9 +4555,11 @@ describe('taskSharedCrudMetaReducer', () => {
         expect(relationshipsOf(createdFirst, 'a')).toEqual([...relationship]);
         expect(relationshipsOf(convertedFirst, 'a')).toEqual([...relationship]);
         expect(
-          selectRelatedTasks.projector(convertedFirst[TASK_FEATURE_NAME], {
-            taskId: 'a',
-          }),
+          selectRelatedTasks.projector(
+            convertedFirst[TASK_FEATURE_NAME],
+            EMPTY_VOCABULARY,
+            { taskId: 'a' },
+          ),
         ).toEqual([]);
       });
 
@@ -4739,7 +4745,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ]);
         expect(
           selectRelatedTasks
-            .projector(result[TASK_FEATURE_NAME], { taskId: 'a' })
+            .projector(result[TASK_FEATURE_NAME], EMPTY_VOCABULARY, { taskId: 'a' })
             .map(({ task: linkedTask }) => linkedTask.id),
         ).toEqual(['c']);
       });
@@ -4852,7 +4858,9 @@ describe('taskSharedCrudMetaReducer', () => {
           { targetTaskId: 'b', type: 'blocks' },
         ]);
         expect(
-          selectRelatedTasks.projector(deleted[TASK_FEATURE_NAME], { taskId: 'a' }),
+          selectRelatedTasks.projector(deleted[TASK_FEATURE_NAME], EMPTY_VOCABULARY, {
+            taskId: 'a',
+          }),
         ).toEqual([]);
 
         const restored = metaReducer(
@@ -4869,7 +4877,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ]);
         expect(
           selectRelatedTasks
-            .projector(restored[TASK_FEATURE_NAME], { taskId: 'a' })
+            .projector(restored[TASK_FEATURE_NAME], EMPTY_VOCABULARY, { taskId: 'a' })
             .map(({ task: linkedTask, type }) => [linkedTask.id, type]),
         ).toEqual([['b', 'blocks']]);
       });

@@ -7,15 +7,19 @@ import { Task, TaskState } from './task.model';
 import { stateOf } from './task.test-helper';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectAllProjects } from '../project/store/project.selectors';
+import { selectTaskRelationshipTypeVocabulary } from '../task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../task-relationship-type/task-relationship-type.vocabulary';
 import { TaskRelationshipDisplayService } from './task-relationship-display.service';
 
 describe('TaskRelationshipDisplayService', () => {
   let taskState: WritableSignal<TaskState>;
+  let vocabulary: WritableSignal<ReturnType<typeof buildTaskRelationshipTypeVocabulary>>;
 
   const features = signal({ isRelatedTasksEnabled: true });
   const setup = (tasks: Task[]): TaskRelationshipDisplayService => {
     features.set({ isRelatedTasksEnabled: true });
     taskState = signal(stateOf(tasks));
+    vocabulary = signal(buildTaskRelationshipTypeVocabulary([]));
     const storeMock = {
       // Fail loudly on a new selector dependency instead of silently returning
       // an empty signal that would make the assertion pass for the wrong reason.
@@ -23,6 +27,7 @@ describe('TaskRelationshipDisplayService', () => {
         if (selector === selectAppFeaturesConfig) return features;
         if (selector === selectTaskFeatureState) return taskState;
         if (selector === selectAllProjects) return signal([]);
+        if (selector === selectTaskRelationshipTypeVocabulary) return vocabulary;
 
         throw new Error('Unexpected selector in TaskRelationshipDisplayService');
       },
@@ -106,5 +111,41 @@ describe('TaskRelationshipDisplayService', () => {
 
     expect(aSignal().length).toBe(1);
     expect(aSignal()[0].type).toBe('blocks');
+    expect(aSignal()[0].label).toEqual({ key: 'F.TASK.RELATED_TASKS.TYPE_BLOCKS' });
+  });
+
+  it('renders a user-type relationship through its vocabulary definition', () => {
+    const a = createMockTask({ id: 'a' });
+    const service = setup([a]);
+
+    const aSignal = service.relatedTasksForTask('a');
+    TestBed.flushEffects();
+
+    taskState.set(
+      stateOf([
+        createMockTask({
+          id: 'b',
+          // The holder's copy reads forward; the other end reads the inverse.
+          relationships: [{ targetTaskId: 'a', typeId: 'depends-on' }],
+        }),
+        a,
+      ]),
+    );
+    vocabulary.set(
+      buildTaskRelationshipTypeVocabulary([
+        {
+          id: 'depends-on',
+          forwardLabel: 'depends on',
+          inverseLabel: 'depended on',
+          modified: 1,
+        },
+      ]),
+    );
+    TestBed.flushEffects();
+
+    expect(aSignal().length).toBe(1);
+    expect(aSignal()[0].typeId).toBe('depends-on');
+    expect(aSignal()[0].isReversed).toBe(true);
+    expect(aSignal()[0].label).toEqual({ text: 'depended on' });
   });
 });

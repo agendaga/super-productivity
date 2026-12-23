@@ -58,9 +58,21 @@ describe('TaskRelatedTasksComponent', () => {
     } as Project;
     projects.set([project]);
     related.set([
-      { task: crossProject, type: 'blocked by' },
-      { task: crossProject, type: 'causes' },
-      { task: sameProject, type: 'related to' },
+      {
+        task: crossProject,
+        type: 'blocked by',
+        label: { key: T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY },
+      },
+      {
+        task: crossProject,
+        type: 'causes',
+        label: { key: T.F.TASK.RELATED_TASKS.TYPE_CAUSES },
+      },
+      {
+        task: sameProject,
+        type: 'related to',
+        label: { key: T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO },
+      },
     ]);
 
     fixture.detectChanges();
@@ -108,6 +120,7 @@ describe('TaskRelatedTasksComponent', () => {
           projectId: 'other-project',
         }),
         type: 'related to',
+        label: { key: T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO },
       },
     ]);
 
@@ -128,6 +141,7 @@ describe('TaskRelatedTasksComponent', () => {
           projectId: 'current-project',
         }),
         type: 'related to' as const,
+        label: { key: T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO } as const,
       })),
     );
 

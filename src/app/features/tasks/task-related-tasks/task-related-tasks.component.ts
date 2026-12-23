@@ -10,12 +10,12 @@ import { Project } from '../../project/project.model';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
 import { TaskRelationshipDisplayService } from '../task-relationship-display.service';
 import { TaskRelationshipProjectIconComponent } from '../task-relationship-project-icon/task-relationship-project-icon.component';
-import { Task, TaskRelationshipType } from '../task.model';
-import { getTaskRelationshipTypeLabelKey, RelatedTask } from '../task-relationship.util';
+import { Task } from '../task.model';
+import { RelatedTask, TaskRelationshipLabel } from '../task-relationship.util';
 
 interface RelatedTaskRow {
   task: RelatedTask['task'];
-  types: TaskRelationshipType[];
+  labels: TaskRelationshipLabel[];
   project?: Project;
 }
 
@@ -49,20 +49,20 @@ export class TaskRelatedTasksComponent {
             : undefined;
         row = {
           task: related.task,
-          types: [],
+          labels: [],
           project,
         };
         grouped.set(related.task.id, row);
       }
-      if (!row.types.includes(related.type)) {
-        row.types.push(related.type);
+      const isAlreadyListed = row.labels.some(
+        (label) => label.key === related.label.key && label.text === related.label.text,
+      );
+      if (!isAlreadyListed) {
+        row.labels.push(related.label);
       }
     }
 
-    return Array.from(grouped.values()).map((row) => ({
-      ...row,
-      typeLabelKeys: row.types.map(getTaskRelationshipTypeLabelKey),
-    }));
+    return Array.from(grouped.values());
   });
 
   /**

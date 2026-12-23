@@ -3,9 +3,13 @@
     <ul class="related-tasks-panel__list">
       @for (row of rows(); track row.key) {
         <li class="related-tasks-panel__item">
-          <span class="related-tasks-panel__type">{{
-            row.typeLabelKey | translate
-          }}</span>
+          <span class="related-tasks-panel__type">
+            @if (row.related.label.key) {
+              {{ row.related.label.key | translate }}
+            } @else {
+              {{ row.related.label.text }}
+            }
+          </span>
           <button
             class="related-tasks-panel__open"
             mat-button
@@ -43,8 +47,17 @@
       (change)="onTypeChange($event)"
       (keydown)="$event.stopPropagation()"
     >
-      @for (type of linkableTypes(); track type) {
-        <option [value]="type">{{ typeLabelKeyOf(type) | translate }}</option>
+      @for (option of options(); track option.key) {
+        <option
+          [value]="option.key"
+          [selected]="option.key === selectedTypeKey()"
+        >
+          @if (option.label.key) {
+            {{ option.label.key | translate }}
+          } @else {
+            {{ option.label.text }}
+          }
+        </option>
       }
     </select>
     @for (remountKey of pickerRemountKeys(); track remountKey) {

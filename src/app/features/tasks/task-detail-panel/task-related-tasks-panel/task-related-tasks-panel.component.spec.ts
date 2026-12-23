@@ -17,6 +17,9 @@ import { selectAllProjects } from '../../../project/store/project.selectors';
 import { Project } from '../../../project/project.model';
 import { TaskRelatedTasksPanelComponent } from './task-related-tasks-panel.component';
 import { T } from '../../../../t.const';
+import { selectTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/store/task-relationship-type.reducer';
+import { buildTaskRelationshipTypeVocabulary } from '../../../task-relationship-type/task-relationship-type.vocabulary';
+import { TaskRelationshipType } from '../../../task-relationship-type/task-relationship-type.model';
 
 @Component({
   selector: 'select-task',
@@ -34,6 +37,26 @@ const rel = (targetTaskId: string, type: TaskRelationship['type']): TaskRelation
   targetTaskId,
   type,
 });
+
+const typedRel = (
+  targetTaskId: string,
+  typeId: string,
+  reversed?: boolean,
+): TaskRelationship => ({
+  targetTaskId,
+  typeId,
+  ...(reversed ? { reversed: true } : {}),
+});
+
+const DEPENDS_ON: TaskRelationshipType = {
+  id: 'depends-on',
+  forwardLabel: 'depends on',
+  inverseLabel: 'depended on',
+  modified: 1,
+};
+
+/** The panel reads user types through the vocabulary; built-ins need none. */
+const vocabularySignal = signal(buildTaskRelationshipTypeVocabulary([DEPENDS_ON]));
 
 describe('TaskRelatedTasksPanelComponent', () => {
   let fixture: ComponentFixture<TaskRelatedTasksPanelComponent>;
@@ -54,7 +77,17 @@ describe('TaskRelatedTasksPanelComponent', () => {
           ? of(projects)
           : selector === selectAllTasks
             ? of(tasks)
-            : of(selectRelatedTasks.projector(taskState, props ?? { taskId: sourceId })),
+            : of(
+                selectRelatedTasks.projector(
+                  taskState,
+                  vocabularySignal(),
+                  props ?? { taskId: sourceId },
+                ),
+              ),
+      selectSignal: (selector: unknown) => {
+        if (selector === selectTaskRelationshipTypeVocabulary) return vocabularySignal;
+        throw new Error('Unexpected selector in TaskRelatedTasksPanelComponent');
+      },
       dispatch: () => undefined,
     };
     mockTaskService = jasmine.createSpyObj('TaskService', ['update', 'add']);
@@ -106,10 +139,13 @@ describe('TaskRelatedTasksPanelComponent', () => {
     features.set({ isBlockedByRelationshipsEnabled: false });
     fixture.detectChanges();
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    // The blocking kinds hide with the feature; user-managed types stay.
     expect(Array.from(select.options, (option) => option.value)).toEqual([
       'related to',
       'causes',
       'caused by',
+      'depends-on:f',
+      'depends-on:r',
     ]);
     picker().taskChange.emit(target);
     expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
@@ -211,6 +247,8 @@ describe('TaskRelatedTasksPanelComponent', () => {
       'blocked by',
       'causes',
       'caused by',
+      'depends-on:f',
+      'depends-on:r',
     ]);
 
     chooseType('blocked by');
@@ -488,6 +526,140 @@ describe('TaskRelatedTasksPanelComponent', () => {
       await setup([createMockTask({ id: 'a', title: 'Source', projectId: 'work' })], 'a');
 
       expect(picker().defaultProjectId()).toBe('work');
+    });
+  });
+
+  describe('user-managed types', () => {
+    it('shows a user-type relationship with its stored label', async () => {
+      await setup(
+        [
+          createMockTask({
+            id: 'a',
+            title: 'Source',
+            relationships: [typedRel('b', 'depends-on')],
+          }),
+          createMockTask({ id: 'b', title: 'Target' }),
+        ],
+        'a',
+      );
+
+      expect((rows()[0].textContent ?? '').replace(/\s+/g, ' ')).toContain('depends on');
+    });
+
+    it('shows the inverse label from the other end', async () => {
+      await setup(
+        [
+          createMockTask({
+            id: 'a',
+            title: 'Source',
+            relationships: [typedRel('b', 'depends-on')],
+          }),
+          createMockTask({ id: 'b', title: 'Target' }),
+        ],
+        'b',
+      );
+
+      expect((rows()[0].textContent ?? '').replace(/\s+/g, ' ')).toContain('depended on');
+    });
+
+    it('stores a user-type pick on the lower-ID endpoint with the source reading', async () => {
+      await setup(
+        [
+          createMockTask({ id: 'a', title: 'Lower' }),
+          createMockTask({ id: 'z', title: 'Higher' }),
+        ],
+        'a',
+      );
+
+      chooseType('depends-on:f');
+      picker().taskChange.emit(createMockTask({ id: 'z', title: 'Higher' }));
+
+      expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
+        relationships: [typedRel('z', 'depends-on')],
+      });
+    });
+
+    it('stores the inverse reading on the lower-ID holder when created from the higher end', async () => {
+      await setup(
+        [
+          createMockTask({ id: 'a', title: 'Lower' }),
+          createMockTask({ id: 'z', title: 'Higher' }),
+        ],
+        'z',
+      );
+
+      chooseType('depends-on:f');
+      picker().taskChange.emit(createMockTask({ id: 'a', title: 'Lower' }));
+
+      expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', {
+        relationships: [typedRel('z', 'depends-on', true)],
+      });
+    });
+
+    it('excludes targets already linked with the same user-type fact, from either end', async () => {
+      await setup(
+        [
+          createMockTask({
+            id: 'a',
+            title: 'Source',
+            relationships: [typedRel('b', 'depends-on')],
+          }),
+          createMockTask({ id: 'b', title: 'Linked here' }),
+          createMockTask({
+            id: 'c',
+            title: 'Mirrored',
+            // The pre-canonicalization shape: a copy on the higher-ID end
+            // reads this end's inverse reading.
+            relationships: [typedRel('a', 'depends-on', true)],
+          }),
+          createMockTask({ id: 'd', title: 'Free' }),
+        ],
+        'a',
+      );
+
+      chooseType('depends-on:f');
+
+      expect(picker().excludedTaskIds()).toEqual(
+        jasmine.arrayWithExactContents(['a', 'b', 'c']),
+      );
+    });
+
+    it('removes a user-type relationship stored on the other end', async () => {
+      await setup(
+        [
+          createMockTask({
+            id: 'a',
+            title: 'Lower',
+            relationships: [typedRel('z', 'depends-on')],
+          }),
+          createMockTask({ id: 'z', title: 'Higher' }),
+        ],
+        'z',
+      );
+
+      (
+        fixture.nativeElement.querySelector('.related-tasks-panel__remove') as HTMLElement
+      ).click();
+
+      expect(mockTaskService.update).toHaveBeenCalledOnceWith('a', { relationships: [] });
+    });
+
+    it('creates a related task holding a user-type relationship in the same add op', async () => {
+      await setup([createMockTask({ id: 'a', title: 'Source' })], 'a');
+
+      chooseType('depends-on:r');
+      picker().taskCreate.emit({ title: 'Dependent', projectId: null });
+
+      expect(mockTaskService.add).toHaveBeenCalledOnceWith(
+        'Dependent',
+        false,
+        jasmine.objectContaining({
+          // The created task holds the copy and reads the forward label; the
+          // source picked the inverse reading ("a is depended on by new").
+          relationships: [typedRel('a', 'depends-on')],
+        }),
+      );
+      expect(mockTaskService.update).not.toHaveBeenCalled();
     });
   });
 });
