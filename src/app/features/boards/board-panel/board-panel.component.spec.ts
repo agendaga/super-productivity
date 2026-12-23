@@ -1393,6 +1393,31 @@ describe('BoardPanelComponent - drop()', () => {
       mkTask({ id: 'w2' }),
     ];
 
+    for (const change of ['reopen', 'destroy'] as const) {
+      it(
+        'cancels before any write when the pending move encounters ' + change,
+        async () => {
+          const tasks = twoBlockedCards();
+          tasks[2] = { ...tasks[2], isDone: true };
+          await setup(tasks, blockedFeatures);
+          fixture.componentRef.setInput('panelCfg', donePanel());
+          fixture.detectChanges();
+          const open = (TestBed.inject(MatDialog).open = jasmine
+            .createSpy('open')
+            .and.returnValue({
+              afterClosed: () => {
+                if (change === 'destroy') fixture.destroy();
+                else tasks[2] = { ...tasks[2], isDone: false };
+                return of(true);
+              },
+            }));
+          expect(await component.moveTasks(['w1', 'w2'])).toBeFalse();
+          expect(open).toHaveBeenCalledTimes(1);
+          expect(dispatchSpy).not.toHaveBeenCalled();
+        },
+      );
+    }
+
     it('asks once for a multi-card move completing two blocked tasks and applies all on confirm', async () => {
       await setup(twoBlockedCards(), blockedFeatures);
       fixture.componentRef.setInput('panelCfg', donePanel());
