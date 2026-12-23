@@ -1,20 +1,11 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
-import { Task, TaskState } from './task.model';
+import { stateOf } from './task.test-helper';
 import {
   createRelatedTaskId,
   getBlockingTasks,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
-
-const stateOf = (tasks: Task[]): TaskState => ({
-  ids: tasks.map((task) => task.id),
-  entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
-});
 
 describe('getCanonicalTaskRelationship', () => {
   it('stores the source reading when the source ID sorts first', () => {

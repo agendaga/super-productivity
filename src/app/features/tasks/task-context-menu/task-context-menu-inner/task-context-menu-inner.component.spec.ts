@@ -32,7 +32,8 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { AddSubtaskInputService } from '../../add-subtask-input/add-subtask-input.service';
 import { Project } from '../../../project/project.model';
 import { Tag } from '../../../tag/tag.model';
-import { DEFAULT_TASK, Task, TaskState, TaskWithSubTasks } from '../../task.model';
+import { DEFAULT_TASK, Task, TaskWithSubTasks } from '../../task.model';
+import { stateOf } from '../../task.test-helper';
 import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { AppFeaturesConfig } from '../../../config/global-config.model';
 import { By } from '@angular/platform-browser';
@@ -1211,15 +1212,6 @@ describe('TaskContextMenuInnerComponent', () => {
     });
 
     describe('with a blocker (#13)', () => {
-      const stateOf = (tasks: Task[]): TaskState => ({
-        ids: tasks.map((task) => task.id),
-        entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
-        currentTaskId: null,
-        selectedTaskId: null,
-        lastCurrentTaskId: null,
-        isDataLoaded: true,
-      });
-
       const setupBlocked = (dialogResult: boolean): jasmine.Spy => {
         const blocker = createMockTask({
           id: 'blocker',
