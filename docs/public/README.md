@@ -11,6 +11,7 @@ Each page serves one Diátaxis quadrant:
 
 - [Tutorials](tutorials/) — learning-oriented lessons
 - [How-to guides](how-to/) — task-oriented directions
+  - [Link related tasks](how-to/link-related-tasks.md)
   - [Confirm completion of blocked tasks](how-to/confirm-blocked-tasks.md)
 - [Reference](reference/) — information-oriented facts
 - [Explanation](explanation/) — understanding-oriented background

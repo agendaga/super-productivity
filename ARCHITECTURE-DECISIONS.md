@@ -690,7 +690,7 @@ display.
   one entity's op.
 - **Strip-and-restore was implemented here first and reverted.** Removing
   pointing-at entries in the delete meta-reducer (as originally specified in the
-  relationships ticket) broke undo: the stripped entries lived on *other* tasks
+  relationships ticket) broke undo: the stripped entries lived on _other_ tasks
   and nothing recorded them for the restore. Doing it right means extending the
   synced undo payload with per-task stripped entries and re-proving convergence.
 - **The cleanup would not even be a guarantee.** A concurrent device whose
@@ -717,6 +717,97 @@ display.
   cost line above changes)
 - The delete flow changes shape (e.g. delete becomes a declared multi-entity op)
 >>>>>>> 2c0c093427 (docs: record keep-links task relationship delete decision)
+
+### 12. Extensible Task Relationship Types with Deterministic Conflict Resolution
+
+**Status**: ✅ Accepted (design in [#13](https://github.com/agendaga/super-productivity/issues/13); recorded 2026-11-18, implementation in #14–#19)
+
+**Decision**: A second class of task relationship types is user-managed,
+stable-identity definitions shared across projects, devices, and backups,
+stored in their own synced slice. The built-in kinds keep their literal
+storage and semantics; user types are defaults, not privileged built-ins:
+users may rename or delete them. A user type may be symmetric (one label) or
+directed (forward and inverse labels); directionality is immutable while a
+type has relationships — enforced locally only: the lock reads this device's
+live and archived usage, so relationships on an unsynced remote device do not
+freeze the direction until they arrive. Labels are unique case-insensitively
+across all user types, and the built-in blocking labels are reserved so a
+user type cannot render rows that look gated. Custom labels display verbatim
+regardless of locale; built-in labels remain translated. Relationship types
+are descriptive only and do not trigger workflow behavior — the completion
+gate stays on the built-in kinds (`getBlockingTasks` reads the literal), so a
+vocabulary row can never mean blocking.
+
+Concurrent edits to one type resolve by the op log's last-write-wins rule —
+the later timestamp, with a deterministic op-id tie-break when timestamps are
+equal — to the newer complete definition; only the label-collision winner
+below is chosen without wall clocks, from the records' own `createdAt` stamps.
+Distinct offline additions with non-colliding labels both survive. If two
+records collide on any label (forward or inverse, case-insensitively), the
+vocabulary is **derived, not rewritten**: colliding records form one group,
+the group's winner is the record with the greatest creation stamp
+(`createdAt`), then the greatest id in JavaScript code-unit order, and every
+other record resolves to the winner for reads. Relationships written under
+any record of the group therefore keep working under the winner's label and
+direction, without an extra operation, a stored rewrite, or a cross-entity
+conflict. A confirmed deletion removes the type, the rest of its
+label-collision group, and all relationships using any of them from live
+tasks, and wins over an offline relationship addition so the deleted type or
+link cannot be resurrected by sync. That guarantee comes from replay-order
+stripping plus read-path hiding, not conflict precedence: the delete op
+strips the relationships in the same reducer pass, the read path hides a
+relationship whose type id is gone, and only the type row itself carries a
+delete-wins marker for a concurrent row edit. A reference that still reaches
+an active task from a concurrent op — a delete applied before an offline add
+that named the deleted type — is invalid state by the state-validation
+invariant, and the end-of-sync repair strips it and uploads a REPAIR op, so
+raw state converges on every replica. Archived tasks may keep an inert
+reference: the read path hides relationships whose type id no longer exists,
+and archives are written by separate operations.
+
+**Rationale**:
+
+- Stable identity separates a type's meaning from its editable labels, so
+  renaming does not require changing every relationship that refers to it.
+- One shared vocabulary fits relationships that can cross project boundaries
+  and ensures definitions travel with backups and synced data.
+- Case-insensitive label uniqueness avoids ambiguous choices in the
+  relationship picker. When offline additions violate that rule on reconnect,
+  deriving one winner preserves every relationship without silently keeping
+  duplicate labels or writing a merge that a concurrent op could undo.
+- Causal ordering is meaningful across devices; wall-clock ordering is not
+  reliable for offline edits. Two colliding records, however, are genuinely
+  concurrent: no op happened before the other, so the vocabulary applies a
+  deterministic rule (creation stamp, then code-unit id) that every replica
+  computes identically from the records it already has. A Lamport clock would
+  add a persisted field and a write path to one vocabulary without changing
+  the outcome.
+- The winner key must be a field the sync layer leaves alone. `modified` is
+  the standard adapter display stamp and the LWW reducer deliberately
+  overwrites it with each device's local application time, so it differs per
+  replica after one conflicting edit; using it would let two devices pick
+  different winners for one label group. `createdAt` travels in the
+  definition payload and is never rewritten, so it is the same everywhere.
+  (The Supersync test caught exactly this divergence.)
+- Deriving the winner instead of rewriting the records keeps one user intent
+  as one op: no extra update op per merged record, no cross-entity write, and
+  no new path that could reach the fail-closed multi-entity conflict stop.
+- Deleting a type in use is intentionally destructive only after
+  confirmation. Delete-wins prevents an offline relationship from
+  reintroducing a reference to a type the user removed.
+- Relationship types describe facts, not policies. Blocking stays a rule over
+  the built-in literal kind, not a label a user manages: making blocking an
+  undeletable vocabulary row would add a persisted `isSystem` flag,
+  delete-wins and collision exceptions, a reserved-id path, and a magic row
+  every replica must agree on, and would re-shape the shipped blocking
+  storage for no behavior gain.
+
+**Key Files**:
+
+- [`task-relationship-type/`](src/app/features/task-relationship-type/) — entity, vocabulary, service, settings
+- [`task-relationship.util.ts`](src/app/features/tasks/task-relationship.util.ts) — the two-shape read path (`getStoredFactReading`, canonical form)
+- [`delete-wins.registry.ts`](src/app/op-log/sync/delete-wins.registry.ts) and [`relationship-type-shared.reducer.ts`](src/app/root-store/meta/task-shared-meta-reducers/relationship-type-shared.reducer.ts) — delete marker + cascade
+- [`data-repair.ts`](src/app/op-log/validation/data-repair.ts) — dangling `typeId` repair
 
 ---
 
