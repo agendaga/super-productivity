@@ -65,7 +65,7 @@ export class TaskRelatedTasksPanelComponent {
   readonly linkableTypes = computed(() =>
     TASK_RELATIONSHIP_TYPES.filter(
       (type) =>
-        this._features()?.isBlockedByRelationshipsEnabled !== false ||
+        this._features()?.isBlockedByRelationshipsEnabled === true ||
         (type !== 'blocks' && type !== 'blocked by'),
     ),
   );

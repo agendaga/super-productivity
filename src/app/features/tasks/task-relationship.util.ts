@@ -337,7 +337,7 @@ export const getBlockingTasks = (state: TaskState, taskId: string): Task[] =>
   getBlockingTasksForMany(state, [taskId]);
 /**
  * The one enablement predicate for the blocking rule: related tasks on, and
- * the `blocked by` switch not off. Lives beside `getBlockingTasks` — the rule
+ * the `blocked by` switch on. Lives beside `getBlockingTasks` — the rule
  * it gates — so the service and the auto-complete effect share one source and
  * neither has to import an `@Injectable` service module.
  */
@@ -345,4 +345,4 @@ export const isTaskBlockingEnabled = (
   features: AppFeaturesConfig | undefined | null,
 ): boolean =>
   features?.isRelatedTasksEnabled === true &&
-  features?.isBlockedByRelationshipsEnabled !== false;
+  features?.isBlockedByRelationshipsEnabled === true;

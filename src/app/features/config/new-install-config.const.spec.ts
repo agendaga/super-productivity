@@ -63,17 +63,31 @@ describe('NEW_INSTALL_CONFIG_SECTIONS', () => {
     });
   });
 
+  it('hydrates the prompt switch as off for existing Related tasks users', () => {
+    const previous = {
+      ...DEFAULT_GLOBAL_CONFIG.appFeatures,
+      isRelatedTasksEnabled: true,
+    };
+    delete previous.isBlockedByRelationshipsEnabled;
+    const { appFeatures } = loadStoredConfig({ appFeatures: previous });
+    expect(appFeatures.isRelatedTasksEnabled).toBeTrue();
+    expect(appFeatures.isBlockedByRelationshipsEnabled).toBeFalse();
+  });
+
   it('keeps the full defaults for filling missing keys of existing data', () => {
     // Existing users must not lose features or reminders they never touched.
-    // Related tasks is the deliberate exception: it is opt-in, so existing
-    // data without the key stays without it (off) until the user enables it.
+    // Related tasks and its completion prompt are both opt-in.
     const appFeatures = DEFAULT_GLOBAL_CONFIG.appFeatures;
     expect(
       Object.entries(appFeatures)
-        .filter(([key]) => key !== 'isRelatedTasksEnabled')
+        .filter(
+          ([key]) =>
+            key !== 'isRelatedTasksEnabled' && key !== 'isBlockedByRelationshipsEnabled',
+        )
         .every(([, value]) => value),
     ).toBeTrue();
     expect(appFeatures.isRelatedTasksEnabled).toBeFalse();
+    expect(appFeatures.isBlockedByRelationshipsEnabled).toBeFalse();
     expect(DEFAULT_GLOBAL_CONFIG.idle.isOnlyOpenIdleWhenCurrentTask).toBeFalse();
     expect(DEFAULT_GLOBAL_CONFIG.takeABreak.isTakeABreakEnabled).toBeTrue();
     expect(DEFAULT_GLOBAL_CONFIG.focusMode.isManualBreakStart).toBeFalse();
