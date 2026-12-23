@@ -7,7 +7,8 @@ import { TranslateModule } from '@ngx-translate/core';
 import { of } from 'rxjs';
 import { NavigateToTaskService } from '../../../../core-ui/navigate-to-task/navigate-to-task.service';
 import { TaskService } from '../../task.service';
-import { Task, TaskRelationship, TaskState } from '../../task.model';
+import { Task, TaskRelationship } from '../../task.model';
+import { stateOf } from '../../task.test-helper';
 import { SelectTaskComponent } from '../../select-task/select-task.component';
 import { selectAllTasks } from '../../store/task.selectors';
 import { selectRelatedTasks } from '../../store/task-relationship.selectors';
@@ -32,15 +33,6 @@ class SelectTaskStubComponent {
 const rel = (targetTaskId: string, type: TaskRelationship['type']): TaskRelationship => ({
   targetTaskId,
   type,
-});
-
-const stateOf = (tasks: Task[]): TaskState => ({
-  ids: tasks.map((t) => t.id),
-  entities: Object.fromEntries(tasks.map((t) => [t.id, t])),
-  currentTaskId: null,
-  selectedTaskId: null,
-  lastCurrentTaskId: null,
-  isDataLoaded: true,
 });
 
 describe('TaskRelatedTasksPanelComponent', () => {
