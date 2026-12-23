@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { WorkContextThemeCfg } from '../../features/work-context/work-context.model';
 import {
@@ -14,6 +14,7 @@ import { TODAY_TAG } from '../../features/tag/tag.const';
 import { DEFAULT_PROJECT } from '../../features/project/project.const';
 import { isWorkContextThemeAtDefaults } from '../../features/work-context/work-context-default-theme.util';
 import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
+import { SystemColorSchemeMobileTransport } from './system-color-scheme-mobile.transport';
 import {
   buildSystemSchemeCss,
   SYSTEM_SCHEME_STYLESHEET_ID,
@@ -290,5 +291,131 @@ describe('SystemColorSchemeService', () => {
     expect(style?.textContent).toContain('--surface-1: #f8f8f7;');
     expect(style?.textContent).toMatch(/^body \{/m);
     expect(service.appliedSchemeName()).toBe('Light');
+  });
+});
+
+const MATERIAL_YOU_SCHEME = {
+  isDark: true,
+  accent: '#B692FF',
+  background: '#1D1B20',
+  foreground: '#E3E3E3',
+  name: 'System colors',
+};
+
+/** Test double for the Capacitor Android transport seam. */
+class FakeMobileTransport {
+  isAvailable = true;
+  started = 0;
+  /** Simulates the native init pull: emitted synchronously by start(). */
+  pullPayload: unknown = null;
+  readonly payload$ = new Subject<unknown>();
+
+  async start(): Promise<void> {
+    this.started++;
+    if (this.pullPayload != null) {
+      this.payload$.next(this.pullPayload);
+    }
+  }
+}
+
+describe('SystemColorSchemeService mobile ingestion (Capacitor Android)', () => {
+  let transport: FakeMobileTransport;
+  let activeRef: ReturnType<typeof signal<CustomThemeRef>>;
+  let appliedVersion: ReturnType<typeof signal<number>>;
+  let themeDefaults: BehaviorSubject<boolean>;
+
+  const buildMobileService = (): SystemColorSchemeService => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: IS_ELECTRON_TOKEN, useValue: false },
+        {
+          provide: CustomThemeService,
+          useValue: {
+            activeRef: activeRef.asReadonly(),
+            appliedThemeVersion: appliedVersion.asReadonly(),
+          },
+        },
+        { provide: SystemColorSchemeMobileTransport, useValue: transport },
+      ],
+    });
+    const service = TestBed.inject(SystemColorSchemeService);
+    service.init({ themeDefaults$: themeDefaults });
+    TestBed.flushEffects();
+    return service;
+  };
+
+  const styleEl = (): HTMLElement | null =>
+    (TestBed.inject(DOCUMENT) as Document).getElementById(SYSTEM_SCHEME_STYLESHEET_ID);
+
+  beforeEach(() => {
+    transport = new FakeMobileTransport();
+    activeRef = signal<CustomThemeRef>({ kind: 'builtin', id: 'default' });
+    appliedVersion = signal(0);
+    themeDefaults = new BehaviorSubject<boolean>(true);
+    document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+  });
+
+  afterEach(() => {
+    document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+    TestBed.resetTestingModule();
+  });
+
+  it('applies the palette from the native init pull', () => {
+    transport.pullPayload = MATERIAL_YOU_SCHEME;
+    const service = buildMobileService();
+
+    expect(transport.started).toBe(1);
+    expect(styleEl()).not.toBeNull();
+    expect(styleEl()?.textContent).toContain('--surface-1: #1D1B20;');
+    expect(service.appliedSchemeName()).toBe('System colors');
+  });
+
+  it('re-ingests native re-pushes (onResume / config change)', () => {
+    buildMobileService();
+
+    transport.payload$.next(MATERIAL_YOU_SCHEME);
+    TestBed.flushEffects();
+    expect(styleEl()?.textContent).toContain('--surface-1: #1D1B20;');
+
+    transport.payload$.next({
+      ...MATERIAL_YOU_SCHEME,
+      isDark: false,
+      background: '#EDE7F6',
+    });
+    TestBed.flushEffects();
+    expect(styleEl()?.textContent).toContain('--surface-1: #EDE7F6;');
+    expect(styleEl()?.textContent).toMatch(/^body \{/m);
+  });
+
+  it('ignores an inert isDark-only push and keeps the last palette', () => {
+    const service = buildMobileService();
+    transport.payload$.next(MATERIAL_YOU_SCHEME);
+    TestBed.flushEffects();
+
+    transport.payload$.next({ isDark: true });
+    TestBed.flushEffects();
+
+    expect(styleEl()).not.toBeNull();
+    expect(service.osScheme()?.background).toBe('#1D1B20');
+  });
+
+  it('stays inert when the transport is unavailable (web / iOS / legacy shell)', () => {
+    transport.isAvailable = false;
+    const service = buildMobileService();
+
+    expect(transport.started).toBe(0);
+    transport.payload$.next(MATERIAL_YOU_SCHEME);
+    TestBed.flushEffects();
+    expect(styleEl()).toBeNull();
+    expect(service.appliedSchemeName()).toBeNull();
+  });
+
+  it('does not read window.ea on the mobile path', () => {
+    (window as unknown as { ea: unknown }).ea = null;
+    transport.pullPayload = MATERIAL_YOU_SCHEME;
+    const service = buildMobileService();
+
+    expect(styleEl()).not.toBeNull();
+    expect(service.appliedSchemeName()).toBe('System colors');
   });
 });
