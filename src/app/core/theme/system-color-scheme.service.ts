@@ -15,6 +15,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
+import { SystemColorSchemeMobileTransport } from './system-color-scheme-mobile.transport';
 import {
   OsColorScheme,
   parseOsColorSchemePayload,
@@ -112,10 +113,12 @@ const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
 
 /**
  * Follow the OS color scheme (omarchy palette on Linux, Electron's
- * `nativeTheme` for dark/light everywhere).
+ * `nativeTheme` for dark/light everywhere, the Material You wallpaper palette
+ * on Capacitor Android 12+).
  *
  * Responsibilities:
- * - Receive `IPC.OS_COLOR_SCHEME_CHANGED` pushes (buffered by preload).
+ * - Receive `IPC.OS_COLOR_SCHEME_CHANGED` pushes (buffered by preload) on
+ *   Electron, or the native Android plugin's payloads via its transport.
  * - When the active work context's theme is at its defaults (gate provided
  *   by `WorkContextService.isThemeAtDefaults$`) and the user has not picked
  *   an explicit CSS theme, apply the OS surfaces via a body-scoped
@@ -124,14 +127,15 @@ const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
  * - Expose `appliedSchemeName` for the theme picker's moment-of-relevance
  *   note.
  *
- * Deliberately inert on the web/mobile: without Electron the payload stream
- * stays empty. No persisted fields, no NgRx state.
+ * Deliberately inert on plain web/iOS: no payload stream exists there. No
+ * persisted fields, no NgRx state.
  */
 @Injectable({ providedIn: 'root' })
 export class SystemColorSchemeService {
   private _document = inject<Document>(DOCUMENT);
   private _customThemeService = inject(CustomThemeService);
   private _isElectron = inject(IS_ELECTRON_TOKEN);
+  private _mobileTransport = inject(SystemColorSchemeMobileTransport);
   private _environmentInjector = inject(EnvironmentInjector);
   private _destroyRef = inject(DestroyRef);
 
@@ -175,6 +179,7 @@ export class SystemColorSchemeService {
       .subscribe((atDefaults) => this._themeDefaults.set(atDefaults));
 
     this._loadFromElectron();
+    this._loadFromMobile();
 
     runInInjectionContext(this._environmentInjector, () => {
       // Single reactive pass: applies/removes the OS surface stylesheet and
@@ -208,6 +213,25 @@ export class SystemColorSchemeService {
     window.ea.onOsColorSchemeChanged((payload) => {
       this._ingest(parseOsColorSchemePayload(payload));
     });
+  }
+
+  /**
+   * Capacitor Android leg: subscribe first (so the init pull can't slip past
+   * the subscription), then start the transport. Same `_ingest` path as
+   * Electron, so the gates, stylesheet and palette override behave
+   * identically. The transport is inert off Android; on the legacy Android
+   * WebView shell it is unavailable too (no Capacitor bridge).
+   */
+  private _loadFromMobile(): void {
+    if (this._isElectron || !this._mobileTransport.isAvailable) {
+      return;
+    }
+    this._mobileTransport.payload$
+      .pipe(takeUntilDestroyed(this._destroyRef))
+      .subscribe((payload) => {
+        this._ingest(parseOsColorSchemePayload(payload));
+      });
+    this._mobileTransport.start();
   }
 
   private _ingest(next: OsColorScheme | null): void {
