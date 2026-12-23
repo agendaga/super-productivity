@@ -1,70 +1,221 @@
 import { AppFeaturesConfig } from '../config/global-config.model';
 import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
+import { TaskRelationshipType as TaskRelationshipTypeEntity } from '../task-relationship-type/task-relationship-type.model';
 import { T } from '../../t.const';
+
+/**
+ * Type definitions by id, as the vocabulary derives them from the stored
+ * user records. Built-in kinds are not in it: their storage keeps the
+ * literal, which needs no lookup.
+ */
+export type TaskRelationshipTypeLookup = Readonly<
+  Record<string, TaskRelationshipTypeEntity | undefined>
+>;
+
+/**
+ * A label ready to render: a translation key for the built-in kinds, the
+ * stored literal for a user-managed type. Exactly one of the two is set.
+ */
+export type TaskRelationshipLabel =
+  | { key: string; text?: undefined }
+  | { text: string; key?: undefined };
 
 export interface RelatedTask {
   task: Task;
-  /** The relationship read from the task it was asked for (inverse label applied). */
-  type: TaskRelationshipType;
+  /** Built-in kind: the relationship literal read from the task it was asked for. */
+  type?: TaskRelationshipType;
+  /** User-managed type: the winning vocabulary id the relationship resolves to. */
+  typeId?: string;
+  /** User-managed directed types: true when this list reads the inverse label. */
+  isReversed?: boolean;
+  /** Ready-to-render label, read from the task it was asked for. */
+  label: TaskRelationshipLabel;
 }
+
+/** One pickable reading of a user-managed type in the relationship picker. */
+export interface TaskRelationshipPickerOption {
+  /** Stable key for the `<select>`: one per type reading. */
+  key: string;
+  typeId: string;
+  /** True when picking this option means the source reads the inverse label. */
+  isReversed: boolean;
+  label: TaskRelationshipLabel;
+}
+
+const getBuiltInLabel = (type: TaskRelationshipType): TaskRelationshipLabel => ({
+  key: getTaskRelationshipTypeLabelKey(type),
+});
+
+/**
+ * The label of a user-managed type as one endpoint reads it. User labels are
+ * stored verbatim and never translated.
+ */
+export const getTaskRelationshipLabel = (
+  type: TaskRelationshipTypeEntity,
+  isReversed: boolean,
+): TaskRelationshipLabel => ({
+  text: (isReversed && type.inverseLabel ? type.inverseLabel : type.forwardLabel) ?? '',
+});
+
+/**
+ * Whether one stored relationship describes the given fact, as that end reads
+ * it. The single comparison point for "which endpoint holds which reading of a
+ * stored fact" — removal filters and picker exclusion read through it.
+ */
+export interface TaskRelationshipFact {
+  typeId: string;
+  isReversed: boolean;
+}
+
+/** Directed links read the opposite way at the endpoint without the stored copy. */
+const readsInverse = (
+  viewerHoldsCopy: boolean,
+  relationship: TaskRelationship,
+  isDirected: boolean,
+): boolean => isDirected && (relationship.reversed === true) === viewerHoldsCopy;
+
+/**
+ * The fact one stored relationship describes, as read by the endpoint holding
+ * the copy (`viewerHoldsCopy`): `undefined` for an unknown type id (deleted
+ * type, or a type from a newer client), which callers hide instead of
+ * displaying.
+ */
+export const getStoredFactReading = (
+  relationship: TaskRelationship,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): TaskRelationshipFact | undefined => {
+  if (relationship.typeId === undefined) return undefined;
+  const type = types[relationship.typeId];
+  if (!type) return undefined;
+  return {
+    typeId: type.id,
+    isReversed: readsInverse(viewerHoldsCopy, relationship, !!type.inverseLabel),
+  };
+};
+
+/** Whether one stored relationship describes the given fact, as that end reads it. */
+export const isStoredFact = (
+  relationship: TaskRelationship,
+  targetTaskId: string,
+  fact: TaskRelationshipFact,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): boolean => {
+  if (relationship.targetTaskId !== targetTaskId) return false;
+  const reading = getStoredFactReading(relationship, types, viewerHoldsCopy);
+  return (
+    reading !== undefined &&
+    reading.typeId === fact.typeId &&
+    reading.isReversed === fact.isReversed
+  );
+};
+
+/** Whether one endpoint's stored copies include the given fact. */
+export const holdsFact = (
+  relationships: readonly TaskRelationship[] | undefined,
+  targetTaskId: string,
+  fact: TaskRelationshipFact,
+  types: TaskRelationshipTypeLookup,
+  viewerHoldsCopy: boolean,
+): boolean =>
+  (relationships ?? []).some((relationship) =>
+    isStoredFact(relationship, targetTaskId, fact, types, viewerHoldsCopy),
+  );
+
+/**
+ * Walks every live task's stored relationships from both endpoints' view, in
+ * two passes over the task state: pass one reads each relationship from the
+ * holder's copy (the viewer holds what it stores), pass two from the target's
+ * (it reads the same fact the other way round). Keeping the passes separate
+ * puts a viewer's own links before the ones other tasks store about it — the
+ * established display order. Parented tasks and targets outside the task state
+ * are skipped without changing the stored relationships.
+ */
+const forEachStoredRelationshipPair = (
+  taskState: TaskState,
+  onPair: (
+    viewerTaskId: string,
+    relatedTask: Task,
+    relationship: TaskRelationship,
+    viewerHoldsCopy: boolean,
+  ) => void,
+): void => {
+  for (let pass = 0; pass < 2; pass++) {
+    const viewerHoldsCopy = pass === 0;
+    for (const id of taskState.ids) {
+      const holder = taskState.entities[id];
+      if (!holder || holder.parentId) continue;
+      for (const relationship of holder.relationships ?? []) {
+        const target = taskState.entities[relationship.targetTaskId];
+        if (target && !target.parentId) {
+          onPair(
+            viewerHoldsCopy ? holder.id : target.id,
+            viewerHoldsCopy ? target : holder,
+            relationship,
+            viewerHoldsCopy,
+          );
+        }
+      }
+    }
+  }
+};
 
 export const getRelatedTasksByTaskId = (
   taskState: TaskState,
+  types: TaskRelationshipTypeLookup = {},
 ): Map<string, RelatedTask[]> => {
-  const relatedTasksByTaskId = new Map<string, RelatedTask[]>();
+  const rowsByTaskId = new Map<string, RelatedTask[]>();
   const seenByTaskId = new Map<string, Set<string>>();
 
-  const add = (taskId: string, relatedTask: Task, type: TaskRelationshipType): void => {
-    if (taskId === relatedTask.id) return;
+  const add = (taskId: string, related: RelatedTask): void => {
+    if (taskId === related.task.id) return;
 
     let seen = seenByTaskId.get(taskId);
     if (!seen) {
       seen = new Set();
       seenByTaskId.set(taskId, seen);
     }
-    const key = taskRelationshipDedupeKey(relatedTask.id, type);
+    const key = taskRelationshipDedupeKey(
+      related.task.id,
+      related.type ?? related.typeId ?? '',
+      related.isReversed,
+    );
     if (seen.has(key)) return;
     seen.add(key);
 
-    let relatedTasks = relatedTasksByTaskId.get(taskId);
-    if (!relatedTasks) {
-      relatedTasks = [];
-      relatedTasksByTaskId.set(taskId, relatedTasks);
+    let rows = rowsByTaskId.get(taskId);
+    if (!rows) {
+      rows = [];
+      rowsByTaskId.set(taskId, rows);
     }
-    relatedTasks.push({ task: relatedTask, type });
+    rows.push(related);
   };
 
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-
-    for (const relationship of holder.relationships ?? []) {
-      // User-managed types ride the vocabulary read path (see
-      // getRelatedTasksByTaskId overloads once they land); this literal-only
-      // scan skips them until then.
-      if (!isBuiltInTaskRelationship(relationship)) continue;
-      const target = taskState.entities[relationship.targetTaskId];
-      if (target && !target.parentId) {
-        add(holder.id, target, relationship.type);
-      }
+  forEachStoredRelationshipPair(taskState, (viewer, task, relationship, holdsCopy) => {
+    if (isBuiltInTaskRelationship(relationship)) {
+      // The endpoint without the stored copy reads the inverse literal: the
+      // holder of a "blocks" row reads "blocks", the target reads "blocked by".
+      const type = holdsCopy
+        ? relationship.type
+        : getInverseTaskRelationshipType(relationship.type);
+      add(viewer, { task, type, label: getBuiltInLabel(type) });
+      return;
     }
-  }
+    const fact = getStoredFactReading(relationship, types, holdsCopy);
+    if (!fact) return;
+    const type = types[fact.typeId];
+    if (!type) return;
+    add(viewer, {
+      task,
+      typeId: fact.typeId,
+      isReversed: fact.isReversed,
+      label: getTaskRelationshipLabel(type, fact.isReversed),
+    });
+  });
 
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-
-    for (const relationship of holder.relationships ?? []) {
-      if (!isBuiltInTaskRelationship(relationship)) continue;
-      const target = taskState.entities[relationship.targetTaskId];
-      if (target && !target.parentId) {
-        add(target.id, holder, getInverseTaskRelationshipType(relationship.type));
-      }
-    }
-  }
-
-  return relatedTasksByTaskId;
+  return rowsByTaskId;
 };
 
 type TaskRelationshipEndpoint = Pick<Task, 'id'> & {
@@ -114,30 +265,62 @@ export const isSameRelationship = (a: TaskRelationship, b: TaskRelationship): bo
 /** The dedupe key identifying one displayed relationship for a task. */
 export const taskRelationshipDedupeKey = (
   relatedTaskId: string,
-  type: TaskRelationshipType,
-): string => `${relatedTaskId}\n${type}`;
+  typeOrTypeId: string,
+  isReversed?: boolean,
+): string =>
+  // Built-in kinds key on the literal alone; user types key on id plus
+  // reading, so a directed type's two directions stay distinct rows.
+  isReversed === undefined
+    ? `${relatedTaskId}\n${typeOrTypeId}`
+    : `${relatedTaskId}\n${typeOrTypeId}\n${isReversed ? 'r' : 'f'}`;
 
 /**
  * Returns the single stored representation for a relationship read from
  * `sourceTaskId`. IDs use JavaScript's deterministic code-unit ordering.
+ *
+ * Built-in kinds (3-arg call) store the literal, applying the inverse reading
+ * on the higher-ID end. User-managed types (4-arg call; `sourceReadsInverse`
+ * is the source's reading) store `reversed` relative to the holder, and
+ * symmetric types never store a direction.
  */
 export const getCanonicalTaskRelationship = (
   sourceTaskId: string,
   targetTaskId: string,
-  type: TaskRelationshipType,
+  type: TaskRelationshipType | TaskRelationshipTypeEntity,
+  sourceReadsInverse?: boolean,
 ): { holderTaskId: string; relationship: TaskRelationship } => {
-  if (sourceTaskId < targetTaskId) {
+  if (sourceReadsInverse === undefined) {
+    const literal = type as TaskRelationshipType;
+    if (sourceTaskId < targetTaskId) {
+      return {
+        holderTaskId: sourceTaskId,
+        relationship: { targetTaskId, type: literal },
+      };
+    }
     return {
-      holderTaskId: sourceTaskId,
-      relationship: { targetTaskId, type },
+      holderTaskId: targetTaskId,
+      relationship: {
+        targetTaskId: sourceTaskId,
+        type: getInverseTaskRelationshipType(literal),
+      },
     };
   }
+
+  const isDirected = !!(type as TaskRelationshipTypeEntity).inverseLabel;
+  const sourceIsHolder = sourceTaskId < targetTaskId;
+  const holderReadsInverse =
+    isDirected && (sourceIsHolder ? sourceReadsInverse : !sourceReadsInverse);
+
+  const relationship: TaskRelationship = {
+    targetTaskId: sourceIsHolder ? targetTaskId : sourceTaskId,
+    typeId: (type as TaskRelationshipTypeEntity).id,
+  };
+  if (holderReadsInverse) {
+    relationship.reversed = true;
+  }
   return {
-    holderTaskId: targetTaskId,
-    relationship: {
-      targetTaskId: sourceTaskId,
-      type: getInverseTaskRelationshipType(type),
-    },
+    holderTaskId: sourceIsHolder ? sourceTaskId : targetTaskId,
+    relationship,
   };
 };
 
@@ -158,8 +341,9 @@ export const createRelatedTaskId = (sourceTaskId: string): string => {
 };
 
 /**
- * The translation key for a relationship type's label, read from the viewing
- * task's perspective.
+ * The translation key for a built-in relationship kind's label, read from the
+ * viewing task's perspective. User-managed types render their stored labels
+ * (`getTaskRelationshipLabel`), so they have no key.
  */
 export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): string => {
   switch (type) {
@@ -258,10 +442,10 @@ export const sanitizeTaskRelationships = ({
 };
 
 /**
- * IDs the picker excludes for a new `type` relationship. Parent/subtask
- * targets are excluded as well, because relationships involving a subtask are
- * hidden from display. This is a picker/UX rule only; replay admission
- * (`isTaskRelationshipAllowed`) must stay hierarchy-independent.
+ * IDs the picker excludes for a new built-in `type` relationship.
+ * Parent/subtask targets are excluded as well, because relationships involving
+ * a subtask are hidden from display. This is a picker/UX rule only; replay
+ * admission (`isTaskRelationshipAllowed`) must stay hierarchy-independent.
  */
 export const getUnlinkableTaskIds = ({
   source,
@@ -307,45 +491,80 @@ export const getUnlinkableTaskIds = ({
     .map((target) => target.id);
 
 /**
- * Related tasks of `taskId`, merging relationships stored on the task with those
- * stored on other live tasks that point at it. Targets outside the task state
- * are skipped without changing their stored relationships.
+ * IDs the picker excludes for a new user-managed pick: targets already linked
+ * with the same fact (same type and direction), read from both ends. Stored
+ * copies resolve through `types`, so a relationship created before its type was
+ * merged into a label-collision winner still excludes the pick. Hierarchy
+ * exclusions match `getUnlinkableTaskIds`.
  */
-export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTask[] => {
+export const getUnlinkableTaskIdsForEntityType = ({
+  source,
+  type,
+  isReversed,
+  candidates,
+  types,
+}: {
+  source: TaskRelationshipEndpoint & { relationships?: readonly TaskRelationship[] };
+  type: TaskRelationshipTypeEntity;
+  isReversed: boolean;
+  candidates: readonly (TaskRelationshipEndpoint & {
+    relationships?: readonly TaskRelationship[];
+  })[];
+  types: TaskRelationshipTypeLookup;
+}): string[] =>
+  candidates
+    .filter((target) => {
+      const isExcludedByHierarchy =
+        target.id === source.id ||
+        !!target.parentId ||
+        target.id === source.parentId ||
+        !!source.subTaskIds?.includes(target.id) ||
+        !!target.subTaskIds?.includes(source.id);
+      if (isExcludedByHierarchy) return true;
+
+      // Each endpoint reads the copies it holds, and the other endpoint's
+      // copies read inverted, so either end's copy excludes the pick.
+      const fact: TaskRelationshipFact = { typeId: type.id, isReversed };
+      return (
+        holdsFact(source.relationships, target.id, fact, types, true) ||
+        holdsFact(target.relationships, source.id, fact, types, false)
+      );
+    })
+    .map((target) => target.id);
+
+/**
+ * Related tasks of `taskId`, merging relationships stored on the task with
+ * those stored on other live tasks that point at it. Targets outside the task
+ * state and user-managed relationships whose type id no longer resolves are
+ * skipped without changing their stored relationships.
+ */
+export const getRelatedTasks = (
+  taskState: TaskState,
+  types: TaskRelationshipTypeLookup,
+  taskId: string,
+): RelatedTask[] => {
   const source = taskState.entities[taskId];
   if (!source || source.parentId) return [];
 
-  const result: RelatedTask[] = [];
-  const seen = new Set<string>();
-  const add = (task: Task, type: TaskRelationshipType): void => {
-    if (task.id === taskId) return;
-    const key = taskRelationshipDedupeKey(task.id, type);
-    if (seen.has(key)) return;
-    seen.add(key);
-    result.push({ task, type });
-  };
-
-  for (const relationship of source.relationships ?? []) {
-    if (!isBuiltInTaskRelationship(relationship)) continue;
-    const target = taskState.entities[relationship.targetTaskId];
-    if (target && !target.parentId) add(target, relationship.type);
-  }
-
-  for (const id of taskState.ids) {
-    const holder = taskState.entities[id];
-    if (!holder || holder.parentId) continue;
-    for (const relationship of holder.relationships ?? []) {
-      if (
-        relationship.targetTaskId === taskId &&
-        isBuiltInTaskRelationship(relationship)
-      ) {
-        add(holder, getInverseTaskRelationshipType(relationship.type));
-      }
-    }
-  }
-
-  return result;
+  return getRelatedTasksByTaskId(taskState, types).get(taskId) ?? [];
 };
+
+/**
+ * Picker options for the user-managed types, one per reading of a directed
+ * type, in creation order. The built-in kinds are prepended by the picker
+ * itself, so they keep their merged feature gating.
+ */
+export const buildTaskRelationshipPickerOptions = (
+  types: readonly TaskRelationshipTypeEntity[],
+): TaskRelationshipPickerOption[] =>
+  types.flatMap((type) =>
+    (type.inverseLabel ? [false, true] : [false]).map((isReversed) => ({
+      key: `${type.id}:${isReversed ? 'r' : 'f'}`,
+      typeId: type.id,
+      isReversed,
+      label: getTaskRelationshipLabel(type, isReversed),
+    })),
+  );
 
 /**
  * The one kind the blocking rule reads, stored as the literal the blocker's
