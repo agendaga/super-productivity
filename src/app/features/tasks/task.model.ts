@@ -95,9 +95,30 @@ export const TASK_RELATIONSHIP_TYPES = [
 ] as const;
 export type TaskRelationshipType = (typeof TASK_RELATIONSHIP_TYPES)[number];
 
+/**
+ * One relationship fact, stored on the endpoint with the lower task id (see
+ * task-relationship.util.ts).
+ *
+ * Built-in kinds keep the pre-type-id literal shape: `type` is the label both
+ * endpoints read, with direction encoded in the literal itself (`blocks` from
+ * the blocker, `blocked by` from the blocked task).
+ *
+ * User-managed types reference a `TaskRelationshipType` entity by `typeId`, so
+ * renaming or relabelling a type does not touch task data. `reversed` is read
+ * from the holder's perspective: absent means the holder reads the type's
+ * forward label toward `targetTaskId`, `true` means the inverse label.
+ * Symmetric types never store it.
+ *
+ * Exactly one of `type` and `typeId` is set.
+ */
 export interface TaskRelationship {
   targetTaskId: string;
-  type: TaskRelationshipType;
+  /** Built-in kinds only: the literal both endpoints read. */
+  type?: TaskRelationshipType;
+  /** User-managed vocabulary types only: the entity id. */
+  typeId?: string;
+  /** User-managed directed types only: absent means the holder's reading is forward. */
+  reversed?: boolean;
 }
 
 // Extend the plugin Task type with app-specific fields

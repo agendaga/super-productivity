@@ -1077,6 +1077,7 @@ describe('OperationLogCompactionService', () => {
         pluginUserData: 'PLUGIN_USER_DATA',
         pluginMetadata: 'PLUGIN_METADATA',
         section: 'SECTION',
+        taskRelationshipType: 'TASK_RELATIONSHIP_TYPE',
       };
 
       const missingModels: string[] = [];

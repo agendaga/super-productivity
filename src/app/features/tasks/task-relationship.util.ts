@@ -40,6 +40,10 @@ export const getRelatedTasksByTaskId = (
     if (!holder || holder.parentId) continue;
 
     for (const relationship of holder.relationships ?? []) {
+      // User-managed types ride the vocabulary read path (see
+      // getRelatedTasksByTaskId overloads once they land); this literal-only
+      // scan skips them until then.
+      if (!isBuiltInTaskRelationship(relationship)) continue;
       const target = taskState.entities[relationship.targetTaskId];
       if (target && !target.parentId) {
         add(holder.id, target, relationship.type);
@@ -52,6 +56,7 @@ export const getRelatedTasksByTaskId = (
     if (!holder || holder.parentId) continue;
 
     for (const relationship of holder.relationships ?? []) {
+      if (!isBuiltInTaskRelationship(relationship)) continue;
       const target = taskState.entities[relationship.targetTaskId];
       if (target && !target.parentId) {
         add(target.id, holder, getInverseTaskRelationshipType(relationship.type));
@@ -88,8 +93,23 @@ export const getInverseTaskRelationshipType = (
   }
 };
 
+/**
+ * Built-in kinds store the literal both endpoints read; user-managed types
+ * store a vocabulary reference instead. Guards the scans that only read
+ * built-in kinds.
+ */
+export const isBuiltInTaskRelationship = (
+  relationship: TaskRelationship,
+): relationship is TaskRelationship & { type: TaskRelationshipType } =>
+  relationship.type !== undefined;
+
 export const isSameRelationship = (a: TaskRelationship, b: TaskRelationship): boolean =>
-  a.targetTaskId === b.targetTaskId && a.type === b.type;
+  a.targetTaskId === b.targetTaskId &&
+  // Built-in kinds compare their literal; user types compare id plus stored
+  // direction. Exactly one of the two fields is set on valid data.
+  (a.type !== undefined
+    ? a.type === b.type
+    : a.typeId !== undefined && a.typeId === b.typeId && !!a.reversed === !!b.reversed);
 
 /** The dedupe key identifying one displayed relationship for a task. */
 export const taskRelationshipDedupeKey = (
@@ -161,9 +181,9 @@ export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): str
 };
 
 /**
- * The deterministic validity rule for a relationship. Duplicate checking is
- * scoped to the requested list on its canonical holder, not mutable target
- * state, so replay order cannot affect admission.
+ * The deterministic validity rule for a built-in relationship. Duplicate
+ * checking is scoped to the requested list on its canonical holder, not mutable
+ * target state, so replay order cannot affect admission.
  */
 const isTaskRelationshipAllowed = (
   source: TaskRelationshipEndpoint,
@@ -171,7 +191,7 @@ const isTaskRelationshipAllowed = (
   typesReadFromSource: readonly TaskRelationshipType[],
 ): boolean => {
   if (candidate.targetTaskId === source.id) return false;
-  return !typesReadFromSource.includes(candidate.type);
+  return candidate.type !== undefined && !typesReadFromSource.includes(candidate.type);
 };
 
 /**
@@ -204,6 +224,15 @@ export const sanitizeTaskRelationships = ({
       return;
     }
 
+    // A user-managed type stores no per-endpoint literal: the fact belongs on
+    // the lower-id endpoint and everything else is the other end's copy.
+    if (candidate.type === undefined) {
+      if (candidate.typeId !== undefined && source.id < candidate.targetTaskId) {
+        accepted.push({ ...candidate });
+      }
+      return;
+    }
+
     const canonical = getCanonicalTaskRelationship(
       source.id,
       candidate.targetTaskId,
@@ -211,11 +240,15 @@ export const sanitizeTaskRelationships = ({
     );
     if (canonical.holderTaskId !== source.id) return;
 
-    const typesReadFromSource: TaskRelationshipType[] = [
-      ...accepted
-        .filter((relationship) => relationship.targetTaskId === candidate.targetTaskId)
-        .map((relationship) => relationship.type),
-    ];
+    const typesReadFromSource: TaskRelationshipType[] = [];
+    for (const relationship of accepted) {
+      if (
+        relationship.targetTaskId === candidate.targetTaskId &&
+        relationship.type !== undefined
+      ) {
+        typesReadFromSource.push(relationship.type);
+      }
+    }
     if (isTaskRelationshipAllowed(source, canonical.relationship, typesReadFromSource)) {
       accepted.push(canonical.relationship);
     }
@@ -250,10 +283,16 @@ export const getUnlinkableTaskIds = ({
         !!target.subTaskIds?.includes(source.id);
       const typesReadFromSource: TaskRelationshipType[] = [
         ...(source.relationships ?? [])
-          .filter((r) => r.targetTaskId === target.id)
+          .filter(
+            (r): r is TaskRelationship & { type: TaskRelationshipType } =>
+              r.targetTaskId === target.id && isBuiltInTaskRelationship(r),
+          )
           .map((r) => r.type),
         ...(target.relationships ?? [])
-          .filter((r) => r.targetTaskId === source.id)
+          .filter(
+            (r): r is TaskRelationship & { type: TaskRelationshipType } =>
+              r.targetTaskId === source.id && isBuiltInTaskRelationship(r),
+          )
           .map((r) => getInverseTaskRelationshipType(r.type)),
       ];
       return (
@@ -287,6 +326,7 @@ export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTa
   };
 
   for (const relationship of source.relationships ?? []) {
+    if (!isBuiltInTaskRelationship(relationship)) continue;
     const target = taskState.entities[relationship.targetTaskId];
     if (target && !target.parentId) add(target, relationship.type);
   }
@@ -295,7 +335,10 @@ export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTa
     const holder = taskState.entities[id];
     if (!holder || holder.parentId) continue;
     for (const relationship of holder.relationships ?? []) {
-      if (relationship.targetTaskId === taskId) {
+      if (
+        relationship.targetTaskId === taskId &&
+        isBuiltInTaskRelationship(relationship)
+      ) {
         add(holder, getInverseTaskRelationshipType(relationship.type));
       }
     }
@@ -304,6 +347,11 @@ export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTa
   return result;
 };
 
+/**
+ * The one kind the blocking rule reads, stored as the literal the blocker's
+ * end writes. User-managed vocabulary types never gate completion: their
+ * meaning is a label, not a rule.
+ */
 export const BLOCKING_TASK_RELATIONSHIP_TYPE = 'blocks';
 
 export const getBlockingTasksForMany = (
@@ -316,7 +364,10 @@ export const getBlockingTasksForMany = (
     const holder = state.entities[id];
     if (!holder || holder.parentId) continue;
     for (const link of holder.relationships ?? []) {
-      if (link.type !== BLOCKING_TASK_RELATIONSHIP_TYPE && link.type !== 'blocked by')
+      if (
+        !isBuiltInTaskRelationship(link) ||
+        (link.type !== BLOCKING_TASK_RELATIONSHIP_TYPE && link.type !== 'blocked by')
+      )
         continue;
       const target = state.entities[link.targetTaskId];
       if (!target || target.parentId) continue;

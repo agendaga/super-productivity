@@ -26,6 +26,10 @@ export const extractEntityKeysFromState = (state: AppStateSnapshot): string[] =>
     { key: 'TASK_REPEAT_CFG', state: state.taskRepeatCfg as EntityState },
     { key: 'METRIC', state: state.metric as EntityState },
     { key: 'SECTION', state: state.section as EntityState },
+    {
+      key: 'TASK_RELATIONSHIP_TYPE',
+      state: state.taskRelationshipType as EntityState,
+    },
   ];
 
   for (const { key, state: entityState } of entityStates) {

@@ -3,12 +3,19 @@ import {
   LWW_PLANNING_OPTIONS,
   mergeMarkedDeleteWinsOps,
 } from './conflict-resolution.util';
-import { ActionType, Operation, OpType } from '../core/operation.types';
+import { isMarkerDeleteWinsOperation } from './delete-wins.registry';
+import {
+  ActionType,
+  extractActionPayload,
+  Operation,
+  OpType,
+} from '../core/operation.types';
 import {
   deleteTag,
   deleteTags,
   TAG_DELETE_WINS_MARKER,
 } from '../../features/tag/store/tag.actions';
+import { TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER } from '../../features/task-relationship-type/store/task-relationship-type.actions';
 
 /**
  * #11489: a marked single-tag delete wins over a concurrent edit of the tag,
@@ -123,5 +130,205 @@ describe('tag delete-wins classifier (#11489)', () => {
     expect(mergeMarkedDeleteWinsOps([older, newer])?.id).toBe('del-new');
     expect(mergeMarkedDeleteWinsOps([tieB, tieA])?.id).toBe('del-b');
     expect(mergeMarkedDeleteWinsOps([tieA, tieB])?.id).toBe('del-b');
+    // A single-entity delete keeps its wire shape: no `entityIds` mirror of
+    // `entityId` (the shape getOpEntityIds calls legacy/malformed).
+    expect(mergeMarkedDeleteWinsOps([newer, older])?.entityIds).toBeUndefined();
+  });
+});
+
+/**
+ * #17: deleting a relationship type removes it and every relationship using it.
+ * A concurrent offline rename must not resurrect it, so the delete carries the
+ * same delete-wins precedence as a single-tag delete.
+ */
+describe('task relationship type delete-wins classifier (#17)', () => {
+  const typeDelete = (
+    overrides: Partial<Operation> = {},
+    actionPayload?: unknown,
+  ): Operation => ({
+    id: 'op-1',
+    clientId: 'clientA',
+    actionType: ActionType.RELATIONSHIP_TYPE_DELETE,
+    opType: OpType.Delete,
+    entityType: 'TASK_RELATIONSHIP_TYPE',
+    entityId: 'type-a',
+    payload: {
+      actionPayload: actionPayload ?? {
+        id: 'type-a',
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+      entityChanges: [],
+    },
+    vectorClock: { clientA: 1 },
+    timestamp: 1_000,
+    schemaVersion: 1,
+    ...overrides,
+  });
+
+  it('keeps delete-wins for a multi-entity delete declaring its collision group (#18)', () => {
+    // The delete of a collision winner declares the whole group on the op
+    // (`entityIds`), so a concurrent sibling edit is grouped with it. The
+    // classifier keys on the AUTHENTICATED payload `id` matching the primary
+    // `entityId`, not on the footprint size — that grouping is what makes the
+    // delete win the sibling row instead of wedging on the multi-entity stop.
+    expect(
+      isDeleteWinsOperation(
+        typeDelete({
+          entityIds: ['type-a', 'merged'],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      LWW_PLANNING_OPTIONS.isDeleteWinsAction(
+        typeDelete({
+          entityIds: ['type-a', 'merged'],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects a multi-entity delete that lacks the marker, so it cannot silently win', () => {
+    // Same shape as the marked group delete above, but without the marker
+    // (an older client, or an op stored before the marker existed): the op is
+    // multi-entity by footprint, yet it must NOT delete-wins. It stays an
+    // ordinary multi-entity op, so a crossing with a concurrent sibling edit
+    // fails closed instead of being settled by silent precedence.
+    const unmarkedGroupDelete = typeDelete(
+      { entityIds: ['type-a', 'sibling'] },
+      { id: 'type-a', additionalIds: ['sibling'] },
+    );
+    expect(isDeleteWinsOperation(unmarkedGroupDelete)).toBe(false);
+    expect(LWW_PLANNING_OPTIONS.isDeleteWinsAction(unmarkedGroupDelete)).toBe(false);
+    expect(isMarkerDeleteWinsOperation(unmarkedGroupDelete)).toBe(false);
+  });
+
+  it('excludes the winning primary and never copies envelope-only ids into replay', () => {
+    const earlier = typeDelete(
+      { entityId: 'b', entityIds: ['b', 'type-a', 'envelope-only'], timestamp: 1 },
+      {
+        id: 'b',
+        additionalIds: ['type-a'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+    const replacement = mergeMarkedDeleteWinsOps([
+      earlier,
+      typeDelete({ timestamp: 2 }),
+    ])!;
+    expect(extractActionPayload(replacement.payload)).toEqual({
+      id: 'type-a',
+      additionalIds: ['b'],
+      [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+    });
+  });
+
+  for (const siblings of [[], ['d']]) {
+    it(
+      'preserves both delete payloads when the second group has ' +
+        siblings.length +
+        ' siblings',
+      () => {
+        const group = (
+          id: string,
+          additionalIds: string[],
+          timestamp: number,
+        ): Operation =>
+          typeDelete(
+            { id, entityId: id, entityIds: [id, ...additionalIds], timestamp },
+            {
+              id,
+              additionalIds,
+              [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+            },
+          );
+        const first = group('a', ['b'], 1000);
+        const last = group('c', siblings, 2000);
+        for (const ops of [
+          [first, last],
+          [last, first],
+        ]) {
+          const merged = mergeMarkedDeleteWinsOps(ops)!;
+          expect(extractActionPayload(merged.payload)).toEqual({
+            id: 'c',
+            additionalIds: ['a', 'b', ...siblings],
+            [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+          });
+          expect(merged.entityIds).toEqual(['a', 'b', 'c', ...siblings]);
+        }
+      },
+    );
+  }
+
+  it('unions the collision-group footprints of same-entity marked deletes (two tabs)', () => {
+    // Two tabs share one op log (web build). Each computed its cascade
+    // footprint from what it had read at dispatch time, so each delete knows a
+    // different collision sibling. The single winning replacement must carry
+    // the union, or the sibling only the earlier op knew survives the delete
+    // on a client that receives just the replacement.
+    const knowsA = typeDelete({
+      id: 'del-a',
+      timestamp: 1_000,
+      entityIds: ['type-a', 'sib-a'],
+    });
+    const knowsB = typeDelete({
+      id: 'del-b',
+      timestamp: 2_000,
+      entityIds: ['type-a', 'sib-b'],
+    });
+
+    const merged = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
+    expect(merged?.id).toBe('del-b');
+    // Sorted code-unit order, not log order: the same footprint in the same
+    // order on every client.
+    expect(merged?.entityIds).toEqual(['sib-a', 'sib-b', 'type-a']);
+    expect(mergeMarkedDeleteWinsOps([knowsB, knowsA])?.id).toBe('del-b');
+    // No payload carries `additionalIds`, so the merge widens the footprint
+    // only and the base payload is preserved untouched.
+    expect(merged?.payload).toEqual(knowsB.payload);
+  });
+
+  it('unions the collision siblings in the replacement payload too (two tabs)', () => {
+    // The reducers remove rows by `action.additionalIds`, not by the declared
+    // footprint (`entityIds`), so the replacement payload must carry the same
+    // union the footprint does: a client that receives just the replacement
+    // would otherwise resurrect the sibling only the earlier delete's payload
+    // had removed.
+    const knowsA = typeDelete(
+      {
+        id: 'del-a',
+        timestamp: 1_000,
+        entityIds: ['type-a', 'sib-a'],
+      },
+      {
+        id: 'type-a',
+        additionalIds: ['sib-a'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+    const knowsB = typeDelete(
+      {
+        id: 'del-b',
+        timestamp: 2_000,
+        entityIds: ['type-a', 'sib-b'],
+      },
+      {
+        id: 'type-a',
+        additionalIds: ['sib-b'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      },
+    );
+
+    const mergedAB = mergeMarkedDeleteWinsOps([knowsA, knowsB]);
+    const mergedBA = mergeMarkedDeleteWinsOps([knowsB, knowsA]);
+    // Order-independent: both merges yield the same replacement op.
+    for (const merged of [mergedAB, mergedBA]) {
+      expect(merged?.id).toBe('del-b');
+      expect(merged?.entityIds).toEqual(['sib-a', 'sib-b', 'type-a']);
+      expect(extractActionPayload(merged?.payload)).toEqual({
+        id: 'type-a',
+        additionalIds: ['sib-a', 'sib-b'],
+        [TASK_RELATIONSHIP_TYPE_DELETE_WINS_MARKER]: true,
+      });
+    }
   });
 });

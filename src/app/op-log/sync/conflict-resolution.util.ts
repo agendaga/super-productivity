@@ -12,7 +12,7 @@ import {
 } from '../core/operation.types';
 import { toLwwUpdateActionType } from '../core/lww-update-action-types';
 import { PROJECT_DELETE_WINS_MARKER } from '../../root-store/meta/task-shared.actions';
-import { TAG_DELETE_WINS_MARKER } from '../../features/tag/store/tag.actions';
+import { isMarkerDeleteWinsOperation } from './delete-wins.registry';
 import { toEntityKey } from '../util/entity-key.util';
 import { getOpEntityIds } from '../util/get-op-entity-ids.util';
 import { SCOPED_PLAN_MULTI_ACTIONS } from './preserve-partial-bulk-plan.util';
@@ -84,45 +84,59 @@ const isProjectDeleteWinsOperation = (operation: Operation): boolean => {
   );
 };
 
-/**
- * A marked single-tag delete (#11489) wins over a concurrent edit of that tag,
- * like a marked project delete. Unlike projects there is no schema barrier: a
- * released client ignores the marker and resolves by timestamp exactly as
- * before, which only leaves today's membership divergence, never data loss
- * (ARCHITECTURE-DECISIONS.md #7). The marker is therefore the only
- * discriminator. `deleteTags` declares several tag ids and stays LWW: it is
- * never stamped, and the action type is checked as well.
- *
- * This only classifies the op. Whether it wins is decided by the shared
- * planner's frontier guard (`hasFrontierDeleteWins` in @sp/sync-core): a
- * same-side op causally after the delete that re-creates the tag (a Create or
- * an LWW Update) returns the entity to timestamp LWW.
- */
-const isTagDeleteWinsOperation = (operation: Operation): boolean => {
-  // Same hardening as the project classifier: a null/undefined payload must not
-  // throw inside `extractActionPayload` and wedge the conflict pass.
-  if (
-    operation.actionType !== ActionType.TAG_DELETE ||
-    operation.opType !== OpType.Delete ||
-    operation.entityType !== 'TAG' ||
-    !operation.payload
-  ) {
-    return false;
-  }
-  const actionPayload = extractActionPayload(operation.payload);
-  // Gate on the AUTHENTICATED tag `id` matching the plaintext `entityId` the
-  // conflict is grouped by, so a tampered delete retargeted onto another tag
-  // falls back to timestamp LWW (GHSA-8pxh metadata-tampering class).
-  return (
-    actionPayload[TAG_DELETE_WINS_MARKER] === true &&
-    typeof actionPayload['id'] === 'string' &&
-    operation.entityId === actionPayload['id']
-  );
-};
-
 /** Classifier handed to the shared LWW planner (`isDeleteWinsAction`). */
 export const isDeleteWinsOperation = (operation: Operation): boolean =>
-  isProjectDeleteWinsOperation(operation) || isTagDeleteWinsOperation(operation);
+  isProjectDeleteWinsOperation(operation) || isMarkerDeleteWinsOperation(operation);
+
+/**
+ * The deterministic "which local op becomes the replacement" order every
+ * merge in this file shares: the later timestamp wins, a true tie breaks by
+ * the greater op id.
+ */
+const isLaterOp = (candidate: Operation, incumbent: Operation | undefined): boolean =>
+  !incumbent ||
+  candidate.timestamp > incumbent.timestamp ||
+  (candidate.timestamp === incumbent.timestamp && candidate.id > incumbent.id);
+
+/**
+ * Code-unit order, not log order: the same id array in the same order on
+ * every client, whatever order the local ops arrived in.
+ */
+const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Applies a patch to `base` op's action payload, preserving the multi-entity
+ * vs flat payload shape the base op was captured with; only the patched keys
+ * inside the action payload change.
+ */
+const mergeOpActionPayload = (
+  base: Operation,
+  patch: Record<string, unknown>,
+): Operation => {
+  const mergedActionPayload: Record<string, unknown> = {
+    ...extractActionPayload(base.payload),
+    ...patch,
+  };
+  const mergedPayload = isMultiEntityPayload(base.payload)
+    ? { ...base.payload, actionPayload: mergedActionPayload }
+    : mergedActionPayload;
+  return { ...base, payload: mergedPayload };
+};
+
+/**
+ * Union of the array at `key` across the ops' action payloads, in first-seen
+ * op order.
+ */
+const unionPayloadArrayIds = (ops: Operation[], key: string): string[] => {
+  const merged = new Set<string>();
+  for (const op of ops) {
+    const value = extractActionPayload(op.payload)[key];
+    if (Array.isArray(value)) {
+      value.forEach((id) => merged.add(id as string));
+    }
+  }
+  return [...merged];
+};
 
 /**
  * Concurrent tabs can capture more than one marked `deleteProject` for the same
@@ -139,43 +153,59 @@ export const mergeMarkedDeleteWinsOps = (
 ): Operation | undefined => {
   const deletes = localOps.filter(isProjectDeleteWinsOperation);
   if (deletes.length === 0) {
-    // A marked tag delete cascades by tag id alone (`{ id }` payload), so any
-    // same-tag delete is a complete replacement. Take the LATEST one: the
-    // replacement keeps its timestamp, which released clients compare by LWW,
-    // and an earlier one may predate a re-create. Ties break by op id.
+    // A marked tag or relationship-type delete is the replacement base: take
+    // the LATEST one, whose timestamp released clients compare by LWW, and an
+    // earlier one may predate a re-create. Ties break by op id.
+    //
+    // Two tabs share one op log (web build) and each computed its cascade
+    // footprint from what it had read at dispatch time, so same-entity deletes
+    // can declare different collision siblings. The replacement therefore
+    // carries the UNION of their `entityIds`, or the sibling only an earlier
+    // delete knew survives on a client that receives just the replacement.
+    //
+    // A shared sibling can group deletes with different primaries. Replay
+    // reads the payload, so include every authenticated primary as well as
+    // the siblings. Never promote plaintext envelope ids into the payload.
+    const markerDeletes = localOps.filter(isMarkerDeleteWinsOperation);
     let latest: Operation | undefined;
-    for (const op of localOps.filter(isTagDeleteWinsOperation)) {
-      const isLater =
-        !latest ||
-        op.timestamp > latest.timestamp ||
-        (op.timestamp === latest.timestamp && op.id > latest.id);
-      if (isLater) latest = op;
+    for (const op of markerDeletes) {
+      if (isLaterOp(op, latest)) latest = op;
     }
-    return latest;
+    if (!latest) return undefined;
+    const entityIds = new Set<string>();
+    for (const op of markerDeletes) {
+      for (const id of getOpEntityIds(op)) entityIds.add(id);
+    }
+    const additionalIds = new Set(unionPayloadArrayIds(markerDeletes, 'additionalIds'));
+    for (const op of markerDeletes) {
+      const id = extractActionPayload(op.payload)['id'];
+      if (typeof id === 'string') additionalIds.add(id);
+    }
+    const primary = extractActionPayload(latest.payload)['id'];
+    if (typeof primary === 'string') additionalIds.delete(primary);
+    // Keep the single-entity wire shape: `entityIds: [id]` beside `entityId`
+    // is exactly the "both declarations" shape `getOpEntityIds` calls
+    // legacy/malformed, and a plain tag delete never carried it.
+    if (entityIds.size <= 1) return latest;
+    const sortedEntityIds = [...entityIds].sort(compareIds);
+    if (additionalIds.size === 0) {
+      return { ...latest, entityIds: sortedEntityIds };
+    }
+    return {
+      ...mergeOpActionPayload(latest, {
+        additionalIds: [...additionalIds].sort(compareIds),
+      }),
+      entityIds: sortedEntityIds,
+    };
   }
   if (deletes.length === 1) {
     return deletes[0];
   }
-  const unionIds = (key: string): string[] => {
-    const merged = new Set<string>();
-    for (const op of deletes) {
-      const value = extractActionPayload(op.payload)[key];
-      if (Array.isArray(value)) {
-        value.forEach((id) => merged.add(id as string));
-      }
-    }
-    return [...merged];
-  };
   const base = deletes[0];
-  const mergedActionPayload: Record<string, unknown> = {
-    ...extractActionPayload(base.payload),
-    allTaskIds: unionIds('allTaskIds'),
-    noteIds: unionIds('noteIds'),
-  };
-  const mergedPayload = isMultiEntityPayload(base.payload)
-    ? { ...base.payload, actionPayload: mergedActionPayload }
-    : mergedActionPayload;
-  return { ...base, payload: mergedPayload };
+  return mergeOpActionPayload(base, {
+    allTaskIds: unionPayloadArrayIds(deletes, 'allTaskIds'),
+    noteIds: unionPayloadArrayIds(deletes, 'noteIds'),
+  });
 };
 
 const getTaskProjectMoveEntityIds = (operation: Operation): string[] | undefined => {
@@ -241,12 +271,7 @@ export const getLatestTaskProjectMoveEntityIds = (
   for (const operation of operations) {
     const entityIds = getTaskProjectMoveEntityIds(operation);
     if (!entityIds) continue;
-    if (
-      !latest ||
-      operation.timestamp > latest.operation.timestamp ||
-      (operation.timestamp === latest.operation.timestamp &&
-        operation.id > latest.operation.id)
-    ) {
+    if (isLaterOp(operation, latest?.operation)) {
       latest = { operation, entityIds };
     }
   }

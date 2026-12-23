@@ -18,6 +18,7 @@ import { selectTagFeatureState } from '../../features/tag/store/tag.reducer';
 import { selectTaskFeatureState } from '../../features/tasks/store/task.selectors';
 import { selectTaskRepeatCfgFeatureState } from '../../features/task-repeat-cfg/store/task-repeat-cfg.selectors';
 import { selectSectionFeatureState } from '../../features/section/store/section.selectors';
+import { selectTaskRelationshipTypeFeatureState } from '../../features/task-relationship-type/store/task-relationship-type.reducer';
 import { selectTimeTrackingState } from '../../features/time-tracking/store/time-tracking.selectors';
 import { environment } from '../../../environments/environment';
 import { ArchiveModel } from '../../features/time-tracking/time-tracking.model';
@@ -70,6 +71,7 @@ const SNAPSHOT_SELECTORS: readonly {
   { key: 'pluginMetadata', selector: selectPluginMetadataFeatureState },
   { key: 'reminders', selector: selectReminderFeatureState },
   { key: 'section', selector: selectSectionFeatureState },
+  { key: 'taskRelationshipType', selector: selectTaskRelationshipTypeFeatureState },
 ] as const;
 
 /**
