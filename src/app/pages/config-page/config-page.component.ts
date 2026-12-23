@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  computed,
   DestroyRef,
   effect,
   ElementRef,
@@ -86,11 +87,13 @@ import { MatInput } from '@angular/material/input';
 import { MatAutocomplete, MatAutocompleteTrigger } from '@angular/material/autocomplete';
 import { MatOption } from '@angular/material/core';
 import {
+  RELATIONSHIP_TYPES_SECTION_KEY,
   searchSettings,
   SETTINGS_PLUGINS_TAB_INDEX,
   SETTINGS_SYNC_BACKUP_TAB_INDEX,
   SettingsSearchTarget,
 } from '../../features/config/settings-search.util';
+import { RelationshipTypeSettingsComponent } from '../../features/task-relationship-type/relationship-type-settings/relationship-type-settings.component';
 import { openSyncSettingsDialog } from '../../imex/sync/open-sync-settings-dialog';
 
 /**
@@ -118,6 +121,7 @@ const LINKED_SECTION_HIGHLIGHT_MS = 4000;
     ConfigSoundFormComponent,
     TranslatePipe,
     PluginManagementComponent,
+    RelationshipTypeSettingsComponent,
     MatTabGroup,
     TabHeaderWheelScrollDirective,
     MatTab,
@@ -163,6 +167,15 @@ export class ConfigPageComponent implements OnInit {
   expandedSection: string | null = null;
   /** A section opened by link (`?section=`) glows briefly so it is found. */
   readonly highlightedSection = signal<string | null>(null);
+  readonly relationshipTypesSectionKey = RELATIONSHIP_TYPES_SECTION_KEY;
+  /**
+   * Hides the whole relationship-type section with the feature, like the
+   * detail-panel and context-menu entries: without Related tasks there is no
+   * relationship UI at all (the blocked-by toggle depends on it too).
+   */
+  readonly isRelatedTasksEnabled = computed(
+    () => !!this.configService.appFeatures().isRelatedTasksEnabled,
+  );
   private _isDefaultSectionCollapsed = false;
 
   searchQuery = '';
@@ -486,6 +499,9 @@ export class ConfigPageComponent implements OnInit {
       ],
       this.searchQuery,
       (key) => this._translateService.instant(key),
+      // The relationship-type section only exists when the feature is on;
+      // otherwise its hits would jump to a missing element.
+      { isRelatedTasksEnabled: this.isRelatedTasksEnabled() },
     );
   }
 
@@ -539,6 +555,15 @@ export class ConfigPageComponent implements OnInit {
    * Forgets the expanded section once it is collapsed by hand, so selecting its
    * search result again changes `[isExpanded]` and reopens it (#9643).
    */
+  /** Same single-open-section state as the formly sections, for the bespoke manager. */
+  onRelationshipTypesExpandedChange(isExpanded: boolean): void {
+    if (isExpanded) {
+      this.expandedSection = RELATIONSHIP_TYPES_SECTION_KEY;
+    } else if (this.expandedSection === RELATIONSHIP_TYPES_SECTION_KEY) {
+      this.expandedSection = null;
+    }
+  }
+
   onSectionExpandedChange(section: GenericConfigFormSection, isExpanded: boolean): void {
     if (section.key === OPEN_BY_DEFAULT_SECTION_KEY) {
       this._isDefaultSectionCollapsed = !isExpanded;
