@@ -1348,7 +1348,10 @@ describe('BoardPanelComponent - drop()', () => {
       mkTask({ id: 'waiting' }),
     ];
 
-    const blockedFeatures = { isRelatedTasksEnabled: true };
+    const blockedFeatures = {
+      isRelatedTasksEnabled: true,
+      isBlockedByRelationshipsEnabled: true,
+    };
     const dialogAnswering = (answer: boolean): jasmine.Spy =>
       (TestBed.inject(MatDialog).open = jasmine
         .createSpy('open')
