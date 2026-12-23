@@ -93,6 +93,13 @@ import {
   adapter as sectionAdapter,
   selectEntities as selectSectionEntitiesFromAdapter,
 } from '../../features/section/store/section.reducer';
+import {
+  adapter as taskRelationshipTypeAdapter,
+  selectEntities as selectTaskRelationshipTypeEntitiesFromAdapter,
+  selectTaskRelationshipTypeById,
+  selectTaskRelationshipTypeFeatureState,
+  TASK_RELATIONSHIP_TYPE_FEATURE_NAME,
+} from '../../features/task-relationship-type/store/task-relationship-type.reducer';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // IMPORTS - Selectors
@@ -265,6 +272,18 @@ export const buildEntityRegistry = (): EntityRegistry<EntityType> =>
         selectSectionEntitiesFromAdapter,
       ),
       selectById: selectSectionById,
+    },
+
+    TASK_RELATIONSHIP_TYPE: {
+      storagePattern: 'adapter',
+      featureName: TASK_RELATIONSHIP_TYPE_FEATURE_NAME,
+      payloadKey: 'taskRelationshipType',
+      adapter: taskRelationshipTypeAdapter,
+      selectEntities: createSelector(
+        selectTaskRelationshipTypeFeatureState,
+        selectTaskRelationshipTypeEntitiesFromAdapter,
+      ),
+      selectById: selectTaskRelationshipTypeById,
     },
 
     // ── SINGLETON ENTITIES ─────────────────────────────────────────────────────

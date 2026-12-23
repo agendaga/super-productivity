@@ -14,6 +14,12 @@ import { LOCK_NAMES } from '../core/operation-log.const';
 import { TaskTimeSyncService } from '../../features/tasks/task-time-sync.service';
 import { WORKLOG_EXPORT_DEFAULTS } from '../../features/work-context/work-context.const';
 import { migrateState } from '@sp/shared-schema';
+import { AppDataComplete } from '../model/model-config';
+import {
+  relationshipFixture,
+  exportFixture,
+} from './testing/relationship-backup-test-utils';
+import { TaskRelationshipType } from '../../features/task-relationship-type/task-relationship-type.model';
 import { BackupRepairFailedError } from '../core/errors/sync-errors';
 import legacyV10Backup from './test-fixtures/legacy-v10-backup.json';
 import legacyPfV13Partial from '../validation/test-fixtures/legacy-pf-v13-partial-models.json';
@@ -603,6 +609,83 @@ describe('BackupService', () => {
       expect((dispatchedAction.appDataComplete as any).task).toEqual(
         jasmine.objectContaining(backupData.task),
       );
+    });
+
+    it('should round-trip custom relationship types and the relationships that use them', async () => {
+      const customType: TaskRelationshipType = {
+        id: 'custom-type',
+        forwardLabel: 'depends on',
+        inverseLabel: 'depended on',
+        modified: 5,
+        createdAt: 5,
+      };
+      const backupData = relationshipFixture(
+        { targetTaskId: 'task_b', typeId: customType.id },
+        customType,
+      );
+      const exported = await exportFixture(backupData);
+      expect(exported.data.taskRelationshipType).toEqual(backupData.taskRelationshipType);
+      expect(exported.data.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: customType.id },
+      ]);
+      await service.importCompleteBackup(exported, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual(
+        backupData.taskRelationshipType,
+      );
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', typeId: customType.id },
+      ]);
+    });
+
+    it('should round-trip the built-in blocking relationship without a stored type', async () => {
+      // `blocks` is code-owned and never an entity in the stored vocabulary:
+      // a blocking link in a backup must survive import untouched, not be
+      // treated as a dangling ref and stripped.
+      const backupData = relationshipFixture({ targetTaskId: 'task_b', type: 'blocks' });
+      const exported = await exportFixture(backupData);
+      expect(exported.data.taskRelationshipType).toEqual(backupData.taskRelationshipType);
+      expect(exported.data.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', type: 'blocks' },
+      ]);
+      await service.importCompleteBackup(exported, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual({
+        ids: [],
+        entities: {},
+      });
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([
+        { targetTaskId: 'task_b', type: 'blocks' },
+      ]);
+    });
+
+    it('imports a relationship whose type is missing and repairs the dangling ref', async () => {
+      // A backup can be written by a device where the type was already deleted.
+      // A dangling typeId on an active task is invalid state (same precedent as
+      // a stale tagId, #6270): the shared validate -> repair import path strips
+      // it, so the imported state is valid everywhere instead of failing
+      // validation on every client (#8279).
+      const backupData = relationshipFixture({
+        targetTaskId: 'task_b',
+        typeId: 'deleted-type',
+      });
+      await service.importCompleteBackup(backupData, true, true);
+
+      const imported = mockStore.dispatch.calls.mostRecent().args[0] as unknown as {
+        appDataComplete: AppDataComplete;
+      };
+      expect(imported.appDataComplete.taskRelationshipType).toEqual({
+        ids: [],
+        entities: {},
+      });
+      // The repair pass removed the relationship whose typeId no longer exists.
+      expect(imported.appDataComplete.task.entities['task_a']?.relationships).toEqual([]);
     });
 
     it('should persist import to operation log', async () => {

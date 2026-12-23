@@ -28,6 +28,8 @@ import { initialTagState } from '../../features/tag/store/tag.reducer';
 import { initialSimpleCounterState } from '../../features/simple-counter/store/simple-counter.reducer';
 import { initialSectionState } from '../../features/section/store/section.reducer';
 import { SectionState } from '../../features/section/section.model';
+import { initialTaskRelationshipTypeState } from '../../features/task-relationship-type/store/task-relationship-type.reducer';
+import { TaskRelationshipTypeState } from '../../features/task-relationship-type/task-relationship-type.model';
 import { initialTaskRepeatCfgState } from '../../features/task-repeat-cfg/store/task-repeat-cfg.reducer';
 import {
   ArchiveModel,
@@ -59,6 +61,7 @@ export type AllModelConfig = {
   tag: ModelCfg<TagState>;
   simpleCounter: ModelCfg<SimpleCounterState>;
   section: ModelCfg<SectionState>;
+  taskRelationshipType: ModelCfg<TaskRelationshipTypeState>;
   taskRepeatCfg: ModelCfg<TaskRepeatCfgState>;
   reminders: ModelCfg<Reminder[]>;
   timeTracking: ModelCfg<TimeTrackingState>;
@@ -97,6 +100,11 @@ export const MODEL_CONFIGS: AllModelConfig = {
   },
   section: {
     defaultData: initialSectionState,
+    isMainFileModel: true,
+    repair: fixEntityStateConsistency,
+  },
+  taskRelationshipType: {
+    defaultData: initialTaskRelationshipTypeState,
     isMainFileModel: true,
     repair: fixEntityStateConsistency,
   },

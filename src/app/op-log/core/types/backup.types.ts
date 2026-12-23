@@ -22,6 +22,7 @@ export interface AppStateSnapshot {
   pluginMetadata: unknown;
   reminders: unknown;
   section: unknown;
+  taskRelationshipType: unknown;
   archiveYoung: ArchiveModel;
   archiveOld: ArchiveModel;
 }

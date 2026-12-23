@@ -26,6 +26,7 @@ export const createAppDataCompleteMock = (): AppDataComplete => ({
   },
   tag: createEmptyEntity(),
   section: createEmptyEntity(),
+  taskRelationshipType: createEmptyEntity(),
   simpleCounter: {
     ...createEmptyEntity(),
     ids: [],

@@ -37,6 +37,7 @@ const SAFE_VALIDITY_INFO_KEYS = new Set([
   'taskId',
   'tid',
   'treeType',
+  'typeId',
 ]);
 
 const KNOWN_MENU_TREE_KINDS = new Set<string>(Object.values(MenuTreeKind));
@@ -297,6 +298,15 @@ const validateTasksToProjectsAndTags = (
   }
 
   // Validate projects in tasks
+  // The known vocabulary ids are computed once: `taskRelationshipType` is typed
+  // optional for pre-feature data (see the DataToValidate comment in
+  // validation-fn.ts); a state written before the slice existed has no
+  // relationships either, so an absent slice skips the check rather than
+  // failing. Archived copies are validated separately (_validateArchiveTasks)
+  // and deliberately tolerate stale refs.
+  const relationshipTypeIds = d.taskRelationshipType
+    ? new Set<string>(d.taskRelationshipType.ids)
+    : undefined;
   for (const tid of d.task.ids) {
     const task = d.task.entities[tid];
     if (!task) {
@@ -321,6 +331,26 @@ const validateTasksToProjectsAndTags = (
           tagId,
         });
         return false;
+      }
+    }
+
+    // Check relationship typeId references on user-managed links only:
+    // built-in kinds store the literal (`type`) and reference no entity, so
+    // they cannot dangle. Mirrors the tag check above: a dangling typeId is
+    // invalid state, repaired by _removeNonExistentRelationshipTypesFromTasks
+    // (data-repair.ts).
+    if (relationshipTypeIds) {
+      for (const relationship of task.relationships ?? []) {
+        if (
+          relationship.typeId !== undefined &&
+          !relationshipTypeIds.has(relationship.typeId)
+        ) {
+          _validityError('relationship typeId from task not existing', {
+            taskId: task.id,
+            typeId: relationship.typeId,
+          });
+          return false;
+        }
       }
     }
 

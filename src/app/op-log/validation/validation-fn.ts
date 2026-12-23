@@ -26,6 +26,7 @@ import { AppDataComplete } from '../model/model-config';
 import { ValidationResult } from '../core/types/sync.types';
 import { OP_LOG_SYNC_LOGGER } from '../core/sync-logger.adapter';
 import { getValidationFailureLogMeta } from './validation-log-meta';
+import { TaskRelationshipTypeState } from '../../features/task-relationship-type/task-relationship-type.model';
 import {
   PluginMetaDataState,
   PluginUserDataState,
@@ -33,7 +34,19 @@ import {
 
 // TODO check if we can improve on this
 // for more speed
-type DataToValidate = Omit<AppDataComplete, 'archiveOld' | 'archiveYoung'>;
+//
+// `taskRelationshipType` is typed optional even though `AppDataComplete`
+// requires it: the slice was added after the v18.15 state the frozen-state
+// fixture pins, and data written before it legitimately has no key. Every
+// persisted-data ingest path fills it from `defaultData`
+// (`withDefaultModelSlices`, legacy migration, backup import), and the reducer
+// seeds the same defaults when a snapshot arrives without it — so validating
+// the absence must not fail. The current state always has the slice, so
+// `AppDataComplete` itself keeps it required (see frozen-state.spec.ts).
+type DataToValidate = Omit<
+  AppDataComplete,
+  'archiveOld' | 'archiveYoung' | 'taskRelationshipType'
+> & { taskRelationshipType?: TaskRelationshipTypeState };
 
 // Create reusable validation functions
 const _validateAllData = createValidate<DataToValidate>();
@@ -55,6 +68,7 @@ const _validateTimeTracking = createValidate<TimeTrackingState>();
 const _validatePluginUserData = createValidate<PluginUserDataState>();
 const _validatePluginMetadata = createValidate<PluginMetaDataState>();
 const _validateSection = createValidate<SectionState>();
+const _validateTaskRelationshipType = createValidate<TaskRelationshipTypeState>();
 
 /**
  * `Task.issueType` and `IssueProvider.issueProviderKey` are validated against the
@@ -193,6 +207,8 @@ export const appDataValidators: {
     _wrapValidate(_validatePluginMetadata(d), d, false, 'pluginMetadata'),
   section: <R>(d: R | SectionState) =>
     _wrapValidate(_validateSection(d), d, true, 'section'),
+  taskRelationshipType: <R>(d: R | TaskRelationshipTypeState) =>
+    _wrapValidate(_validateTaskRelationshipType(d), d, true, 'taskRelationshipType'),
 } as const;
 
 const logValidationFailure = <R>(
