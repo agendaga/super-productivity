@@ -28,6 +28,7 @@ import {
   AssistantAccessState,
 } from './shared-with-frontend/assistant-access.model';
 import { JiraElectronApi } from './shared-with-frontend/jira-request.model';
+import { OsColorScheme } from './shared-with-frontend/os-color-scheme.model';
 
 export interface ElectronAPI {
   on(channel: string, listener: (...args: unknown[]) => void): void;
@@ -264,6 +265,12 @@ export interface ElectronAPI {
   updateTaskWidgetSettings(cfg: TaskWidgetConfig): void;
 
   updateTitleBarDarkMode(isDarkMode: boolean): void;
+
+  /** Last OS color-scheme payload buffered by preload, or null. */
+  getOsColorScheme(): OsColorScheme | null;
+
+  /** OS color-scheme / omarchy palette pushes (see ipc-events.const). */
+  onOsColorSchemeChanged(listener: (payload: OsColorScheme) => void): void;
 
   registerGlobalShortcuts(keyboardConfig: KeyboardConfig): void;
 

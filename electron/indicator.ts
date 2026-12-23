@@ -30,6 +30,9 @@ let tray: Tray | undefined;
 let indicatorConfig: IndicatorConfig | undefined;
 let _showApp: () => void;
 let _quitApp: () => void;
+// True where the tray's dark/light variant is deliberately fixed (see
+// initIndicator); `setIndicatorShouldUseDarkColors` is a no-op there.
+let isTrayThemeStatic = false;
 let _todayTasks: {
   id: string;
   title: string;
@@ -113,14 +116,16 @@ export const initIndicator = ({
   // menu bar appearance, so the static dark/light choice doesn't apply.
   // On Windows the taskbar follows the "Windows mode", which can differ from the
   // "app mode" behind shouldUseDarkColors (Custom mode, accent-colored taskbar).
+  // Linux AppIndicator hosts also keep a fixed variant (below); the tray only
+  // follows the OS theme where `nativeTheme` already governs it (Windows 11).
+  const isStaticDarkTray = forceDarkTray || IS_LINUX || (IS_WINDOWS && !isWindows11());
   shouldUseDarkColors =
     !IS_MAC &&
-    (forceDarkTray ||
-      IS_LINUX ||
-      (IS_WINDOWS && !isWindows11()) ||
+    (isStaticDarkTray ||
       (IS_WINDOWS
         ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
         : nativeTheme.shouldUseDarkColors));
+  isTrayThemeStatic = isStaticDarkTray;
 
   _showApp = showApp;
   _quitApp = quitApp;
@@ -150,6 +155,19 @@ export const refreshIndicator = (): void => {
   if (tray) {
     syncTray(tray);
   }
+};
+
+/**
+ * Re-evaluate the tray icon dark/light variant when the OS theme flips
+ * (nativeTheme 'updated', see system-theme.ts). No-op where the variant is
+ * intentionally fixed: macOS template images, `--force-dark-tray`, Linux
+ * AppIndicator hosts and pre-Win11 Windows.
+ */
+export const setIndicatorShouldUseDarkColors = (isDark: boolean): void => {
+  if (IS_MAC || isTrayThemeStatic) return;
+  if (shouldUseDarkColors === isDark) return;
+  shouldUseDarkColors = isDark;
+  refreshIndicator();
 };
 
 const createTray = (): Tray => {
