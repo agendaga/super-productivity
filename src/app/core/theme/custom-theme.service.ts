@@ -211,6 +211,14 @@ export class CustomThemeService {
     pickInitialActiveRef(localStorage.getItem(LS.CUSTOM_THEME), IS_APPLE_SILICON),
   );
   private _appliedThemeVersion = signal(0);
+  /**
+   * While "Match system theme" is on, the OS palette owns the visible theme
+   * and the applied stylesheet is rendered inert instead of removed, so the
+   * selection and its element survive to be restored when matching turns
+   * off. Consulted on every swap, so an async load completing while
+   * suspended stays suspended too.
+   */
+  private _isStylesheetSuspended = false;
 
   /** The currently selected theme reference. */
   readonly activeRef: Signal<CustomThemeRef> = this._activeRef.asReadonly();
@@ -239,6 +247,21 @@ export class CustomThemeService {
     const shouldRepairStoredRef =
       storedRef !== null && storedRef !== serializeRef(activeRef);
     await this._activateTheme(activeRef, shouldRepairStoredRef);
+  }
+
+  /**
+   * Suspend or restore the applied theme stylesheet (system-color-scheme
+   * service drives this from the "Match system theme" gate). Suspension is
+   * `media="not all"` on the element — non-destructive and reversible — so
+   * the persisted selection (still owned here) and the loaded stylesheet are
+   * untouched; only its application is paused.
+   */
+  setStylesheetSuspended(suspended: boolean): void {
+    this._isStylesheetSuspended = suspended;
+    const el = this._document.getElementById(STYLESHEET_ID);
+    if (el) {
+      this._applyStylesheetSuspension(el);
+    }
   }
 
   /**
@@ -413,7 +436,18 @@ export class CustomThemeService {
     next.id = STYLESHEET_ID;
     next.removeAttribute('media');
     next.removeAttribute('data-custom-theme-candidate');
+    // A selection completing while "Match system theme" is on must not
+    // surface: re-apply the suspension to the newly active element.
+    this._applyStylesheetSuspension(next);
     return true;
+  }
+
+  private _applyStylesheetSuspension(el: Element): void {
+    if (this._isStylesheetSuspended) {
+      el.setAttribute('media', 'not all');
+    } else {
+      el.removeAttribute('media');
+    }
   }
 
   private _commitActiveRef(ref: CustomThemeRef): void {

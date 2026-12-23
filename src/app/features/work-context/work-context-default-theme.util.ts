@@ -1,11 +1,4 @@
 import { WorkContextThemeCfg, WorkContextType } from './work-context.model';
-import {
-  DEFAULT_PROJECT_COLOR,
-  DEFAULT_TAG_COLOR,
-  DEFAULT_TODAY_TAG_COLOR,
-  WORK_CONTEXT_DEFAULT_THEME,
-} from './work-context.const';
-import { isBackgroundImageSet } from './work-context.const';
 import { DEFAULT_TAG, IMPORTANT_TAG, TODAY_TAG, URGENT_TAG } from '../tag/tag.const';
 import { DEFAULT_PROJECT, INBOX_PROJECT } from '../project/project.const';
 
@@ -68,62 +61,3 @@ export const getStoredThemeOrDefault = (
   entity.theme && Object.values(entity.theme).some((v) => v !== undefined)
     ? entity.theme
     : getDefaultWorkContextTheme(type, entity.id);
-
-/** Normalize a hex/`rgb()` color to lowercase `#rrggbb`, or null. */
-const toHexColor = (raw: string | undefined): string | null => {
-  if (!raw) return null;
-  const value = raw.trim().toLowerCase();
-  if (/^#[0-9a-f]{6}$/.test(value)) return value;
-  const rgbMatch = value.match(
-    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/,
-  );
-  if (!rgbMatch) return null;
-  const channels = rgbMatch.slice(1).map(Number);
-  if (channels.some((channel) => channel > 255)) return null;
-  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
-};
-
-// A context is "at defaults" when its primary is any of the per-type default
-// colors — the Today tag, generic tags and projects each ship their own.
-const DEFAULT_CONTEXT_PRIMARY_COLORS: ReadonlySet<string> = new Set(
-  [DEFAULT_TODAY_TAG_COLOR, DEFAULT_TAG_COLOR, DEFAULT_PROJECT_COLOR]
-    .map((color) => toHexColor(color) ?? color)
-    .map((color) => color.toLowerCase()),
-);
-const DEFAULT_ACCENT_COLOR = toHexColor(WORK_CONTEXT_DEFAULT_THEME.accent) ?? '';
-const DEFAULT_WARN_COLOR = toHexColor(WORK_CONTEXT_DEFAULT_THEME.warn) ?? '';
-
-/**
- * Whether a work-context theme is entirely at its built-in defaults — every
- * knob a user could personalize (primary/accent/warn colors, auto contrast,
- * background images) untouched.
- *
- * The OS color scheme (system-color-scheme.service) only overlays the app
- * palette while this holds: explicit user colors always win. Compared
- * against the *current* default constants, so a context persisted with an
- * older default color reads as customized — erring toward leaving the user's
- * look alone.
- */
-export const isWorkContextThemeAtDefaults = (
-  theme: WorkContextThemeCfg | undefined,
-): boolean => {
-  if (!theme || theme.isAutoContrast !== true) return false;
-  if (
-    isBackgroundImageSet(theme.backgroundImageDark) ||
-    isBackgroundImageSet(theme.backgroundImageLight)
-  ) {
-    return false;
-  }
-  if (
-    !theme.primary ||
-    !DEFAULT_CONTEXT_PRIMARY_COLORS.has(toHexColor(theme.primary) ?? '')
-  ) {
-    return false;
-  }
-  if ((toHexColor(theme.accent) ?? '') !== DEFAULT_ACCENT_COLOR) return false;
-  if ((toHexColor(theme.warn) ?? '') !== DEFAULT_WARN_COLOR) return false;
-  // Hues only apply when auto contrast is off (already rejected above), and
-  // overlay opacity/blur and the tint toggle only matter with a background
-  // image (also rejected) — both stay out of the comparison.
-  return true;
-};

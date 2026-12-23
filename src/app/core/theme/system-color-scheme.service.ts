@@ -1,7 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import {
   computed,
-  DestroyRef,
   effect,
   EnvironmentInjector,
   inject,
@@ -11,10 +10,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
-import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
+import { Log } from '../log';
+import { LS } from '../persistence/storage-keys.const';
+import { CustomThemeService } from './custom-theme.service';
 import {
   OsColorScheme,
   parseOsColorSchemePayload,
@@ -22,7 +22,7 @@ import {
 
 export const SYSTEM_SCHEME_STYLESHEET_ID = 'system-color-scheme-stylesheet';
 
-/** Palette colors the OS scheme overrides on a default work-context theme. */
+/** Palette colors the OS scheme overrides while the OS palette wins. */
 export interface OsPaletteOverride {
   primary?: string;
   accent?: string;
@@ -30,20 +30,107 @@ export interface OsPaletteOverride {
 }
 
 /**
+ * The OS font stack while the OS scheme wins everywhere: `system-ui` is the
+ * fontconfig/desktop default on Linux (omarchy), `sans-serif` is the fallback.
+ */
+const OS_FONT_STACK = 'system-ui, sans-serif';
+
+/**
+ * Material typography font-family tokens emitted by the app's Material
+ * config (`mat.all-component-themes` via `angular-material-css-vars`). They
+ * are literals (the typography config only accepts a string, not a CSS var)
+ * and are scoped to `html` / `.isDarkTheme`, so the body-scoped block below
+ * wins for the body subtree. Tokens also declared directly on component
+ * classes (chip, tab and slide-toggle labels) keep the bundled stack there —
+ * an accepted, narrow degradation.
+ *
+ * Mirrors the token set of the compiled styles bundle; a token that is not
+ * emitted is a harmless no-op.
+ */
+const MATERIAL_FONT_FAMILY_TOKENS: readonly string[] = [
+  '--mat-badge-text-font',
+  '--mat-bottom-sheet-container-text-font',
+  '--mat-button-filled-label-text-font',
+  '--mat-button-outlined-label-text-font',
+  '--mat-button-protected-label-text-font',
+  '--mat-button-text-label-text-font',
+  '--mat-button-toggle-label-text-font',
+  '--mat-button-toggle-legacy-label-text-font',
+  '--mat-button-tonal-label-text-font',
+  '--mat-card-subtitle-text-font',
+  '--mat-card-title-text-font',
+  '--mat-checkbox-label-text-font',
+  '--mat-chip-label-text-font',
+  '--mat-datepicker-calendar-text-font',
+  '--mat-dialog-subhead-font',
+  '--mat-dialog-supporting-text-font',
+  '--mat-expansion-container-text-font',
+  '--mat-expansion-header-text-font',
+  '--mat-fab-extended-label-text-font',
+  '--mat-form-field-container-text-font',
+  '--mat-form-field-filled-label-text-font',
+  '--mat-form-field-outlined-label-text-font',
+  '--mat-form-field-subscript-text-font',
+  '--mat-list-list-item-label-text-font',
+  '--mat-list-list-item-supporting-text-font',
+  '--mat-list-list-item-trailing-supporting-text-font',
+  '--mat-menu-item-label-text-font',
+  '--mat-optgroup-label-text-font',
+  '--mat-option-label-text-font',
+  '--mat-paginator-container-text-font',
+  '--mat-radio-label-text-font',
+  '--mat-select-trigger-text-font',
+  '--mat-slide-toggle-label-text-font',
+  '--mat-slider-label-label-text-font',
+  '--mat-snack-bar-supporting-text-font',
+  '--mat-stepper-container-text-font',
+  '--mat-stepper-header-label-text-font',
+  '--mat-tab-label-text-font',
+  '--mat-table-footer-supporting-text-font',
+  '--mat-table-header-headline-font',
+  '--mat-table-row-item-label-text-font',
+  '--mat-toolbar-title-text-font',
+  '--mat-tooltip-supporting-text-font',
+  '--mat-tree-node-text-font',
+];
+
+/** The mode-independent font block; fonts do not vary by light/dark. */
+const buildFontBlockCss = (): string => {
+  const lines = [
+    `--font-primary-stack: ${OS_FONT_STACK};`,
+    ...MATERIAL_FONT_FAMILY_TOKENS.map((token) => `${token}: ${OS_FONT_STACK};`),
+  ];
+  return `body {\n  ${lines.join('\n  ')}\n}`;
+};
+
+/**
  * Build the body-scoped CSS that maps the OS palette onto the app's theme
  * tokens (three-layer contract in `styles/_css-variables.scss` and
  * `docs/theming-contract.md`).
  *
- * Only the mode block matching the OS palette's own isDark is emitted: if the
- * app's dark/light mode differs, the block is inert and the built-in surfaces
- * keep working instead of fighting them. Only the required primitives (and
- * their close neighbors) are set — everything else keeps its base value, so
+ * The mode-independent font block is always emitted: fonts are part of
+ * matching even when a palette only carries an accent (no surfaces/ink). The
+ * mode block is emitted only when the palette carries surfaces or ink (both
+ * optional), and matches the palette's own isDark — while matching is on the
+ * app's effective dark/light mode follows that isDark (the
+ * `isDarkModeOverride$` consumed by GlobalThemeService), so the selector
+ * always agrees with the live body class. Only the required primitives (and
+ * their close neighbors — including the ink/text tokens the base sheet
+ * defines as literals) are set — everything else keeps its base value, so
  * the result is a tint of the default theme rather than a full retheme. The
  * accent is deliberately NOT set here: it travels through the Material
  * palette (`MaterialCssVarsService`), which owns `--c-primary`/`--brand`.
  */
-export const buildSystemSchemeCss = (scheme: OsColorScheme): string | null => {
-  if (!scheme.background && !scheme.foreground) return null;
+export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
+  const header = `/* OS color scheme${scheme.name ? `: ${scheme.name}` : ''} (${
+    scheme.isDark ? 'dark' : 'light'
+  }) */`;
+  const fontBlock = buildFontBlockCss();
+  if (!scheme.background && !scheme.foreground) {
+    // Accent-only payload: matching still applies (fonts), but there is
+    // nothing to map onto the mode-scoped surface/ink tokens.
+    return `${header}\n${fontBlock}\n`;
+  }
   const selector = scheme.isDark ? 'body.isDarkTheme' : 'body';
   const lines: string[] = [];
 
@@ -73,32 +160,66 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string | null => {
   }
 
   if (scheme.foreground) {
+    const fg = scheme.foreground;
     // Omarchy only defines one primary text color; strong/muted derive from
-    // it. `--ink-muted` at 66% mirrors the default theme's alpha.
+    // it. The muted alpha mirrors each mode's base literal (0.66 light /
+    // 0.65 dark).
     lines.push(
-      `--ink-strong: ${scheme.foreground};`,
-      `--ink: ${scheme.foreground};`,
-      '--ink-muted: color-mix(in srgb, var(--ink) 66%, transparent);',
+      `--ink-strong: ${fg};`,
+      `--ink: ${fg};`,
+      `--ink-muted: color-mix(in srgb, var(--ink) ${scheme.isDark ? 65 : 66}%, transparent);`,
+      // The base sheet defines these text-family tokens as literals instead
+      // of deriving them from --ink, so they must be re-derived here. Alpha
+      // mirrors each literal (0.9 light / 0.8 dark); --text-color-less-intense
+      // feeds --sidenav-text (unselected sidebar items).
+      `--text-color-less-intense: color-mix(in srgb, ${fg} ${
+        scheme.isDark ? 80 : 90
+      }%, transparent);`,
+      // Text/outlined button labels are literals in the Material theme output
+      // (rgba(0,0,0,.87) at html / white at .isDarkTheme). Our block is later
+      // in the head than the bundle, and body/body.isDarkTheme out-match
+      // html/.isDarkTheme; the runtime lib only writes --palette-* variables,
+      // so nothing regenerates these tokens underneath us.
+      `--mat-button-text-label-text-color: ${fg};`,
+      `--mat-button-outlined-label-text-color: ${fg};`,
     );
+    if (scheme.isDark) {
+      // Base dark literals: --ink rgb(230,230,230), --text-color-more-intense
+      // rgb(245,245,245), --standard-note-fg #eeeeee. The last two sit 60%
+      // and 32% of the ink→white gap above ink; keep those lifts, derived
+      // from the OS foreground.
+      lines.push(
+        `--text-color-more-intense: color-mix(in srgb, ${fg} 40%, white);`,
+        `--standard-note-fg: color-mix(in srgb, ${fg} 68%, white);`,
+      );
+    }
+    // The light-mode values of --text-color-more-intense and
+    // --standard-note-fg are var()-derived in the base sheet (--ink) and are
+    // covered by the --ink override above. --improvement-text/
+    // --improvement-button-text have no consumers (dead tokens) and stay out.
   }
 
   lines.push(
     scheme.isDark ? '--ink-on-channel: 255, 255, 255;' : '--ink-on-channel: 0, 0, 0;',
-    `--separator: color-mix(in srgb, rgb(var(--ink-on-channel)) ${
-      scheme.isDark ? 10 : 16
-    }%, transparent);`,
+  );
+  if (scheme.isDark) {
+    // Base dark --separator is rgba(255,255,255,0.1): a translucent overlay,
+    // expressed through the ink channel like the rest of the sheet.
+    lines.push(
+      '--separator: color-mix(in srgb, rgb(var(--ink-on-channel)) 10%, transparent);',
+    );
+  } else {
+    // Base light --separator is the opaque #d0d0d0 — ink (rgb(44,44,44))
+    // lifted ~78% of the way to white. Kept opaque and derived from the OS
+    // foreground with the same mix.
+    lines.push('--separator: color-mix(in srgb, var(--ink) 22.3%, white);');
+  }
+  lines.push(
     '--divider: color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent);',
   );
 
-  const label = `${scheme.name ? `: ${scheme.name}` : ''} (${
-    scheme.isDark ? 'dark' : 'light'
-  })`;
-  return `/* OS color scheme${label} */\n${selector} {\n  ${lines.join('\n  ')}\n}\n`;
+  return `${header}\n${fontBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n`;
 };
-
-/** Whether this CSS-theme selection owns the surfaces (default theme only). */
-const isDefaultSurfaceRef = (ref: CustomThemeRef): boolean =>
-  ref.kind === 'builtin' && ref.id === 'default';
 
 /** Material palette colors derived from the OS payload (accent-driven). */
 const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
@@ -116,85 +237,129 @@ const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
  *
  * Responsibilities:
  * - Receive `IPC.OS_COLOR_SCHEME_CHANGED` pushes (buffered by preload).
- * - When the active work context's theme is at its defaults (gate provided
- *   by `WorkContextService.isThemeAtDefaults$`) and the user has not picked
- *   an explicit CSS theme, apply the OS surfaces via a body-scoped
- *   stylesheet and expose the OS accent as a `paletteOverride$` that
- *   `GlobalThemeService` feeds into the Material palette.
+ * - While the user's "Match system theme" toggle is on (and a palette is
+ *   available), apply the OS surfaces via a body-scoped stylesheet, expose
+ *   the OS accent as a `paletteOverride$` that `GlobalThemeService` feeds
+ *   into the Material palette — overriding both work-context colors and
+ *   explicitly picked custom themes — and publish the palette's isDark as an
+ *   `isDarkModeOverride$` the app's dark/light mode follows while on.
+ * - Suspend the picked theme's stylesheet while matching (via
+ *   CustomThemeService; the selection itself stays untouched) so its tokens
+ *   cannot win underneath the OS sheet.
+ * - While the toggle is off, apply nothing: picked themes and context colors
+ *   win, unconditionally.
  * - Expose `appliedSchemeName` for the theme picker's moment-of-relevance
  *   note.
  *
  * Deliberately inert on the web/mobile: without Electron the payload stream
- * stays empty. No persisted fields, no NgRx state.
+ * stays empty. The toggle is device-local localStorage, never synced; no
+ * persisted fields, no NgRx state.
  */
 @Injectable({ providedIn: 'root' })
 export class SystemColorSchemeService {
   private _document = inject<Document>(DOCUMENT);
-  private _customThemeService = inject(CustomThemeService);
   private _isElectron = inject(IS_ELECTRON_TOKEN);
   private _environmentInjector = inject(EnvironmentInjector);
-  private _destroyRef = inject(DestroyRef);
+  private _customThemeService = inject(CustomThemeService);
 
   private _hasInitialized = false;
-  private readonly _themeDefaults = signal(false);
   private readonly _osScheme = signal<OsColorScheme | null>(null);
   private readonly _paletteOverride = new BehaviorSubject<OsPaletteOverride | null>(null);
+  private readonly _isDarkModeOverride = new BehaviorSubject<boolean | null>(null);
+
+  /**
+   * The stored "Match system theme" preference. Persisted in localStorage
+   * like `darkMode` (global-theme.service.ts), never synced. Not the gate:
+   * user-facing behavior follows the *effective* value below, so a stored ON
+   * without a palette never locks the toggle away or applies anything.
+   */
+  private readonly _matchSystemTheme = signal<boolean>(
+    localStorage.getItem(LS.IS_MATCH_SYSTEM_THEME) === 'true',
+  );
+
+  /** The stored "Match system theme" preference (device-local). */
+  readonly matchSystemThemePref: Signal<boolean> = this._matchSystemTheme.asReadonly();
+
+  /**
+   * Whether the OS palette currently wins everywhere: the stored preference
+   * AND a palette actually available. Everything user-facing gates on this —
+   * stylesheet application, the dark/light override, the picker disabling
+   * and required-mode suspension — so the toggle stays reachable whenever
+   * the preference is ON, even after a restart without a palette.
+   */
+  readonly isMatchSystemTheme: Signal<boolean> = computed(
+    () => this._matchSystemTheme() && !!this._osScheme(),
+  );
 
   /** The OS color scheme payload; null while unavailable. */
   readonly osScheme: Signal<OsColorScheme | null> = this._osScheme.asReadonly();
 
   /**
-   * Display name for the theme picker note; null while the OS scheme is not
-   * actively applied (no payload, context colors customized, or an explicit
-   * CSS theme is active).
+   * Display name for the theme picker's moment-of-relevance note; null while
+   * nothing is applied.
    */
   readonly appliedSchemeName = computed<string | null>(() => {
+    if (!this.isMatchSystemTheme()) return null;
     const os = this._osScheme();
-    if (
-      !os ||
-      !this._themeDefaults() ||
-      !isDefaultSurfaceRef(this._customThemeService.activeRef())
-    ) {
-      return null;
-    }
-    return os.name ?? 'System';
+    return os ? (os.name ?? 'System') : null;
   });
+
+  /**
+   * Dark/light mode the app should follow while the OS palette wins: the
+   * palette's isDark, or null when matching is off (the user's own darkMode
+   * preference resumes control unchanged — the override never mutates it).
+   */
+  readonly isDarkModeOverride$: Observable<boolean | null> =
+    this._isDarkModeOverride.asObservable();
 
   /** Palette colors the OS scheme overrides; null when none apply. */
   readonly paletteOverride$: Observable<OsPaletteOverride | null> =
     this._paletteOverride.asObservable();
 
-  init({ themeDefaults$ }: { themeDefaults$: Observable<boolean> }): void {
+  init(): void {
     if (this._hasInitialized) {
       return;
     }
     this._hasInitialized = true;
 
-    themeDefaults$
-      .pipe(takeUntilDestroyed(this._destroyRef))
-      .subscribe((atDefaults) => this._themeDefaults.set(atDefaults));
-
     this._loadFromElectron();
 
     runInInjectionContext(this._environmentInjector, () => {
-      // Single reactive pass: applies/removes the OS surface stylesheet and
-      // publishes the palette override. Inputs: the OS payload, the
-      // work-context defaults gate, and the picker's theme choice (the
-      // applied-version counter is touched because it commits after
-      // activeRef, so a picker change always retriggers).
+      // Single reactive pass: applies/removes the OS surface stylesheet,
+      // suspends the picked theme's stylesheet while matching, and publishes
+      // the palette + dark/light overrides. Inputs: the OS payload and the
+      // "Match system theme" preference — the only two things that can flip
+      // the effective gate.
       effect(() => {
         const os = this._osScheme();
-        const atDefaults = this._themeDefaults();
-        const ref = this._customThemeService.activeRef();
-        this._customThemeService.appliedThemeVersion();
-        const gate = !!os && atDefaults && isDefaultSurfaceRef(ref);
+        const gate = !!os && this._matchSystemTheme();
         const css = gate && os ? buildSystemSchemeCss(os) : null;
         untracked(() => {
           this._applyStylesheet(css);
+          // While the OS palette wins, the picked theme's stylesheet is
+          // suspended (not unselected — the preference stays in
+          // CustomThemeService); it is restored when matching turns off.
+          this._customThemeService.setStylesheetSuspended(gate);
           this._paletteOverride.next(gate && os ? toPaletteOverride(os) : null);
+          this._isDarkModeOverride.next(gate && os ? os.isDark : null);
         });
       });
+
+      // Persist the toggle; guarded like CustomThemeService's LS writes so a
+      // privacy/quota failure keeps the in-memory state usable for the session.
+      effect(() => {
+        const on = this._matchSystemTheme();
+        try {
+          localStorage.setItem(LS.IS_MATCH_SYSTEM_THEME, on ? 'true' : 'false');
+        } catch {
+          Log.err({ reason: 'match-system-theme-persistence-failed' });
+        }
+      });
     });
+  }
+
+  setMatchSystemTheme(on: boolean): void {
+    this._matchSystemTheme.set(on);
   }
 
   private _loadFromElectron(): void {

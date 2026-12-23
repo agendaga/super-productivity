@@ -30,10 +30,7 @@ import {
 import { TODAY_TAG } from '../tag/tag.const';
 import { Tag } from '../tag/tag.model';
 import { DEFAULT_TAG_COLOR } from './work-context.const';
-import {
-  getDefaultWorkContextTheme,
-  isWorkContextThemeAtDefaults,
-} from './work-context-default-theme.util';
+import { getDefaultWorkContextTheme } from './work-context-default-theme.util';
 import { TagService } from '../tag/tag.service';
 import { ArchiveTask, Task, TaskWithSubTasks } from '../tasks/task.model';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- grandfathered feature-boundary debt (#8299)
@@ -295,16 +292,6 @@ export class WorkContextService {
   currentTheme$: Observable<WorkContextThemeCfg> = this.activeWorkContext$.pipe(
     map(resolveContextTheme),
     distinctUntilChanged<WorkContextThemeCfg>(isShallowEqual),
-  );
-
-  /**
-   * Whether the active context's theme is entirely at its built-in defaults —
-   * the gate for following the OS color scheme (system-color-scheme.service):
-   * explicit user colors always win, defaults defer to the OS.
-   */
-  isThemeAtDefaults$: Observable<boolean> = this.currentTheme$.pipe(
-    map(isWorkContextThemeAtDefaults),
-    distinctUntilChanged(),
   );
 
   advancedCfg$: Observable<WorkContextAdvancedCfg> = this.activeWorkContext$.pipe(

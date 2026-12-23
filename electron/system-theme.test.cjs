@@ -48,7 +48,7 @@ test('parsePortalReadOneOutput: garbage returns null', () => {
 
 // --- colors.toml parsing -----------------------------------------------------
 
-// Real omarchy canonical sample (docs/theming.md, Tokyo Night).
+// Real omarchy canonical sample (omarchy theming docs, Tokyo Night).
 const TOKYO_NIGHT = `mode = "dark"
 
 accent = "#7aa2f7"

@@ -1,19 +1,7 @@
 import { DOCUMENT } from '@angular/common';
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject } from 'rxjs';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
-import { WorkContextThemeCfg } from '../../features/work-context/work-context.model';
-import {
-  DEFAULT_PROJECT_COLOR,
-  DEFAULT_TAG_COLOR,
-  DEFAULT_TODAY_TAG_COLOR,
-  WORK_CONTEXT_DEFAULT_THEME,
-} from '../../features/work-context/work-context.const';
-import { TODAY_TAG } from '../../features/tag/tag.const';
-import { DEFAULT_PROJECT } from '../../features/project/project.const';
-import { isWorkContextThemeAtDefaults } from '../../features/work-context/work-context-default-theme.util';
-import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
+import { LS } from '../persistence/storage-keys.const';
 import {
   buildSystemSchemeCss,
   SYSTEM_SCHEME_STYLESHEET_ID,
@@ -47,104 +35,45 @@ describe('parseOsColorSchemePayload', () => {
   });
 });
 
-describe('isWorkContextThemeAtDefaults', () => {
-  it('accepts the Today tag default theme', () => {
-    expect(isWorkContextThemeAtDefaults(TODAY_TAG.theme)).toBeTrue();
-  });
-
-  it('accepts the default project and tag themes', () => {
-    expect(isWorkContextThemeAtDefaults(DEFAULT_PROJECT.theme)).toBeTrue();
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        primary: DEFAULT_TAG_COLOR,
-      }),
-    ).toBeTrue();
-  });
-
-  it('rejects a customized primary color', () => {
-    expect(
-      isWorkContextThemeAtDefaults({ ...WORK_CONTEXT_DEFAULT_THEME, primary: '#123456' }),
-    ).toBeFalse();
-  });
-
-  it('rejects a customized accent or warn color', () => {
-    expect(
-      isWorkContextThemeAtDefaults({ ...WORK_CONTEXT_DEFAULT_THEME, accent: '#123456' }),
-    ).toBeFalse();
-    expect(
-      isWorkContextThemeAtDefaults({ ...WORK_CONTEXT_DEFAULT_THEME, warn: '#123456' }),
-    ).toBeFalse();
-  });
-
-  it('rejects rgb() notation that is not a default color', () => {
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        primary: 'rgb(20, 30, 40)',
-      }),
-    ).toBeFalse();
-  });
-
-  it('rejects non-auto-contrast themes', () => {
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        isAutoContrast: false,
-      }),
-    ).toBeFalse();
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        isAutoContrast: undefined,
-      }),
-    ).toBeFalse();
-  });
-
-  it('rejects themes with a background image', () => {
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        backgroundImageDark: 'assets/bg/some.jpg',
-      }),
-    ).toBeFalse();
-    expect(
-      isWorkContextThemeAtDefaults({
-        ...WORK_CONTEXT_DEFAULT_THEME,
-        backgroundImageLight: '',
-      }),
-    ).toBeTrue();
-  });
-
-  it('rejects undefined/missing themes and colors', () => {
-    expect(isWorkContextThemeAtDefaults(undefined)).toBeFalse();
-    expect(isWorkContextThemeAtDefaults({} as WorkContextThemeCfg)).toBeFalse();
-  });
-
-  it('the shipped default colors are covered by the predicate', () => {
-    expect(DEFAULT_PROJECT_COLOR).toBe('#29a1aa');
-    expect(DEFAULT_TAG_COLOR).toBe('#a05db1');
-    expect(DEFAULT_TODAY_TAG_COLOR).toBe('#6495ED');
-  });
-});
-
 describe('buildSystemSchemeCss', () => {
-  it('emits only the mode block matching the scheme', () => {
+  it('emits the mode block matching the scheme', () => {
     const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
     expect(darkCss).toContain('body.isDarkTheme');
-    expect(darkCss).not.toMatch(/^body \{/m);
     expect(darkCss).toContain(`--surface-1: #1e1e2e;`);
     expect(darkCss).toContain(`--ink: #cdd6f4;`);
     expect(darkCss).toContain('--ink-on-channel: 255, 255, 255;');
 
     const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
-    expect(lightCss).toMatch(/^body \{/m);
-    expect(lightCss).not.toContain('body.isDarkTheme');
     expect(lightCss).toContain('--ink-on-channel: 0, 0, 0;');
+    expect(lightCss).not.toContain('isDarkTheme');
   });
 
-  it('returns null for a payload with no mappable colors', () => {
-    expect(buildSystemSchemeCss({ isDark: true, accent: '#cba6f7' })).toBeNull();
+  it('emits only the font block for an accent-only payload (matching still applies)', () => {
+    const css = buildSystemSchemeCss({ isDark: true, accent: '#cba6f7' })!;
+    expect(css).toContain('--font-primary-stack: system-ui, sans-serif;');
+    expect(css).not.toContain('--surface-1:');
+    expect(css).not.toContain('--ink:');
+    expect(css).not.toContain('isDarkTheme');
+  });
+
+  it('matches the base separator and ink-muted literals per mode', () => {
+    const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
+    // base literal rgba(255,255,255,0.1) / rgba(235,235,235,0.65)
+    expect(darkCss).toContain(
+      '--separator: color-mix(in srgb, rgb(var(--ink-on-channel)) 10%, transparent);',
+    );
+    expect(darkCss).toContain(
+      '--ink-muted: color-mix(in srgb, var(--ink) 65%, transparent);',
+    );
+
+    const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
+    // base literals: opaque #d0d0d0 / rgba(44,44,44,0.66)
+    expect(lightCss).toContain(
+      '--separator: color-mix(in srgb, var(--ink) 22.3%, white);',
+    );
+    expect(lightCss).toContain(
+      '--ink-muted: color-mix(in srgb, var(--ink) 66%, transparent);',
+    );
   });
 
   it('names the theme in the header comment', () => {
@@ -152,14 +81,55 @@ describe('buildSystemSchemeCss', () => {
       '/* OS color scheme: Mocha (dark) */',
     );
   });
+
+  it('derives the ink-family literal tokens from the omarchy foreground', () => {
+    const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
+    // base literal rgba(235,235,235,0.8) — feeds --sidenav-text
+    expect(darkCss).toContain(
+      '--text-color-less-intense: color-mix(in srgb, #cdd6f4 80%, transparent);',
+    );
+    // base literals rgb(245,245,245) / #eeeeee sit 60% / 32% of the
+    // ink→white gap above the dark ink
+    expect(darkCss).toContain(
+      '--text-color-more-intense: color-mix(in srgb, #cdd6f4 40%, white);',
+    );
+    expect(darkCss).toContain(
+      '--standard-note-fg: color-mix(in srgb, #cdd6f4 68%, white);',
+    );
+
+    const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
+    // base literal rgba(44,44,44,0.9)
+    expect(lightCss).toContain(
+      '--text-color-less-intense: color-mix(in srgb, #cdd6f4 90%, transparent);',
+    );
+    // light base values are var()-derived; the dark-only literals stay out
+    expect(lightCss).not.toContain('--text-color-more-intense:');
+    expect(lightCss).not.toContain('--standard-note-fg:');
+  });
+
+  it('overrides the Material text/outlined button label tokens from the foreground', () => {
+    for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
+      const css = buildSystemSchemeCss(scheme)!;
+      expect(css).toContain('--mat-button-text-label-text-color: #cdd6f4;');
+      expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
+    }
+  });
+
+  it('sets the OS font stack and the Material typography font tokens', () => {
+    for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
+      const css = buildSystemSchemeCss(scheme)!;
+      expect(css).toContain('--font-primary-stack: system-ui, sans-serif;');
+      expect(css).toContain('--mat-button-text-label-text-font: system-ui, sans-serif;');
+      expect(css).toContain(
+        '--mat-form-field-container-text-font: system-ui, sans-serif;',
+      );
+    }
+  });
 });
 
 describe('SystemColorSchemeService', () => {
   let eaListeners: ((payload: unknown) => void)[];
   let storedPayload: unknown;
-  let activeRef: ReturnType<typeof signal<CustomThemeRef>>;
-  let appliedVersion: ReturnType<typeof signal<number>>;
-  let themeDefaults: BehaviorSubject<boolean>;
 
   const setEa = (ea: TestEa | null): void => {
     (window as unknown as { ea: unknown }).ea = ea;
@@ -167,21 +137,17 @@ describe('SystemColorSchemeService', () => {
 
   const buildService = (): SystemColorSchemeService => {
     TestBed.configureTestingModule({
-      providers: [
-        { provide: IS_ELECTRON_TOKEN, useValue: true },
-        {
-          provide: CustomThemeService,
-          useValue: {
-            activeRef: activeRef.asReadonly(),
-            appliedThemeVersion: appliedVersion.asReadonly(),
-          },
-        },
-      ],
+      providers: [{ provide: IS_ELECTRON_TOKEN, useValue: true }],
     });
     const service = TestBed.inject(SystemColorSchemeService);
-    service.init({ themeDefaults$: themeDefaults });
+    service.init();
     TestBed.flushEffects();
     return service;
+  };
+
+  const enableMatch = (service: SystemColorSchemeService): void => {
+    service.setMatchSystemTheme(true);
+    TestBed.flushEffects();
   };
 
   const pushScheme = (payload: unknown): void => {
@@ -195,9 +161,10 @@ describe('SystemColorSchemeService', () => {
   beforeEach(() => {
     eaListeners = [];
     storedPayload = null;
-    activeRef = signal<CustomThemeRef>({ kind: 'builtin', id: 'default' });
-    appliedVersion = signal(0);
-    themeDefaults = new BehaviorSubject<boolean>(true);
+    localStorage.removeItem(LS.IS_MATCH_SYSTEM_THEME);
+    localStorage.removeItem(LS.CUSTOM_THEME);
+    document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+    document.getElementById('custom-theme-stylesheet')?.remove();
     setEa({
       getOsColorScheme: () => storedPayload,
       onOsColorSchemeChanged: (listener: (payload: unknown) => void) => {
@@ -209,23 +176,30 @@ describe('SystemColorSchemeService', () => {
 
   afterEach(() => {
     setEa(null);
+    localStorage.removeItem(LS.IS_MATCH_SYSTEM_THEME);
+    localStorage.removeItem(LS.CUSTOM_THEME);
     document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+    document.getElementById('custom-theme-stylesheet')?.remove();
     TestBed.resetTestingModule();
   });
 
-  it('stays inert while no scheme has arrived', () => {
-    const overrides: unknown[] = [];
+  it('applies nothing while the toggle is off, even with a palette and default colors', () => {
+    let latest: unknown;
     const service = buildService();
-    service.paletteOverride$.subscribe((o) => overrides.push(o));
+    service.paletteOverride$.subscribe((o) => (latest = o));
+
+    pushScheme(DARK_SCHEME);
+
     expect(styleEl()).toBeNull();
     expect(service.appliedSchemeName()).toBeNull();
-    expect(overrides).toEqual([null]);
+    expect(latest).toBeNull();
   });
 
-  it('applies the OS surfaces and palette override when the gate holds', () => {
-    const overrides: unknown[] = [];
+  it('applies the OS surfaces and palette override once the toggle is on', () => {
+    let latest: unknown;
     const service = buildService();
-    service.paletteOverride$.subscribe((o) => overrides.push(o));
+    service.paletteOverride$.subscribe((o) => (latest = o));
+    enableMatch(service);
 
     pushScheme(DARK_SCHEME);
 
@@ -233,46 +207,117 @@ describe('SystemColorSchemeService', () => {
     expect(style).not.toBeNull();
     expect(style?.textContent).toContain('--surface-1: #1e1e2e;');
     expect(service.appliedSchemeName()).toBe('Mocha');
-    expect(overrides).toEqual([
-      null,
-      { primary: '#cba6f7', accent: '#cba6f7', warn: '#f38ba8' },
-    ]);
+    expect(latest).toEqual({ primary: '#cba6f7', accent: '#cba6f7', warn: '#f38ba8' });
   });
 
-  it('removes the stylesheet and override when the context theme is customized', () => {
+  it('suspends a conflicting custom stylesheet while on and restores it when off', () => {
+    // A picked theme whose stylesheet sets the same tokens the OS sheet sets
+    // (e.g. `cybr.css` --bg/--card-bg): while matching, it must not win.
+    localStorage.setItem(LS.CUSTOM_THEME, 'builtin:cybr');
+    const customEl = document.createElement('style');
+    customEl.id = 'custom-theme-stylesheet';
+    customEl.textContent = ':root { --bg: #0f0f1b; }';
+    document.head.appendChild(customEl);
+
     const service = buildService();
+    enableMatch(service);
+    pushScheme(DARK_SCHEME);
+
+    const style = styleEl();
+    expect(style).not.toBeNull();
+    expect(style?.textContent).toContain('--surface-1: #1e1e2e;');
+    // Suspended, not unapplied: the selection stays in CustomThemeService.
+    expect(customEl.getAttribute('media')).toBe('not all');
+    expect(localStorage.getItem(LS.CUSTOM_THEME)).toBe('builtin:cybr');
+
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+
+    expect(styleEl()).toBeNull();
+    expect(customEl.hasAttribute('media')).toBeFalse();
+  });
+
+  it('stays inert when the stored preference is on but no palette exists', () => {
+    // Persisted ON + palette missing (restart after the theme dir vanished):
+    // nothing applies, the effective gate is off and the preference stays
+    // reachable for the UI to render the toggle.
+    localStorage.setItem(LS.IS_MATCH_SYSTEM_THEME, 'true');
+    storedPayload = null;
+    let latest: unknown;
+    const service = buildService();
+    service.paletteOverride$.subscribe((o) => (latest = o));
+
+    expect(service.matchSystemThemePref()).toBeTrue();
+    expect(service.isMatchSystemTheme()).toBeFalse();
+    expect(styleEl()).toBeNull();
+    expect(service.appliedSchemeName()).toBeNull();
+    expect(latest).toBeNull();
+
+    // A palette arriving later still turns matching on without another set.
+    pushScheme(DARK_SCHEME);
+    expect(service.isMatchSystemTheme()).toBeTrue();
+    expect(styleEl()).not.toBeNull();
+  });
+
+  it('publishes the palette isDark as the dark/light override while on', () => {
+    let override: boolean | null = null;
+    const service = buildService();
+    service.isDarkModeOverride$.subscribe((o) => (override = o));
+    enableMatch(service);
+    pushScheme(DARK_SCHEME);
+    expect(override).toBeTrue();
+
+    // Omarchy theme flips light: the app's effective mode follows, live.
+    pushScheme({ ...DARK_SCHEME, isDark: false, background: '#f8f8f7', name: 'Light' });
+    expect(override).toBeFalse();
+
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+    expect(override).toBeNull();
+  });
+
+  it('removes the stylesheet and override when the toggle goes back off', () => {
+    let latest: unknown;
+    const service = buildService();
+    service.paletteOverride$.subscribe((o) => (latest = o));
+    enableMatch(service);
     pushScheme(DARK_SCHEME);
     expect(styleEl()).not.toBeNull();
+    expect(latest).toEqual({ primary: '#cba6f7', accent: '#cba6f7', warn: '#f38ba8' });
 
-    themeDefaults.next(false);
+    service.setMatchSystemTheme(false);
     TestBed.flushEffects();
 
     expect(styleEl()).toBeNull();
     expect(service.appliedSchemeName()).toBeNull();
+    expect(latest).toBeNull();
   });
 
-  it('defers to an explicitly picked CSS theme', () => {
+  it('persists the toggle to localStorage (guarded like darkMode)', () => {
     const service = buildService();
-    pushScheme(DARK_SCHEME);
-    expect(styleEl()).not.toBeNull();
 
-    activeRef.set({ kind: 'user', id: 'my-theme' });
-    appliedVersion.update((v) => v + 1);
+    service.setMatchSystemTheme(true);
     TestBed.flushEffects();
+    expect(localStorage.getItem(LS.IS_MATCH_SYSTEM_THEME)).toBe('true');
 
-    expect(styleEl()).toBeNull();
-    expect(service.appliedSchemeName()).toBeNull();
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+    expect(localStorage.getItem(LS.IS_MATCH_SYSTEM_THEME)).toBe('false');
   });
 
-  it('replays the buffered payload from preload on init', () => {
+  it('reads the persisted toggle on startup and applies without another set', () => {
+    localStorage.setItem(LS.IS_MATCH_SYSTEM_THEME, 'true');
     storedPayload = DARK_SCHEME;
     const service = buildService();
+    expect(service.matchSystemThemePref()).toBeTrue();
+    expect(service.isMatchSystemTheme()).toBeTrue();
     expect(styleEl()).not.toBeNull();
     expect(service.appliedSchemeName()).toBe('Mocha');
   });
 
   it('ignores inert isDark-only pushes and keeps the last good palette', () => {
     const service = buildService();
+    enableMatch(service);
     pushScheme(DARK_SCHEME);
     expect(styleEl()).not.toBeNull();
 
@@ -283,6 +328,7 @@ describe('SystemColorSchemeService', () => {
 
   it('updates in place when the omarchy theme changes', () => {
     const service = buildService();
+    enableMatch(service);
     pushScheme(DARK_SCHEME);
     pushScheme({ ...DARK_SCHEME, isDark: false, background: '#f8f8f7', name: 'Light' });
 

@@ -233,23 +233,42 @@ export class GlobalThemeService {
     (localStorage.getItem(LS.DARK_MODE) as DarkModeCfg) || 'system',
   );
 
-  private _isDarkThemeObs$: Observable<boolean> = toObservable(this.darkMode).pipe(
-    switchMap((darkMode) => {
-      switch (darkMode) {
-        case 'dark':
-          return of(true);
-        case 'light':
-          return of(false);
-        default:
-          const darkModePreference = window.matchMedia('(prefers-color-scheme: dark)');
-          return fromEvent(darkModePreference, 'change').pipe(
-            map((e: any) => e.matches),
-            startWith(darkModePreference.matches),
-          );
-      }
-    }),
-    distinctUntilChanged(),
-  );
+  private _buildIsDarkThemeObs$(): Observable<boolean> {
+    // The user's dark/light preference, resolved against the OS setting.
+    const userIsDark$ = toObservable(this.darkMode).pipe(
+      switchMap((darkMode) => {
+        switch (darkMode) {
+          case 'dark':
+            return of(true);
+          case 'light':
+            return of(false);
+          default:
+            const darkModePreference = window.matchMedia('(prefers-color-scheme: dark)');
+            return fromEvent(darkModePreference, 'change').pipe(
+              map((e: any) => e.matches),
+              startWith(darkModePreference.matches),
+            );
+        }
+      }),
+      distinctUntilChanged(),
+    );
+    return combineLatest([
+      userIsDark$,
+      // While "Match system theme" is on, the app's effective dark/light mode
+      // follows the OS palette's isDark — that is what matching means. The
+      // override is layered on top of the user's preference without mutating
+      // the `darkMode` signal or its persisted value, so turning matching off
+      // resumes the user's preference (and any required-mode re-pin)
+      // unchanged. Status-bar/navigation-bar followers read `isDarkTheme`
+      // below and simply follow the resolved mode.
+      this._systemColorSchemeService.isDarkModeOverride$,
+    ]).pipe(
+      map(([userIsDark, override]) => override ?? userIsDark),
+      distinctUntilChanged(),
+    );
+  }
+
+  private _isDarkThemeObs$: Observable<boolean> = this._buildIsDarkThemeObs$();
 
   isDarkTheme = toSignal(this._isDarkThemeObs$, { initialValue: false });
 
@@ -306,11 +325,9 @@ export class GlobalThemeService {
       this._setBackgroundTint(true);
       this._initIcons();
       this._initRequiredThemeMode();
-      // OS color-scheme following (Electron): gate on the work context's
-      // theme being at its defaults; the service stays inert elsewhere.
-      this._systemColorSchemeService.init({
-        themeDefaults$: this._workContextService.isThemeAtDefaults$,
-      });
+      // OS color-scheme following (Electron): gated solely by the user's
+      // "Match system theme" toggle inside SystemColorSchemeService.
+      this._systemColorSchemeService.init();
       this._initHandlersForInitialBodyClasses();
       this._initThemeWatchers();
 
@@ -330,6 +347,13 @@ export class GlobalThemeService {
 
   private _initRequiredThemeMode(): void {
     const enforceActiveThemeMode = (): void => {
+      // While "Match system theme" is *effectively* on (preference AND a
+      // palette available), the picked theme's required mode is ignored
+      // entirely and the OS palette's isDark drives the mode via the
+      // `_isDarkThemeObs$` override — this enforcement must not fight it, so
+      // it steps aside. Toggling back off re-runs this and re-pins darkMode
+      // via the existing stream.
+      if (this._systemColorSchemeService.isMatchSystemTheme()) return;
       const requiredMode = getRequiredThemeMode(this._customThemeService.activeRef());
       if (requiredMode && this.darkMode() !== requiredMode) {
         this.darkMode.set(requiredMode);
@@ -343,10 +367,10 @@ export class GlobalThemeService {
   }
 
   private _setColorTheme(theme: WorkContextThemeCfg): void {
-    // When the OS color scheme applies (work-context theme at its defaults,
-    // no explicit CSS theme picked), the theme already arrives with the OS
-    // accent merged into primary/accent/warn by _initThemeWatchers — surfaces
-    // travel separately, through SystemColorSchemeService's stylesheet.
+    // When the OS color scheme applies ("Match system theme" on), the theme
+    // already arrives with the OS accent merged into primary/accent/warn by
+    // _initThemeWatchers — surfaces travel separately, through
+    // SystemColorSchemeService's stylesheet.
     this._materialCssVarsService.setAutoContrastEnabled(!!theme.isAutoContrast);
     this._setBackgroundTint(!!theme.isDisableBackgroundTint);
 
@@ -443,9 +467,9 @@ export class GlobalThemeService {
   }
 
   private _initThemeWatchers(): void {
-    // Work-context colors, overlaid by the OS color scheme while the
-    // context's theme is at its defaults (paletteOverride$ emits null
-    // otherwise, so this reduces to the plain context theme).
+    // Work-context colors, overlaid by the OS color scheme while "Match
+    // system theme" is on (paletteOverride$ emits null otherwise, so this
+    // reduces to the plain context theme).
     combineLatest([
       this._workContextService.currentTheme$,
       this._systemColorSchemeService.paletteOverride$,

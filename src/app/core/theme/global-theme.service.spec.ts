@@ -1,6 +1,6 @@
 import { EnvironmentInjector, signal, Signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, of } from 'rxjs';
+import { BehaviorSubject, Observable } from 'rxjs';
 import { type WorkContextThemeCfg } from '../../features/work-context/work-context.model';
 import {
   GlobalThemeService,
@@ -16,8 +16,10 @@ interface GlobalThemeInitHarness {
   _hasInitialized: boolean;
   _environmentInjector: EnvironmentInjector;
   _customThemeService: { activeRef: Signal<CustomThemeRef> };
-  _systemColorSchemeService: { init(args: unknown): void };
-  _workContextService: { isThemeAtDefaults$: Observable<boolean> };
+  _systemColorSchemeService: {
+    init(): void;
+    isMatchSystemTheme(): boolean;
+  };
   _setBackgroundTint(value: boolean): void;
   _initIcons(): void;
   _initHandlersForInitialBodyClasses(): void;
@@ -80,8 +82,10 @@ describe('GlobalThemeService fixed-mode initialization', () => {
       service._hasInitialized = false;
       service._environmentInjector = TestBed.inject(EnvironmentInjector);
       service._customThemeService = { activeRef: activeRef.asReadonly() };
-      service._systemColorSchemeService = { init: (): void => undefined };
-      service._workContextService = { isThemeAtDefaults$: of(false) };
+      service._systemColorSchemeService = {
+        init: (): void => undefined,
+        isMatchSystemTheme: (): boolean => false,
+      };
       service._setBackgroundTint = (): void => undefined;
       service._initIcons = (): void => undefined;
       service._initHandlersForInitialBodyClasses = (): void => undefined;
@@ -92,6 +96,72 @@ describe('GlobalThemeService fixed-mode initialization', () => {
       expect(service.darkMode()).toBe(testCase.expected);
     });
   }
+
+  it('ignores required-mode pinning while match-system-theme is on', () => {
+    const activeRef = signal<CustomThemeRef>({ kind: 'builtin', id: 'arc' });
+    const service = Object.create(GlobalThemeService.prototype) as GlobalThemeInitHarness;
+    service.darkMode = signal<'system' | 'dark' | 'light'>('light');
+    service._hasInitialized = false;
+    service._environmentInjector = TestBed.inject(EnvironmentInjector);
+    service._customThemeService = { activeRef: activeRef.asReadonly() };
+    service._systemColorSchemeService = {
+      init: (): void => undefined,
+      isMatchSystemTheme: (): boolean => true,
+    };
+    service._setBackgroundTint = (): void => undefined;
+    service._initIcons = (): void => undefined;
+    service._initHandlersForInitialBodyClasses = (): void => undefined;
+    service._initThemeWatchers = (): void => undefined;
+
+    service.init();
+
+    expect(service.darkMode()).toBe('light');
+  });
+});
+
+describe('GlobalThemeService mode-follows-palette override', () => {
+  interface IsDarkPipelineHarness {
+    darkMode: WritableSignal<'system' | 'dark' | 'light'>;
+    _systemColorSchemeService: { isDarkModeOverride$: Observable<boolean | null> };
+    _buildIsDarkThemeObs$(): Observable<boolean>;
+  }
+
+  beforeEach(() => TestBed.configureTestingModule({}));
+
+  it('follows the palette isDark while matching and restores the user preference on off', () => {
+    const override$ = new BehaviorSubject<boolean | null>(null);
+    const service = Object.create(GlobalThemeService.prototype) as IsDarkPipelineHarness;
+    service.darkMode = signal<'system' | 'dark' | 'light'>('light');
+    service._systemColorSchemeService = { isDarkModeOverride$: override$ };
+
+    let obs!: Observable<boolean>;
+    TestBed.runInInjectionContext(() => {
+      obs = service._buildIsDarkThemeObs$();
+    });
+    const values: boolean[] = [];
+    obs.subscribe((v) => values.push(v));
+    // The user-preference side emits through a scheduled effect.
+    TestBed.flushEffects();
+    expect(values).toEqual([false]);
+
+    // Matching turns ON with a dark palette: the mode follows the palette.
+    override$.next(true);
+    expect(values).toEqual([false, true]);
+
+    // The stored preference changes while ON (dark-mode toggle stays
+    // usable): it updates the preference, the override still masks it.
+    service.darkMode.set('dark');
+    TestBed.flushEffects();
+    expect(values).toEqual([false, true]);
+
+    // The omarchy theme flips light while ON.
+    override$.next(false);
+    expect(values).toEqual([false, true, false]);
+
+    // Matching turns OFF: the user's own preference resumes unchanged.
+    override$.next(null);
+    expect(values).toEqual([false, true, false, true]);
+  });
 });
 
 describe('resolveBackground()', () => {
