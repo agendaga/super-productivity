@@ -837,27 +837,16 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
 
   toggleTaskDone(): void {
     window.clearTimeout(this._doneAnimationTimeout);
-    const taskId = this.task().id;
-    if (!this.task().isDone) {
-      this._taskBlockingService.confirmCompleteAnd(
-        taskId,
-        () => {
-          this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-            taskId,
-            false,
-            (v) => this.showDoneAnimation.set(v),
-          );
-        },
-        this._destroyRef,
+    const { id, isDone } = this.task();
+    const toggle = (): void => {
+      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
+        id,
+        isDone,
+        (v) => this.showDoneAnimation.set(v),
       );
-      return;
-    }
-
-    this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-      taskId,
-      true,
-      (v) => this.showDoneAnimation.set(v),
-    );
+    };
+    if (isDone) toggle();
+    else this._taskBlockingService.confirmCompleteAnd(id, toggle, this._destroyRef);
   }
 
   openContextMenu(event?: TouchEvent | MouseEvent): void {
