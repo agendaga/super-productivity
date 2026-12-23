@@ -116,6 +116,10 @@ export enum LS {
   FOCUS_MODE_SESSION = 'FOCUS_MODE_SESSION',
 
   DARK_MODE = 'DARK_MODE',
+  // OS color-scheme following ("Match system theme" in the theme picker).
+  // Device-local, never synced: while on, the OS palette overrides all theme
+  // colors; while off, nothing OS-derived applies at all.
+  IS_MATCH_SYSTEM_THEME = 'SUP_IS_MATCH_SYSTEM_THEME',
   CUSTOM_THEME = 'CUSTOM_THEME',
 
   SELECTED_BOARD = 'SELECTED_BOARD',

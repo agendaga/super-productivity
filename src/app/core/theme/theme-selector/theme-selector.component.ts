@@ -17,6 +17,7 @@ import { MatSelect, MatSelectChange } from '@angular/material/select';
 import { MatOption } from '@angular/material/core';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatTooltip } from '@angular/material/tooltip';
+import { MatCheckbox, MatCheckboxChange } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
 import { GlobalThemeService } from '../global-theme.service';
 import { SystemColorSchemeService } from '../system-color-scheme.service';
@@ -59,6 +60,7 @@ const valueToRef = (value: string): CustomThemeRef => {
     MatFormField,
     MatLabel,
     MatTooltip,
+    MatCheckbox,
     TranslatePipe,
   ],
   template: `
@@ -72,7 +74,7 @@ const valueToRef = (value: string): CustomThemeRef => {
           name="darkMode"
           [attr.aria-label]="T.GCF.MISC.DARK_MODE_ARIA_LABEL | translate"
           [value]="globalThemeService.darkMode()"
-          [disabled]="activeRequiredMode() !== undefined"
+          [disabled]="activeRequiredMode() !== undefined && !isMatchSystemTheme()"
           [hideSingleSelectionIndicator]="true"
           (change)="updateDarkMode($event)"
         >
@@ -112,6 +114,20 @@ const valueToRef = (value: string): CustomThemeRef => {
         </mat-button-toggle-group>
       </div>
 
+      @if (isOsPaletteAvailable() || matchSystemThemePref()) {
+        <div class="match-system-theme">
+          <span class="setting-label">
+            {{ T.GCF.MISC.IS_MATCH_SYSTEM_THEME | translate }}
+          </span>
+          <mat-checkbox
+            class="match-system-toggle"
+            [checked]="matchSystemThemePref()"
+            [aria-label]="T.GCF.MISC.IS_MATCH_SYSTEM_THEME | translate"
+            (change)="toggleMatchSystemTheme($event)"
+          ></mat-checkbox>
+        </div>
+      }
+
       <div class="theme-select">
         <span class="setting-label">{{ T.GCF.MISC.THEME_EXPERIMENTAL | translate }}</span>
         <div class="theme-select__controls">
@@ -122,6 +138,7 @@ const valueToRef = (value: string): CustomThemeRef => {
             <mat-label>{{ T.GCF.MISC.THEME_SELECT_LABEL | translate }}</mat-label>
             <mat-select
               [value]="activeValue()"
+              [disabled]="isMatchSystemTheme()"
               (selectionChange)="updateCustomTheme($event)"
             >
               @for (theme of customThemeService.themes(); track optionValue(theme)) {
@@ -153,6 +170,7 @@ const valueToRef = (value: string): CustomThemeRef => {
             class="install-theme-btn"
             mat-stroked-button
             type="button"
+            [disabled]="isMatchSystemTheme()"
             [matTooltip]="T.GCF.MISC.THEME_INSTALL_TOOLTIP | translate"
             matTooltipPosition="above"
             (click)="openFilePicker()"
@@ -168,6 +186,14 @@ const valueToRef = (value: string): CustomThemeRef => {
             (change)="onFileSelected($event)"
           />
         </div>
+        @if (isMatchSystemTheme()) {
+          <p
+            class="theme-select-disabled-note"
+            role="note"
+          >
+            {{ T.GCF.MISC.THEME_SELECT_DISABLED_SYSTEM_MATCH | translate }}
+          </p>
+        }
       </div>
 
       @if (appliedOsSchemeName(); as osSchemeName) {
@@ -205,6 +231,7 @@ const valueToRef = (value: string): CustomThemeRef => {
 
       .dark-mode-select,
       .theme-select,
+      .match-system-theme,
       .wallpaper-select {
         display: grid;
         grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr);
@@ -363,6 +390,18 @@ const valueToRef = (value: string): CustomThemeRef => {
         opacity: var(--muted-alpha);
       }
 
+      /*
+       * Shown only while "Match system theme" disables the picker; spans both
+       * grid columns of the theme-select row (stacks naturally in the narrow
+       * container's flex fallback).
+       */
+      .theme-select-disabled-note {
+        grid-column: 1 / -1;
+        margin: 0;
+        font-size: var(--font-size-sm);
+        opacity: var(--muted-alpha);
+      }
+
       .remove-theme-btn {
         margin-inline-start: var(--s);
         flex: 0 0 auto;
@@ -378,6 +417,7 @@ const valueToRef = (value: string): CustomThemeRef => {
       @container (max-width: 400px) {
         .dark-mode-select,
         .theme-select,
+        .match-system-theme,
         .wallpaper-select {
           display: flex;
           flex-direction: column;
@@ -416,6 +456,25 @@ export class ThemeSelectorComponent {
     getRequiredThemeMode(this.customThemeService.activeRef()),
   );
 
+  /** The OS palette is only ever populated by Electron pushes, so this is
+   * both the Electron and the has-colors check; the toggle row also renders
+   * when the stored preference is ON without a palette (lockout escape). */
+  readonly isOsPaletteAvailable = computed(
+    () => !!this._systemColorSchemeService.osScheme(),
+  );
+
+  /**
+   * Whether the OS palette wins everywhere ("Match system theme" toggle,
+   * effective value): the stored preference AND a palette available. Gates
+   * the picker disabling and the helper note; while a restart left the
+   * preference ON without a palette, this is false so the picker stays
+   * usable and the checkbox remains reachable to turn it off.
+   */
+  readonly isMatchSystemTheme = this._systemColorSchemeService.isMatchSystemTheme;
+
+  /** The stored preference — what the checkbox reflects. */
+  readonly matchSystemThemePref = this._systemColorSchemeService.matchSystemThemePref;
+
   /** Shown only while the OS color scheme is actively applied (see service). */
   readonly appliedOsSchemeName = computed(() =>
     this._systemColorSchemeService.appliedSchemeName(),
@@ -425,8 +484,14 @@ export class ThemeSelectorComponent {
     return refToValue({ kind: theme.kind, id: theme.id });
   }
 
+  toggleMatchSystemTheme(change: MatCheckboxChange): void {
+    this._systemColorSchemeService.setMatchSystemTheme(change.checked);
+  }
+
   updateDarkMode(ev: MatButtonToggleChange): void {
-    if (!this.activeRequiredMode() && ev.value) {
+    // While the OS palette wins everywhere the picked theme's required mode
+    // is ignored, so the toggle stays fully usable.
+    if ((this.isMatchSystemTheme() || !this.activeRequiredMode()) && ev.value) {
       this.globalThemeService.darkMode.set(ev.value);
     }
   }
@@ -435,6 +500,11 @@ export class ThemeSelectorComponent {
     const ref = valueToRef(ev.value);
     const wasActivated = await this.customThemeService.setActiveTheme(ref);
     if (!wasActivated) return;
+
+    // The selection raced the toggle: a theme picked before "Match system
+    // theme" went on can finish loading after it. Re-check the effective
+    // gate — while matching, the picked theme's mode pinning must not fire.
+    if (this.isMatchSystemTheme()) return;
 
     if (ref.kind === 'builtin') {
       const theme = this.customThemeService

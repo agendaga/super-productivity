@@ -5,7 +5,7 @@ import { OsColorScheme } from './shared-with-frontend/os-color-scheme.model';
  * `~/.local/state/omarchy/current/theme/colors.toml` (Omarchy 4) or
  * `~/.config/omarchy/current/theme/colors.toml` (Omarchy 3).
  *
- * Schema (pinned against omarchy's `docs/theming.md`, quattro branch): flat
+ * Schema (pinned against omarchy's theming docs, quattro branch): flat
  * `key = "value"` lines with `#` comments and no tables in the canonical
  * file. Palette keys are grouped semantic-first — `accent`, `selection`,
  * `muted`, `background` (+ `dark_background`/`darker_background`/

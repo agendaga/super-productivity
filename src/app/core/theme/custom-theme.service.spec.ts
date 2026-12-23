@@ -359,6 +359,50 @@ describe('CustomThemeService', () => {
     );
   });
 
+  it('suspends the applied stylesheet without touching the selection', async () => {
+    storageMock.getTheme.and.resolveTo({
+      id: 'mine',
+      name: 'Mine',
+      css: ':root { --bg: #282a36; }',
+      uploadDate: 1,
+    });
+    localStorage.setItem(LS.CUSTOM_THEME, 'user:mine');
+    const service = buildService();
+    await service.setActiveTheme({ kind: 'user', id: 'mine' });
+    const el = document.getElementById(STYLESHEET_ID);
+    expect(el?.hasAttribute('media')).toBeFalse();
+
+    service.setStylesheetSuspended(true);
+    expect(el?.getAttribute('media')).toBe('not all');
+    // The preference is untouched — only the application is paused.
+    expect(localStorage.getItem(LS.CUSTOM_THEME)).toBe('user:mine');
+    expect(service.activeRef()).toEqual({ kind: 'user', id: 'mine' });
+
+    service.setStylesheetSuspended(false);
+    expect(el?.hasAttribute('media')).toBeFalse();
+  });
+
+  it('keeps a stylesheet applied while suspended suspended', async () => {
+    // "Match system theme" turns on while a selection is still loading: the
+    // swap completing afterwards must not surface the stylesheet.
+    const service = buildService();
+    service.setStylesheetSuspended(true);
+
+    storageMock.getTheme.and.resolveTo({
+      id: 'late',
+      name: 'Late',
+      css: ':root { --bg: #111; }',
+      uploadDate: 1,
+    });
+    await service.setActiveTheme({ kind: 'user', id: 'late' });
+
+    const el = document.getElementById(STYLESHEET_ID);
+    expect(el?.getAttribute('media')).toBe('not all');
+
+    service.setStylesheetSuspended(false);
+    expect(el?.hasAttribute('media')).toBeFalse();
+  });
+
   it('writes back to localStorage when setActiveTheme is called', async () => {
     const service = buildService();
     await finishBuiltInLoad(
