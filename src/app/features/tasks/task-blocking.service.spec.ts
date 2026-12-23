@@ -26,6 +26,7 @@ const features = (
   }> = {},
 ): { isRelatedTasksEnabled: boolean; isBlockedByRelationshipsEnabled?: boolean } => ({
   isRelatedTasksEnabled: true,
+  isBlockedByRelationshipsEnabled: true,
   ...overrides,
 });
 
@@ -72,6 +73,16 @@ describe('TaskBlockingService', () => {
     }),
     createMockTask({ id: 'waiting', title: 'Waiting' }),
   ];
+
+  it('keeps existing blocking links informational when the preference is absent', () => {
+    setup(blockedPair());
+    appFeatures.set({ isRelatedTasksEnabled: true });
+    expect(service.isEnabled()).toBeFalse();
+    const complete = jasmine.createSpy('complete');
+    service.confirmCompleteAnd('waiting', complete);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(dialogOpen).not.toHaveBeenCalled();
+  });
 
   it('is off while related tasks are disabled', () => {
     setup([], { isRelatedTasksEnabled: false });

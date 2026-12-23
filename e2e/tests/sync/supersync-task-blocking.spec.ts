@@ -34,7 +34,7 @@ test.describe('@supersync Built-in blocking link survives sync', () => {
       const clientA = await createSimulatedClient(browser, baseURL!, 'A', testRunId);
       clients.push(clientA);
       await clientA.sync.setupSuperSync(config);
-      await enableRelatedTasks(clientA.page);
+      await enableRelatedTasks(clientA.page, { blocking: true });
       await clientA.workView.addTask(left);
       await clientA.workView.addTask(right);
       await waitForTask(clientA.page, left);
@@ -45,7 +45,7 @@ test.describe('@supersync Built-in blocking link survives sync', () => {
       clients.push(clientB);
       await clientB.sync.setupSuperSync(config);
       await clientB.sync.syncAndWait();
-      await enableRelatedTasks(clientB.page);
+      await enableRelatedTasks(clientB.page, { blocking: true });
       await waitForTask(clientB.page, left);
       await waitForTask(clientB.page, right);
       await Promise.all(clients.map(blockBackgroundSync));
