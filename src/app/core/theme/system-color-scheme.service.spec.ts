@@ -13,6 +13,10 @@ import { LS } from '../persistence/storage-keys.const';
 import {
   buildSystemSchemeCss,
   MATCH_SYSTEM_THEME_BODY_CLASS,
+  OS_HAS_INK_BODY_CLASS,
+  OS_HAS_MUTED_BODY_CLASS,
+  OS_HAS_SURFACE_BODY_CLASS,
+  OS_RADIUS_SHARP_BODY_CLASS,
   SYSTEM_SCHEME_STYLESHEET_ID,
   SystemColorSchemeService,
 } from './system-color-scheme.service';
@@ -30,6 +34,15 @@ const DARK_SCHEME = {
   warn: '#f38ba8',
   name: 'Mocha',
 };
+
+/** Every body class the service manages (cleaned up between tests). */
+const ALL_OS_BODY_CLASSES = [
+  MATCH_SYSTEM_THEME_BODY_CLASS,
+  OS_HAS_SURFACE_BODY_CLASS,
+  OS_HAS_INK_BODY_CLASS,
+  OS_HAS_MUTED_BODY_CLASS,
+  OS_RADIUS_SHARP_BODY_CLASS,
+];
 
 interface TestEa {
   getOsColorScheme(): unknown;
@@ -49,21 +62,43 @@ describe('parseOsColorSchemePayload', () => {
 });
 
 describe('buildSystemSchemeCss', () => {
-  it('emits the mode block matching the scheme', () => {
+  it('emits the runtime ink/surface primitives on the palette-mode selector', () => {
     const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
     expect(darkCss).toContain('body.isDarkTheme');
     expect(darkCss).toContain(`--surface-0: #181825;`);
     expect(darkCss).toContain(`--surface-1: #1e1e2e;`);
     expect(darkCss).toContain(`--ink: #cdd6f4;`);
-    // The theme's bright foreground drives the strong ink step.
+    // The theme's bright foreground drives the strong ink step; the muted
+    // step follows the theme's own secondary text color in both modes.
     expect(darkCss).toContain(`--ink-strong: #a5adcb;`);
-    expect(darkCss).toContain('--ink-on-channel: 255, 255, 255;');
+    expect(darkCss).toContain('--ink-muted: #565f89;');
 
     const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
-    expect(lightCss).toContain('--ink-on-channel: 0, 0, 0;');
-    // No mode-scoped block: the light palette targets plain `body` (the
-    // backdrop hide rule always mentions .isDarkTheme, so match the block).
+    // No dark-scoped block: the light palette targets plain `body`.
     expect(lightCss).not.toMatch(/^body\.isDarkTheme \{/m);
+  });
+
+  it('exposes the payload tones as --os-* primitives for the shared style layer', () => {
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      selection: '#89b4fa',
+      success: '#a6e3a1',
+      mutedColor: '#6c7086',
+      cornerRadius: 10,
+    })!;
+    // The static mappings (fonts, sidenav/success tones, container rung,
+    // separators, ink remaps, radius) live in _os-theme-runtime.scss and
+    // consume these with base-value fallbacks; each primitive is absent when
+    // the payload omits its field.
+    expect(css).toContain('--os-lighter-bg: #24283b;');
+    expect(css).toContain('--os-selection-bg: #89b4fa;');
+    expect(css).toContain('--os-success: #a6e3a1;');
+    expect(css).toContain('--os-muted: #6c7086;');
+    expect(css).toContain('--os-radius: 10px;');
+    // D3's ::selection highlight is the one tone that cannot be class-gated
+    // in the style layer (a bare selector must stay bare to match every
+    // element) — the sheet keeps it.
+    expect(css).toContain('::selection {\n  background: #89b4fa;\n}');
   });
 
   it('falls back to the plain foreground and a derived surface mix when the theme ships no bright/dark rungs', () => {
@@ -81,33 +116,16 @@ describe('buildSystemSchemeCss', () => {
     );
   });
 
-  it('emits only the font block for an accent-only payload (matching still applies)', () => {
+  it('emits only the runtime core for an accent-only payload (matching still applies via the body class)', () => {
     const css = buildSystemSchemeCss({ isDark: true, accent: '#cba6f7' })!;
-    expect(css).toContain('--font-primary-stack: monospace;');
+    // No surfaces/ink and no static mappings: fonts, radius, sidenav tokens,
+    // the container rung and the backdrop hide all live in the shared style
+    // layer, gated on `body.is-match-system-theme`.
     expect(css).not.toContain('--surface-1:');
     expect(css).not.toContain('--ink:');
-    expect(css).not.toContain('--mat-menu-container-color');
-    // No mode-scoped block, but the backdrop hide rule is unconditional.
+    expect(css).not.toContain('--mat-');
+    expect(css).not.toContain('--separator');
     expect(css).not.toMatch(/^body\.isDarkTheme \{/m);
-    expect(css).toContain('body.isDarkTheme:before {');
-    expect(css).toContain('display: none;');
-  });
-
-  it('matches the base separator literal per mode and the muted ink from the theme', () => {
-    const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
-    // base literal rgba(255,255,255,0.1); muted ink follows the theme's own
-    // secondary text color (dark_foreground) in both modes
-    expect(darkCss).toContain(
-      '--separator: color-mix(in srgb, rgb(var(--ink-on-channel)) 10%, transparent);',
-    );
-    expect(darkCss).toContain('--ink-muted: #565f89;');
-
-    const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
-    // base literal: opaque #d0d0d0
-    expect(lightCss).toContain(
-      '--separator: color-mix(in srgb, var(--ink) 22.3%, white);',
-    );
-    expect(lightCss).toContain('--ink-muted: #565f89;');
   });
 
   it('keeps the scheme name out of the CSS (user-controlled, comment-escape safe)', () => {
@@ -127,163 +145,6 @@ describe('buildSystemSchemeCss', () => {
     expect(hostileCss).not.toContain('Mocha');
   });
 
-  it('adds design-round tokens for selection, success and muted tones', () => {
-    const css = buildSystemSchemeCss({
-      ...DARK_SCHEME,
-      selection: '#89b4fa',
-      success: '#a6e3a1',
-      mutedColor: '#6c7086',
-    })!;
-    // D2: sidenav accent follows the Material-owned --c-primary in both modes.
-    expect(css).toContain('--sidenav-active-text: var(--c-primary);');
-    // D3: the selection tone replaces the brand color-mix and drives ::selection.
-    expect(css).toContain('::selection {\n  background: #89b4fa;\n}');
-    // D4: both success token names exist in the base sheet.
-    expect(css).toContain('--color-success: #a6e3a1;');
-    expect(css).toContain('--success-green: #a6e3a1;');
-    // D5: muted chrome tints outlines/tracks only.
-    expect(css).toContain(
-      '--chip-outline-color: color-mix(in srgb, #6c7086 45%, transparent);',
-    );
-    expect(css).toContain('--progress-bg: color-mix(in srgb, #6c7086 20%, transparent);');
-
-    // The base sheet re-declares --sidenav-item-active-bg on
-    // `body.isDarkTheme` (rgba(255,255,255,.075)) — higher specificity than
-    // plain body wins regardless of order, so the dark tone is emitted on
-    // the matching-mode selector; light stays on plain `body` (its base
-    // value sits on the zero-specificity `:where(body, …)` layer).
-    expect(css).toContain('body.isDarkTheme {\n  --sidenav-item-active-bg: #89b4fa;\n}');
-    const lightCss = buildSystemSchemeCss({
-      ...DARK_SCHEME,
-      isDark: false,
-      selection: '#89b4fa',
-    })!;
-    expect(lightCss).toContain('--sidenav-item-active-bg: #89b4fa;');
-    expect(lightCss).not.toMatch(/^body\.isDarkTheme \{\n\s*--sidenav-item-active-bg/m);
-  });
-
-  it('goes flat on inputs while matching (D1)', () => {
-    const css = buildSystemSchemeCss(DARK_SCHEME)!;
-    expect(css).toContain('--input-bg: transparent;');
-    expect(css).toContain(
-      '.mat-mdc-form-field .mdc-text-field--filled:not(.mdc-text-field--disabled) {',
-    );
-    expect(css).toContain('--mat-form-field-filled-container-color: transparent;');
-    expect(css).toContain(
-      '.mat-mdc-form-field.mat-focused .mdc-text-field--filled:not(.mdc-text-field--disabled) {',
-    );
-    expect(css).toContain(
-      '--mat-form-field-filled-container-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent);',
-    );
-    // The focus border color excludes invalid fields: the app's invalid
-    // rule (`_overwrite-material.scss`) sets it at equal specificity with
-    // `!important`, and this sheet lands later — without the exclusion the
-    // invalid border color would be replaced on focused invalid controls.
-    expect(css).toContain(
-      '.mat-mdc-form-field.mat-focused:not(.mat-form-field-invalid) ' +
-        '.mdc-text-field--filled:not(.mdc-text-field--disabled) {',
-    );
-    // Labels/placeholders/secondary text are untouched — no lift, no accent.
-    expect(css).toContain('--mat-form-field-filled-label-text-color: var(--ink-muted);');
-  });
-
-  it('maps overlay supporting text onto the base ink for a background-without-foreground palette', () => {
-    // The snack-bar and tooltip containers are remapped in the background
-    // block while their supporting-text tokens live in the foreground
-    // block — without the fallback, text keeps Material's inverted literal
-    // (white text on a light overlay in light mode, …).
-    const css = buildSystemSchemeCss({
-      ...DARK_SCHEME,
-      foreground: undefined,
-      brightForeground: undefined,
-      darkForeground: undefined,
-    })!;
-    expect(css).not.toContain('--ink:');
-    expect(css).toContain('--mat-snack-bar-supporting-text-color: var(--ink);');
-    expect(css).toContain('--mat-tooltip-supporting-text-color: var(--ink);');
-  });
-
-  it('derives the ink-family literal tokens from the omarchy foreground', () => {
-    const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
-    // base literal rgba(235,235,235,0.8) — feeds --sidenav-text
-    expect(darkCss).toContain(
-      '--text-color-less-intense: color-mix(in srgb, #cdd6f4 80%, transparent);',
-    );
-    // base literals rgb(245,245,245) / #eeeeee sit 60% / 32% of the
-    // ink→white gap above the dark ink
-    expect(darkCss).toContain(
-      '--text-color-more-intense: color-mix(in srgb, #cdd6f4 40%, white);',
-    );
-    expect(darkCss).toContain(
-      '--standard-note-fg: color-mix(in srgb, #cdd6f4 68%, white);',
-    );
-
-    const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
-    // base literal rgba(44,44,44,0.9)
-    expect(lightCss).toContain(
-      '--text-color-less-intense: color-mix(in srgb, #cdd6f4 90%, transparent);',
-    );
-    // light base values are var()-derived; the dark-only literals stay out
-    expect(lightCss).not.toContain('--text-color-more-intense:');
-    expect(lightCss).not.toContain('--standard-note-fg:');
-  });
-
-  it('overrides the Material text/outlined button label and menu-item icon tokens from the foreground', () => {
-    for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
-      const css = buildSystemSchemeCss(scheme)!;
-      expect(css).toContain('--mat-button-text-label-text-color: #cdd6f4;');
-      expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
-      expect(css).toContain('--mat-menu-item-label-text-color: #cdd6f4;');
-      expect(css).toContain('--mat-menu-item-icon-color: #cdd6f4;');
-      // Toggle/radio/tooltip text follows the foreground; secondary text
-      // rides the muted ink. Tooltips sit on the recessed rung, the task
-      // panel rows on the card rung.
-      expect(css).toContain('--mat-button-toggle-text-color: #cdd6f4;');
-      expect(css).toContain('--mat-card-subtitle-text-color: var(--ink-muted);');
-      expect(css).toContain('--mat-tooltip-supporting-text-color: #cdd6f4;');
-      expect(css).toContain('--mat-tooltip-container-color: var(--bg-darker);');
-      // D6: the snack bar rides the container rung and the OS ink.
-      expect(css).toContain(
-        '--mat-snack-bar-container-color: var(--os-container-color);',
-      );
-      expect(css).toContain('--mat-snack-bar-supporting-text-color: var(--ink);');
-      // The action-button token is accent-derived in the bundle and stays
-      // palette-driven (not remapped here).
-      expect(css).not.toContain('--mat-snack-bar-button-color:');
-      expect(css).toContain('--task-detail-bg: var(--card-bg);');
-      // Dialog/option/form-field text joins the ink family; the
-      // slide-toggle handle surface rides the container rung (the theme's
-      // lighter background), notes the card rung.
-      expect(css).toContain('--mat-dialog-supporting-text-color: var(--ink);');
-      expect(css).toContain('--mat-dialog-subhead-color: var(--ink-strong);');
-      expect(css).toContain('--mat-option-label-text-color: var(--ink);');
-      expect(css).toContain('--mat-form-field-filled-input-text-color: var(--ink);');
-      expect(css).toContain('--mat-slide-toggle-handle-surface-color: #24283b;');
-      expect(css).toContain('--standard-note-bg: var(--card-bg);');
-      // Light-mode opaque hairlines follow the separator recipe; dark keeps
-      // the base translucent form.
-      if (scheme.isDark) {
-        expect(css).not.toContain('--grid-color:');
-      } else {
-        expect(css).toContain(
-          '--grid-color: color-mix(in srgb, var(--ink) 22.3%, white);',
-        );
-      }
-      // Muted ink follows the theme's own secondary text color in both modes.
-      expect(css).toContain('--ink-muted: #565f89;');
-      // Containers sit on the theme's own lighter background rung, with a
-      // separator border under the menu panel.
-      expect(css).toContain('--mat-menu-container-color: #24283b;');
-      expect(css).toContain('--mat-card-elevated-container-color: #24283b;');
-      expect(css).toContain(
-        '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }',
-      );
-      // The accent-driven backdrop wash is hidden in both modes.
-      expect(css).toContain('body.isDarkTheme:before {');
-      expect(css).toContain('display: none;');
-    }
-  });
-
   it('falls back to the derived ink and surface steps when the theme ships no ink/surface rungs', () => {
     const css = buildSystemSchemeCss({
       ...DARK_SCHEME,
@@ -294,7 +155,8 @@ describe('buildSystemSchemeCss', () => {
     // Base-sheet literals: --ink-strong is a distinct brighter step than
     // --ink in both modes; without bright_foreground both fall back to the
     // plain foreground. --ink-muted falls back to the derived alpha mix
-    // (0.65 dark / 0.66 light).
+    // (0.65 dark / 0.66 light) — the per-mode fallbacks stay in the sheet
+    // because they wrap the runtime value.
     expect(css).toContain('--ink-strong: #cdd6f4;');
     expect(css).toContain(
       '--ink-muted: color-mix(in srgb, var(--ink) 65%, transparent);',
@@ -304,60 +166,36 @@ describe('buildSystemSchemeCss', () => {
     );
   });
 
-  it('falls back to a derived mid tone when the dark palette has no lighter_background', () => {
+  it('omits the lighter-background primitive when the palette ships none', () => {
+    // The container fallback mixes (dark: derived ink/surface mix, light: the
+    // app's second rung) live in _os-theme-runtime.scss, keyed off this
+    // primitive's absence — the sheet carries only the literal.
     const css = buildSystemSchemeCss({ ...DARK_SCHEME, lighterBackground: undefined })!;
-    expect(css).toContain('color-mix(in srgb, var(--ink) 10%, var(--surface-1))');
+    expect(css).not.toContain('--os-lighter-bg:');
+    expect(buildSystemSchemeCss(DARK_SCHEME)).toContain('--os-lighter-bg: #24283b;');
   });
 
-  it('lifts the light container fallback onto the app surface ladder instead of mixing ink in', () => {
-    // Mixing ink into a light palette made menus/dialogs darker than the
-    // page; light mode falls back to the app's own lift rung instead.
-    const css = buildSystemSchemeCss({
-      ...DARK_SCHEME,
-      isDark: false,
-      lighterBackground: undefined,
-    })!;
-    expect(css).toContain('--mat-menu-container-color: var(--surface-2);');
-    expect(css).toContain('--os-container-color: var(--surface-2);');
-  });
-
-  it('sets the OS font stack and the Material typography font tokens', () => {
-    for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
-      const css = buildSystemSchemeCss(scheme)!;
-      expect(css).toContain('--font-primary-stack: monospace;');
-      expect(css).toContain('--mat-button-text-label-text-font: monospace;');
-      expect(css).toContain('--mat-form-field-container-text-font: monospace;');
-      // The backdrop hide rule ships in every active payload, dark and light.
-      expect(css).toContain('body.isDarkTheme:before {');
-      expect(css).toContain('display: none;');
-    }
-  });
-
-  it('maps a rounded OS window rounding onto the card radius and the Material container shapes', () => {
+  it('maps a rounded OS window rounding onto the radius primitive', () => {
     const css = buildSystemSchemeCss({ ...DARK_SCHEME, cornerRadius: 10 })!;
-    expect(css).toContain('--card-border-radius: 10px;');
-    expect(css).toContain('--mat-menu-container-shape: 10px;');
+    expect(css).toContain('--os-radius: 10px;');
   });
 
-  it('goes fully square on the container family and ladder for a 0px rounding', () => {
+  it('carries a 0px rounding as the sharp primitive (the ladder zeroing is class-gated)', () => {
     const css = buildSystemSchemeCss({ ...DARK_SCHEME, cornerRadius: 0 })!;
-    expect(css).toContain('--radius-md: 0px;');
-    expect(css).toContain('--mat-menu-container-shape: 0px;');
+    expect(css).toContain('--os-radius: 0px;');
   });
 
-  it('leaves the base radii untouched when the payload carries no cornerRadius', () => {
-    const css = buildSystemSchemeCss(DARK_SCHEME)!;
-    expect(css).not.toContain('--card-border-radius: ');
-    expect(css).not.toContain('--radius-xs: 0px');
+  it('leaves the radius primitive out when the payload carries no cornerRadius', () => {
+    expect(buildSystemSchemeCss(DARK_SCHEME)).not.toContain('--os-radius:');
   });
 
-  it('maps the radius on accent-only payloads too (radius is mode-independent like fonts)', () => {
+  it('maps the radius on accent-only payloads too (radius is mode-independent like the other primitives)', () => {
     const css = buildSystemSchemeCss({
       isDark: true,
       accent: '#cba6f7',
       cornerRadius: 10,
     })!;
-    expect(css).toContain('--card-border-radius: 10px;');
+    expect(css).toContain('--os-radius: 10px;');
   });
 });
 
@@ -408,6 +246,16 @@ describe('SystemColorSchemeService', () => {
   const styleEl = (): HTMLElement | null =>
     (TestBed.inject(DOCUMENT) as Document).getElementById(SYSTEM_SCHEME_STYLESHEET_ID);
 
+  /**
+   * The bundle-backed computed assertions below need the app's real dark body
+   * class: the style layer scopes its per-mode mappings on
+   * `.isLightTheme`/`.isDarkTheme` (in the app, GlobalThemeService always has
+   * one of the two on the body; Karma's test body starts classless).
+   */
+  const setDarkBodyClass = (on: boolean): void => {
+    document.body.classList.toggle('isDarkTheme', on);
+  };
+
   beforeEach(() => {
     eaListeners = [];
     storedPayload = null;
@@ -426,9 +274,12 @@ describe('SystemColorSchemeService', () => {
 
   afterEach(() => {
     setEa(null);
+    setDarkBodyClass(false);
     localStorage.removeItem(LS.IS_MATCH_SYSTEM_THEME);
     localStorage.removeItem(LS.CUSTOM_THEME);
-    document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
+    for (const name of ALL_OS_BODY_CLASSES) {
+      document.body.classList.remove(name);
+    }
     document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
     document.getElementById('custom-theme-stylesheet')?.remove();
     TestBed.resetTestingModule();
@@ -479,6 +330,33 @@ describe('SystemColorSchemeService', () => {
     TestBed.flushEffects();
 
     expect(document.body.classList.contains(MATCH_SYSTEM_THEME_BODY_CLASS)).toBeFalse();
+  });
+
+  it('toggles the payload-shape presence classes alongside the gate class', () => {
+    const service = buildService();
+    const hasClass = (name: string): boolean => document.body.classList.contains(name);
+    enableMatch(service);
+
+    // Accent-only: gate class only — plus the sharp radius (0 is meaningful).
+    pushScheme({ isDark: true, accent: '#cba6f7', cornerRadius: 0 });
+    expect(hasClass(MATCH_SYSTEM_THEME_BODY_CLASS)).toBeTrue();
+    expect(hasClass(OS_HAS_SURFACE_BODY_CLASS)).toBeFalse();
+    expect(hasClass(OS_HAS_INK_BODY_CLASS)).toBeFalse();
+    expect(hasClass(OS_HAS_MUTED_BODY_CLASS)).toBeFalse();
+    expect(hasClass(OS_RADIUS_SHARP_BODY_CLASS)).toBeTrue();
+
+    pushScheme({ ...DARK_SCHEME, mutedColor: '#6c7086' });
+    expect(hasClass(OS_HAS_SURFACE_BODY_CLASS)).toBeTrue();
+    expect(hasClass(OS_HAS_INK_BODY_CLASS)).toBeTrue();
+    expect(hasClass(OS_HAS_MUTED_BODY_CLASS)).toBeTrue();
+    expect(hasClass(OS_RADIUS_SHARP_BODY_CLASS)).toBeFalse();
+
+    // Turn-off removes every managed class.
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+    for (const name of ALL_OS_BODY_CLASSES) {
+      expect(hasClass(name)).toBeFalse();
+    }
   });
 
   it('bumps the OS theme revision on a same-mode palette swap while the dark mode stays constant', () => {
@@ -709,36 +587,100 @@ describe('SystemColorSchemeService', () => {
   });
 
   // The base sheet re-declares --sidenav-item-active-bg on
-  // `body.isDarkTheme` — higher specificity than the sheet's plain-`body`
-  // block, which loses regardless of order. Only a real dark body with the
-  // compiled bundle loaded proves the matching-mode selector wins.
+  // `body.isDarkTheme` — the style layer's dark mapping must match that
+  // specificity to win (`body.is-match-system-theme.isDarkTheme`). Only a
+  // real dark body with the compiled bundle loaded proves it.
   it('wins the dark-mode specificity fight for the sidenav active bg on a real body', () => {
     const service = buildService();
-    document.body.classList.add('isDarkTheme');
+    setDarkBodyClass(true);
     try {
       enableMatch(service);
       pushScheme({ ...DARK_SCHEME, selection: '#89b4fa' });
-      // Karma puts the global stylesheet link in <body>, after the
-      // service's <head> style. Restore the app's bundle-before-runtime
-      // cascade order for this spec only (see the radio spec above).
-      const osStyle = styleEl();
-      if (osStyle && document.body.querySelector('link[rel="stylesheet"]')) {
-        document.body.appendChild(osStyle);
-      }
       expect(
         getComputedStyle(document.body)
           .getPropertyValue('--sidenav-item-active-bg')
           .trim(),
       ).toBe('#89b4fa');
+
+      // Without a selection tone the dark mapping falls back to the base
+      // sheet's literal — through the same class-gated rule.
+      pushScheme(DARK_SCHEME);
+      expect(
+        getComputedStyle(document.body)
+          .getPropertyValue('--sidenav-item-active-bg')
+          .trim(),
+      ).toBe('rgba(255, 255, 255, 0.075)');
     } finally {
-      document.body.classList.remove('isDarkTheme');
+      setDarkBodyClass(false);
     }
   });
 
-  // The focus border color must exclude invalid fields, or the sheet (later
-  // in the head, same specificity, both `!important`) replaces the app's
-  // invalid border color on focused invalid controls. Only a real focused,
-  // invalid mat-form-field against the compiled bundle proves the cascade.
+  // The static mappings (fonts, channel/separator primitives, container rung,
+  // ink remaps, radius ladder) live in the compiled bundle's
+  // `_os-theme-runtime.scss` now — only real computed styles against that
+  // bundle prove the class-gated rules apply and compose with the runtime
+  // sheet's `--os-*` primitives.
+  it('applies the shared style layer mappings while matching (bundle-backed)', () => {
+    const service = buildService();
+    setDarkBodyClass(true);
+    try {
+      // Computed custom-property values keep the served stylesheet's wrapping
+      // (the build wraps top-level comma lists, e.g. the channel triplet).
+      const bodyToken = (name: string): string =>
+        getComputedStyle(document.body)
+          .getPropertyValue(name)
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      enableMatch(service);
+      pushScheme(DARK_SCHEME);
+      // Karma puts the global stylesheet link in <body>, after the service's
+      // <head> style — the reverse of the app's order. Restore it so the
+      // sheet's equal-specificity primitives (`--ink`) win like they do in
+      // the app; the class-prefixed style-layer rules win on specificity
+      // either way.
+      const osStyle = styleEl();
+      if (osStyle && document.body.querySelector('link[rel="stylesheet"]')) {
+        document.body.appendChild(osStyle);
+      }
+
+      // Fonts and the mode-scoped channel mapping moved to the style layer;
+      // the OS stack and the dark channel reach the body.
+      expect(bodyToken('--font-primary-stack')).toBe('monospace');
+      expect(bodyToken('--ink-on-channel')).toBe('255, 255, 255');
+      // D1: inputs go flat while matching.
+      expect(bodyToken('--input-bg')).toBe('transparent');
+      // The container rung rides the palette's lighter background.
+      expect(bodyToken('--os-container-color')).toBe('#24283b');
+      // The ink remap on a token Material scopes to html/isDarkTheme.
+      expect(bodyToken('--mat-button-text-label-text-color')).toBe('#cdd6f4');
+      // Success keeps its base literal while the palette ships none.
+      expect(bodyToken('--color-success')).toBe('#4caf50');
+
+      pushScheme({ ...DARK_SCHEME, cornerRadius: 10, success: '#a6e3a1' });
+      expect(bodyToken('--os-radius')).toBe('10px');
+      // The card radius resolves through the style layer's var() fallback.
+      expect(bodyToken('--card-border-radius')).toBe('10px');
+      expect(bodyToken('--color-success')).toBe('#a6e3a1');
+
+      // Sharp rounding: the ladder zeroing is gated on `os-radius-sharp`.
+      pushScheme({ ...DARK_SCHEME, cornerRadius: 0 });
+      expect(bodyToken('--radius-md')).toBe('0px');
+
+      service.setMatchSystemTheme(false);
+      TestBed.flushEffects();
+      // Matching off: the base values resume (class removed with the sheet).
+      expect(bodyToken('--font-primary-stack')).not.toBe('monospace');
+      expect(bodyToken('--radius-md')).toBe('8px');
+    } finally {
+      setDarkBodyClass(false);
+    }
+  });
+
+  // The focus border color must exclude invalid fields, or the OS base border
+  // (same `!important` league as the app's invalid rule) replaces the invalid
+  // border color on focused invalid controls. Only a real focused, invalid
+  // mat-form-field against the compiled bundle proves the cascade.
   it('keeps the invalid border on a focused invalid field while matching (D1)', () => {
     @Component({
       standalone: true,

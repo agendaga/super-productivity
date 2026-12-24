@@ -9,7 +9,11 @@
 @use './issue-table';
 @use './enlarge-img';
 @use './overwrite-material';
+// After `_overwrite-material`: `_os-theme-runtime.scss`'s `:where()`-gated
+// flat-input rules win at equal specificity by bundle order, exactly like the
+// runtime sheet they replaced did by head order.
 @use './os-theme-overrides';
+@use './os-theme-runtime';
 @use './global-error-alert';
 @use './wrap-buttons';
 @use './shepherd';
