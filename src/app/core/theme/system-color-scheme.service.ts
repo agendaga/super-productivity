@@ -11,9 +11,11 @@ import {
   untracked,
 } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
+import { TranslateService } from '@ngx-translate/core';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { Log } from '../log';
 import { LS } from '../persistence/storage-keys.const';
+import { T } from '../../t.const';
 import { CustomThemeService } from './custom-theme.service';
 import {
   OsColorScheme,
@@ -21,6 +23,14 @@ import {
 } from '../../../../electron/shared-with-frontend/os-color-scheme.model';
 
 export const SYSTEM_SCHEME_STYLESHEET_ID = 'system-color-scheme-stylesheet';
+
+/**
+ * Body class toggled alongside the OS stylesheet. Gates the shared style
+ * layer (`styles/components/_os-theme-overrides.scss`), which re-covers the
+ * Material variant tokens Material declares at element scope — declarations
+ * a body-scoped stylesheet cannot reach.
+ */
+export const MATCH_SYSTEM_THEME_BODY_CLASS = 'is-match-system-theme';
 
 /** Palette colors the OS scheme overrides while the OS palette wins. */
 export interface OsPaletteOverride {
@@ -97,15 +107,41 @@ const MATERIAL_FONT_FAMILY_TOKENS: readonly string[] = [
 ];
 
 /**
- * The mode-independent body block: fonts and radius do not vary by
- * light/dark, so both are emitted here for every active payload — the shared
- * spot that keeps the radius alive on accent-only payloads too.
+ * Design-round tokens that follow the OS palette in both modes and don't
+ * need the mode-scoped surface/ink machinery (their base declarations sit on
+ * `:root` or the zero-specificity `:where(body, ...)` layer, so a plain
+ * body-scoped block wins). Emitted for every active payload — including
+ * accent-only ones:
+ * - active sidenav labels/icons follow the accent (`--c-primary`, owned by
+ *   MaterialCssVarsService);
+ * - omarchy `selection` replaces the brand color-mix as the active-item
+ *   background and drives the text-selection highlight;
+ * - omarchy `green` drives the app's success color;
+ * - omarchy `muted` tints decorative chrome (chip outlines, progress
+ *   tracks) — outlines/tracks only, never text.
  */
-const buildModeIndependentBlockCss = (cornerRadius?: number): string => {
+const buildModeIndependentBlockCss = (scheme: OsColorScheme): string => {
   const lines = [
     `--font-primary-stack: ${OS_FONT_STACK};`,
     ...MATERIAL_FONT_FAMILY_TOKENS.map((token) => `${token}: ${OS_FONT_STACK};`),
-    ...(cornerRadius !== undefined ? buildRadiusLines(cornerRadius) : []),
+    ...(scheme.cornerRadius !== undefined ? buildRadiusLines(scheme.cornerRadius) : []),
+    // D2: sidenav accent — active item text+icon follow the accent;
+    // unselected/hover items keep their ink-family colors.
+    '--sidenav-active-text: var(--c-primary);',
+    // D3: selection tone — replaces the brand color-mix for the active
+    // sidenav item background and drives ::selection.
+    ...(scheme.selection ? [`--sidenav-item-active-bg: ${scheme.selection};`] : []),
+    // D4: success tone (both token names exist in `_css-variables.scss`).
+    ...(scheme.success
+      ? [`--color-success: ${scheme.success};`, `--success-green: ${scheme.success};`]
+      : []),
+    // D5: muted chrome — chip outlines and progress tracks, not text.
+    ...(scheme.mutedColor
+      ? [
+          `--chip-outline-color: color-mix(in srgb, ${scheme.mutedColor} 45%, transparent);`,
+          `--progress-bg: color-mix(in srgb, ${scheme.mutedColor} 20%, transparent);`,
+        ]
+      : []),
   ];
   return `body {\n  ${lines.join('\n  ')}\n}`;
 };
@@ -197,10 +233,13 @@ const HIDE_BACKDROP_CSS =
   'body.isLightTheme:before, body.isDarkTheme:before {\n  display: none;\n  opacity: 0;\n}\n';
 
 export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
-  const header = `/* OS color scheme${scheme.name ? `: ${scheme.name}` : ''} (${
-    scheme.isDark ? 'dark' : 'light'
-  }) */`;
-  const modeIndependentBlock = buildModeIndependentBlockCss(scheme.cornerRadius);
+  // The scheme name is deliberately NOT interpolated into the CSS: it is
+  // user-controlled (omarchy theme names) and `*/` would break out of the
+  // comment and inject selectors, bypassing the theme-CSS validation
+  // documented in `validate-theme-css.util.ts`. The name stays available for
+  // Angular display via text interpolation (`appliedSchemeName`).
+  const header = `/* OS color scheme (${scheme.isDark ? 'dark' : 'light'}) */`;
+  const modeIndependentBlock = buildModeIndependentBlockCss(scheme);
   if (!scheme.background && !scheme.foreground) {
     // Accent-only payload: matching still applies (fonts + backdrop hide),
     // but there is nothing to map onto the mode-scoped surface/ink tokens.
@@ -212,12 +251,20 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
   // Material's theme output declares these container surfaces as literals
   // (#424242 at .isDarkTheme / white at html), which clash with tinted OS
   // themes; they now sit on the theme's own lighter background rung, falling
-  // back to a derived mix between the OS background and foreground (keeps
-  // the foreground's hue) when the palette doesn't carry lighter_background.
+  // back per mode when the palette doesn't carry lighter_background: dark
+  // keeps the derived mix between the OS background and foreground (keeps
+  // the foreground's hue), light lifts onto the app's own second surface
+  // rung instead — mixing ink into a light palette darkened menus/dialogs
+  // below the page, the opposite of what an elevated container is for.
   // Colored variants (buttons, fabs, primary/accent/warn toolbars)
-  // re-declare their tokens at element scope and are unaffected.
+  // re-declare their tokens at element scope and are unaffected (the ones
+  // that beat the body-scoped block here are re-covered by the shared style
+  // layer, see `styles/components/_os-theme-overrides.scss`).
   const containerColor =
-    scheme.lighterBackground ?? 'color-mix(in srgb, var(--ink) 10%, var(--surface-1))';
+    scheme.lighterBackground ??
+    (scheme.isDark
+      ? 'color-mix(in srgb, var(--ink) 10%, var(--surface-1))'
+      : 'var(--surface-2)');
 
   if (scheme.background) {
     if (scheme.isDark) {
@@ -247,9 +294,12 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     }
     // The container tokens are body-scoped like the rest of the block, so
     // they inherit into menu/dialog/select panels living in CDK overlays;
-    // the menu panel gets a separator border on top.
+    // the menu panel gets a separator border on top. `--os-container-color`
+    // carries the same rung to the shared style layer, which re-covers the
+    // element-scoped Material variants the body-scoped values cannot reach.
     lines.push(
       ...[
+        '--os-container-color',
         '--mat-menu-container-color',
         '--mat-card-elevated-container-color',
         '--mat-card-filled-container-color',
@@ -269,6 +319,16 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
         '--mat-toolbar-container-background-color',
       ].map((token) => `${token}: ${containerColor};`),
     );
+    // D6: the snack bar joins the container rung too. This lifts the earlier
+    // deliberate exclusion per user report — Material's inverted snack-bar
+    // literals (#424242 in light, white in dark) read as a hardcoded slab
+    // against tinted themes. Scope verified against the compiled bundle: the
+    // literals are declared only at html/.isDarkTheme (never element scope),
+    // so this body-scoped value beats them in both modes and inherits into
+    // the CDK overlay the snack bar renders in — no extras rule needed. The
+    // action-button token (`--mat-snack-bar-button-color`) is accent-derived
+    // (var(--palette-primary-300)/600) and stays palette-driven.
+    lines.push('--mat-snack-bar-container-color: var(--os-container-color);');
     // Tooltip containers are Material literals (#424242 at .isDarkTheme /
     // white) deliberately left out until now; they sit on the recessed
     // rung (--bg-darker = --surface-0) rather than the container rung so
@@ -299,6 +359,34 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       );
     }
     extras += '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
+    // D1 (design round): flat bordered inputs while matching. The container
+    // is transparent with a faint ink border; focus lifts it to a 4% ink
+    // wash with a stronger border. Selector shape follows the app's
+    // `_overwrite-material.scss` filled-field rules as compiled
+    // (`.mdc-text-field--filled:not(.mdc-text-field--disabled)` is the
+    // element that consumes the container-color token, and the app ships
+    // `border`/`background` with `!important` at the same specificity —
+    // plain declarations would lose; the OS sheet lands after the compiled
+    // bundle in the head, so equal specificity + later order wins).
+    // Labels, placeholders and secondary text stay exactly as they are —
+    // no lift, no accent (user decision; the `dark_foreground` contrast
+    // trade is accepted). The app's hover wash (`--input-bg-hover`,
+    // unchanged) stays as the transient affordance.
+    extras += `.mat-mdc-form-field .mdc-text-field--filled:not(.mdc-text-field--disabled) {
+  --mat-form-field-filled-container-color: transparent;
+  border: 1px solid color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent) !important;
+}
+.mat-mdc-form-field.mat-focused .mdc-text-field--filled:not(.mdc-text-field--disabled) {
+  --mat-form-field-filled-container-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent);
+  background: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent) !important;
+  border-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 22%, transparent) !important;
+}
+`;
+  }
+
+  if (scheme.selection) {
+    // D3: the OS selection tone also drives the text-selection highlight.
+    extras += `::selection {\n  background: ${scheme.selection};\n}\n`;
   }
 
   if (scheme.foreground) {
@@ -341,26 +429,30 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       `--mat-menu-item-icon-color: ${fg};`,
       // The remaining Material text/icon literals: button-toggle labels
       // (white / rgba(0,0,0,.87), incl. the legacy and selected-state
-      // variants), radio labels, list-item labels and tooltip supporting
-      // text follow the OS foreground; secondary text (card subtitle
-      // rgba(255,255,255,.7), list supporting lines) and the list/radio
-      // icons map onto --ink-muted, the OS theme's own secondary tone.
-      // Button-toggle backgrounds/state layers, radio selected/ripple/
-      // checked colors and the disabled variants keep the palette
-      // semantics; the tooltip container rides the background block below.
-      // The last Material text/icon literals (dialog supporting text and
-      // subhead, option/optgroup, form-field input/labels, select trigger
-      // and chevrons, checkbox/slide-toggle labels, expansion text and
-      // pseudo-checkbox) join the ink family too; the slide-toggle handle
-      // surface rides the container rung so knobs match menus/cards.
-      `--mat-radio-label-text-color: ${fg};`,
+      // variants), list-item labels and tooltip supporting text follow the
+      // OS foreground; secondary text (card subtitle rgba(255,255,255,.7),
+      // list supporting lines) and list icons map onto --ink-muted, the OS
+      // theme's own secondary tone. Button-toggle backgrounds/state layers,
+      // radio label/unselected-icon colors, radio selected/ripple/checked
+      // colors and the disabled variants keep the palette semantics (radio
+      // labels/icons are re-covered by the shared style layer — Material
+      // re-declares them at element scope for the color variants, so a
+      // body-scoped value loses exactly there); the tooltip container rides
+      // the background block below. The last Material text/icon literals
+      // (dialog supporting text and subhead, option/optgroup, form-field
+      // input/labels, select trigger and chevrons, checkbox/slide-toggle
+      // labels, expansion text and pseudo-checkbox) join the ink family too;
+      // the slide-toggle handle surface rides the container rung so knobs
+      // match menus/cards.
       `--mat-button-toggle-text-color: ${fg};`,
       `--mat-button-toggle-legacy-text-color: ${fg};`,
       `--mat-button-toggle-selected-state-text-color: ${fg};`,
       `--mat-button-toggle-legacy-selected-state-text-color: ${fg};`,
       `--mat-tooltip-supporting-text-color: ${fg};`,
+      // D6: snack-bar supporting text follows the OS ink (container rides
+      // the container rung in the background block above).
+      '--mat-snack-bar-supporting-text-color: var(--ink);',
       '--mat-card-subtitle-text-color: var(--ink-muted);',
-      '--mat-radio-unselected-icon-color: var(--ink-muted);',
       ...[
         '--mat-list-list-item-label-text-color',
         '--mat-list-list-item-hover-label-text-color',
@@ -441,6 +533,11 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
   lines.push(
     '--divider: color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent);',
   );
+  // D1: inputs go flat (transparent) while matching. Mode-scoped, not
+  // mode-independent: the base sheet declares `--input-bg` on real `body` /
+  // `body.isDarkTheme` selectors, so a plain-`body` declaration would lose
+  // to the dark one. Labels/placeholders keep their base values.
+  lines.push('--input-bg: transparent;');
 
   return `${header}\n${modeIndependentBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n${extras}`;
 };
@@ -467,13 +564,18 @@ const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
  *   into the Material palette — overriding both work-context colors and
  *   explicitly picked custom themes — and publish the palette's isDark as an
  *   `isDarkModeOverride$` the app's dark/light mode follows while on.
+ * - Toggle `body.is-match-system-theme` alongside the stylesheet so the
+ *   shared style layer (`styles/components/_os-theme-overrides.scss`) can
+ *   re-cover the element-scoped Material variant declarations a body-scoped
+ *   block cannot reach.
  * - Suspend the picked theme's stylesheet while matching (via
  *   CustomThemeService; the selection itself stays untouched) so its tokens
  *   cannot win underneath the OS sheet.
  * - While the toggle is off, apply nothing: picked themes and context colors
  *   win, unconditionally.
  * - Expose `appliedSchemeName` for the theme picker's moment-of-relevance
- *   note.
+ *   note and `osThemeRevision` for consumers that must refresh on every
+ *   applied change (plugin iframes).
  *
  * Deliberately inert on the web/mobile: without Electron the payload stream
  * stays empty. The toggle is device-local localStorage, never synced; no
@@ -485,11 +587,15 @@ export class SystemColorSchemeService {
   private _isElectron = inject(IS_ELECTRON_TOKEN);
   private _environmentInjector = inject(EnvironmentInjector);
   private _customThemeService = inject(CustomThemeService);
+  private _translateService = inject(TranslateService);
 
   private _hasInitialized = false;
   private readonly _osScheme = signal<OsColorScheme | null>(null);
   private readonly _paletteOverride = new BehaviorSubject<OsPaletteOverride | null>(null);
   private readonly _isDarkModeOverride = new BehaviorSubject<boolean | null>(null);
+  private readonly _osThemeRevision = signal(0);
+  /** Last suspension gate passed to CustomThemeService; drives revision bumps. */
+  private _lastSuspendedGate = false;
 
   /**
    * The stored "Match system theme" preference. Persisted in localStorage
@@ -499,6 +605,27 @@ export class SystemColorSchemeService {
    */
   private readonly _matchSystemTheme = signal<boolean>(
     localStorage.getItem(LS.IS_MATCH_SYSTEM_THEME) === 'true',
+  );
+
+  /**
+   * True once the service has confirmed whether a palette exists: a push
+   * arrived (buffered or live — a valid palette or an inert isDark-only
+   * one), or the platform has no scheme channel at all. Before that, a
+   * stored-ON preference could still flip matching on the moment the
+   * buffered palette lands.
+   */
+  private readonly _isSchemeDiscoverySettled = signal(false);
+
+  /**
+   * The palette-discovery window: matching is stored ON but the service has
+   * not yet confirmed whether a palette exists. Required-mode enforcement
+   * (GlobalThemeService) must hold off while this is true — resolving the
+   * required mode now could write a darkMode value the persistence effect
+   * saves, moments before the buffered palette flips matching on and takes
+   * the mode over.
+   */
+  readonly isPaletteDiscoveryPending = computed(
+    () => this._matchSystemTheme() && !this._isSchemeDiscoverySettled(),
   );
 
   /** The stored "Match system theme" preference (device-local). */
@@ -519,14 +646,28 @@ export class SystemColorSchemeService {
   readonly osScheme: Signal<OsColorScheme | null> = this._osScheme.asReadonly();
 
   /**
-   * Display name for the theme picker's moment-of-relevance note; null while
-   * nothing is applied.
+   * Display name for the theme picker's moment-of-relevance note; the
+   * translated fallback while nothing is named (omarchy themes without a
+   * `name` field). Null while nothing is applied.
    */
   readonly appliedSchemeName = computed<string | null>(() => {
     if (!this.isMatchSystemTheme()) return null;
     const os = this._osScheme();
-    return os ? (os.name ?? 'System') : null;
+    return os
+      ? (os.name ?? this._translateService.instant(T.GCF.MISC.DARK_MODE_SYSTEM))
+      : null;
   });
+
+  /**
+   * Monotonic revision of the applied OS theme surface: increments on every
+   * actual stylesheet change (apply, content swap, removal) and on the
+   * suspension/restoration of the picked theme's stylesheet that rides the
+   * gate. Consumers that hold a copy of the theme (open plugin iframes)
+   * refresh on it — a same-mode palette switch changes neither `darkMode`
+   * nor CustomThemeService's applied version, so it is the only signal they
+   * can observe. No public plugin API change.
+   */
+  readonly osThemeRevision = this._osThemeRevision.asReadonly();
 
   /**
    * Dark/light mode the app should follow while the OS palette wins: the
@@ -547,6 +688,11 @@ export class SystemColorSchemeService {
     this._hasInitialized = true;
 
     this._loadFromElectron();
+    if (!this._isElectron) {
+      // No scheme channel: the discovery window can never open — nothing
+      // will ever flip matching on after the fact.
+      this._isSchemeDiscoverySettled.set(true);
+    }
 
     runInInjectionContext(this._environmentInjector, () => {
       // Single reactive pass: applies/removes the OS surface stylesheet,
@@ -559,11 +705,19 @@ export class SystemColorSchemeService {
         const gate = !!os && this._matchSystemTheme();
         const css = gate && os ? buildSystemSchemeCss(os) : null;
         untracked(() => {
-          this._applyStylesheet(css);
+          if (this._applyStylesheet(css)) {
+            this._osThemeRevision.update((revision) => revision + 1);
+          }
           // While the OS palette wins, the picked theme's stylesheet is
           // suspended (not unselected — the preference stays in
           // CustomThemeService); it is restored when matching turns off.
+          // Both transitions are visible theme changes (the OS sheet takes
+          // over / hands back), so they bump the revision too.
           this._customThemeService.setStylesheetSuspended(gate);
+          if (this._lastSuspendedGate !== gate) {
+            this._lastSuspendedGate = gate;
+            this._osThemeRevision.update((revision) => revision + 1);
+          }
           this._paletteOverride.next(gate && os ? toPaletteOverride(os) : null);
           this._isDarkModeOverride.next(gate && os ? os.isDark : null);
         });
@@ -590,11 +744,21 @@ export class SystemColorSchemeService {
     if (!this._isElectron || !window.ea) {
       return;
     }
-    const initial = parseOsColorSchemePayload(window.ea.getOsColorScheme());
+    const raw = window.ea.getOsColorScheme();
+    if (raw) {
+      // A push already arrived (valid palette, or an inert isDark-only one
+      // from a machine without an omarchy palette): the discovery window is
+      // closed either way — the buffer holds the latest push.
+      this._isSchemeDiscoverySettled.set(true);
+    }
+    const initial = parseOsColorSchemePayload(raw);
     if (initial) {
       this._ingest(initial);
     }
     window.ea.onOsColorSchemeChanged((payload) => {
+      // Any push — valid or inert — confirms the palette state and closes
+      // the discovery window.
+      this._isSchemeDiscoverySettled.set(true);
       this._ingest(parseOsColorSchemePayload(payload));
     });
   }
@@ -609,27 +773,38 @@ export class SystemColorSchemeService {
   }
 
   /**
-   * Swap in the OS stylesheet. Body-scoped like the custom-theme lane; the
-   * app's `MaterialCssVarsService` is untouched here (it manages its own
-   * body classes, and the palette goes through `paletteOverride$`).
+   * Swap in the OS stylesheet and toggle `body.is-match-system-theme` with
+   * it (apply → add; dispose/turn-off → remove): the shared style layer
+   * keys its element-scoped variant remaps on that class. Body-scoped like
+   * the custom-theme lane; the app's `MaterialCssVarsService` is untouched
+   * here (it manages its own body classes, and the palette goes through
+   * `paletteOverride$`). Returns whether anything actually changed — the
+   * revision bumps only on real changes.
    */
-  private _applyStylesheet(css: string | null): void {
+  private _applyStylesheet(css: string | null): boolean {
     const existing = this._document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID);
     if (!css) {
-      existing?.remove();
-      return;
+      this._document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
+      if (existing) {
+        existing.remove();
+        return true;
+      }
+      return false;
     }
+    this._document.body.classList.add(MATCH_SYSTEM_THEME_BODY_CLASS);
     if (existing && existing.tagName === 'STYLE') {
       const style = existing as HTMLStyleElement;
       if (style.textContent !== css) {
         style.textContent = css;
+        return true;
       }
-      return;
+      return false;
     }
     existing?.remove();
     const style = this._document.createElement('style');
     style.id = SYSTEM_SCHEME_STYLESHEET_ID;
     style.textContent = css;
     this._document.head.appendChild(style);
+    return true;
   }
 }

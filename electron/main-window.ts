@@ -108,15 +108,17 @@ const mainWinModule: {
 let isTitleBarOverlaySyncEnabled = false;
 
 /**
- * Re-apply the title-bar overlay colors for the given dark state.
- *
- * Shared by the renderer-driven IPC (`UPDATE_TITLE_BAR_DARK_MODE`) and the
- * `nativeTheme.on('updated')` sync in system-theme.ts, so window chrome
- * reacts to OS-level theme flips without a renderer round-trip. No-op when
- * the custom title bar (and with it the WCO overlay) is disabled.
+ * Whether the renderer has pushed its own title-bar overlay choice via
+ * `UPDATE_TITLE_BAR_DARK_MODE`. Once it has, the renderer owns the overlay:
+ * the nativeTheme-driven sync stops overriding it, so a native OS flip cannot
+ * clobber the app's explicit mode (a visible exception to hard-switch
+ * semantics whenever the app mode differs from the OS mode). Native
+ * appearance remains the startup fallback — before the renderer's first
+ * push, native updates still drive the overlay.
  */
-export const syncTitleBarOverlay = (isDarkMode: boolean): void => {
-  if (!isTitleBarOverlaySyncEnabled) return;
+let isRendererOverlayOwner = false;
+
+const applyTitleBarOverlay = (isDarkMode: boolean): void => {
   const win = mainWinModule.win;
   if (!win || win.isDestroyed()) return;
   try {
@@ -129,6 +131,22 @@ export const syncTitleBarOverlay = (isDarkMode: boolean): void => {
     // setTitleBarOverlay may not be available on all platforms
     log('Failed to update title bar overlay:', e);
   }
+};
+
+/**
+ * Re-apply the title-bar overlay colors for the given dark state.
+ *
+ * Shared by the nativeTheme `on('updated')` sync in system-theme.ts (the
+ * renderer-driven IPC applies its own choice directly), so window chrome
+ * reacts to OS-level theme flips without a renderer round-trip — but only
+ * while the renderer hasn't pushed its own overlay choice yet (see
+ * `isRendererOverlayOwner`). No-op when the custom title bar (and with it
+ * the WCO overlay) is disabled.
+ */
+export const syncTitleBarOverlay = (isDarkMode: boolean): void => {
+  if (!isTitleBarOverlaySyncEnabled) return;
+  if (isRendererOverlayOwner) return;
+  applyTitleBarOverlay(isDarkMode);
 };
 
 export const getWin = (): BrowserWindow => {
@@ -674,7 +692,11 @@ export const createWindow = async ({
   // Listen for theme changes to update title bar overlay color and symbol
   if (isUseCustomWindowTitleBar && !IS_MAC) {
     ipcMain.on(IPC.UPDATE_TITLE_BAR_DARK_MODE, (_ev, isDarkMode: boolean) => {
-      syncTitleBarOverlay(isDarkMode);
+      if (!isTitleBarOverlaySyncEnabled) return;
+      // The renderer pushed its own explicit overlay choice: from here on it
+      // owns the overlay and nativeTheme updates stop overriding it.
+      isRendererOverlayOwner = true;
+      applyTitleBarOverlay(isDarkMode);
     });
   }
 

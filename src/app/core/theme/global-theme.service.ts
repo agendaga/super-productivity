@@ -244,8 +244,8 @@ export class GlobalThemeService {
             return of(false);
           default:
             const darkModePreference = window.matchMedia('(prefers-color-scheme: dark)');
-            return fromEvent(darkModePreference, 'change').pipe(
-              map((e: any) => e.matches),
+            return fromEvent<MediaQueryListEvent>(darkModePreference, 'change').pipe(
+              map((e) => e.matches),
               startWith(darkModePreference.matches),
             );
         }
@@ -324,10 +324,14 @@ export class GlobalThemeService {
       // This is here to make web page reloads on non-work-context pages at least usable
       this._setBackgroundTint(true);
       this._initIcons();
-      this._initRequiredThemeMode();
       // OS color-scheme following (Electron): gated solely by the user's
       // "Match system theme" toggle inside SystemColorSchemeService.
+      // Initialized BEFORE required-mode enforcement: its buffered palette
+      // (if any) must be consumed first, so the enforcement's
+      // palette-discovery guard below sees the settled state instead of
+      // writing a darkMode value the persistence effect would then save.
       this._systemColorSchemeService.init();
+      this._initRequiredThemeMode();
       this._initHandlersForInitialBodyClasses();
       this._initThemeWatchers();
 
@@ -347,6 +351,15 @@ export class GlobalThemeService {
 
   private _initRequiredThemeMode(): void {
     const enforceActiveThemeMode = (): void => {
+      // Palette-discovery window: matching is stored ON but
+      // SystemColorSchemeService has not yet confirmed whether a palette
+      // exists (no push received yet). Resolving the required mode now
+      // could write a darkMode value the persistence effect saves, moments
+      // before the buffered palette flips matching on and takes the mode
+      // over. Hold off until the OS service settles — matching turns
+      // effective and steps aside below, or no-palette is confirmed and
+      // enforcement is legitimate.
+      if (this._systemColorSchemeService.isPaletteDiscoveryPending()) return;
       // While "Match system theme" is *effectively* on (preference AND a
       // palette available), the picked theme's required mode is ignored
       // entirely and the OS palette's isDark drives the mode via the

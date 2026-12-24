@@ -1,0 +1,72 @@
+/**
+ * Element-scoped Material variant remaps while "Match system theme" is on.
+ *
+ * Why these live here: the OS scheme's body-scoped stylesheet
+ * (system-color-scheme.service.ts) remaps text/icon/container tokens on
+ * `body`, but Material's compiled theme re-declares many of those tokens at
+ * *element* scope for the color variants (`.mat-mdc-radio-button.mat-accent`,
+ * `.mat-mdc-form-field.mat-warn`, `.mat-datepicker-content.mat-accent`, …).
+ * A custom property declared on a nearer element beats an inherited value,
+ * so the body-scoped remap loses exactly for those variants — radios default
+ * to the accent variant, which made every radio label/icon keep Material's
+ * default while matching. These rules re-declare the same tokens on the
+ * element itself, gated on `body.is-match-system-theme` (toggled by
+ * SystemColorSchemeService alongside the OS stylesheet) so picked themes win
+ * again the moment matching is off.
+ *
+ * Selector shapes are verified against the compiled styles bundle:
+ * - radio/datepicker/select rules must beat the dark-scoped Material
+ *   variants (`.isDarkTheme .mat-mdc-radio-button.mat-primary` = (0,3,0));
+ *   the `body.is-match-system-theme`-prefixed selectors here are (0,3,1).
+ * - the pseudo-checkbox and option rules declare on the element itself, so
+ *   they win over any ancestor's variant declaration regardless of
+ *   specificity.
+ *
+ * Selected/semantic palette colors are preserved: only unselected/label
+ * chrome follows the OS ink (`--ink`/`--ink-muted`). Checked radios,
+ * ripples, selected-state option labels, focused/invalid arrows and disabled
+ * variants are deliberately untouched — they keep the accent/warn palette
+ * semantics.
+ */
+
+body.is-match-system-theme {
+  // Radio label + unselected icon (radios default to the accent variant).
+  .mat-mdc-radio-button.mat-primary,
+  .mat-mdc-radio-button.mat-accent,
+  .mat-mdc-radio-button.mat-warn {
+    --mat-radio-label-text-color: var(--ink);
+    --mat-radio-unselected-icon-color: var(--ink-muted);
+  }
+
+  // Unselected pseudo-checkbox icon: a declaration on the element itself
+  // beats any ancestor's `.mat-primary`/`.mat-accent`/`.mat-warn` element
+  // declaration (those set the token at ancestor scope and inherit down).
+  .mat-pseudo-checkbox-full {
+    --mat-pseudo-checkbox-full-unselected-icon-color: var(--ink-muted);
+  }
+
+  // Option labels on accent/warn variants: the option element always gets
+  // the declaration, so it beats the variant scopes that re-declare the
+  // token on panels/elements nearer than `body`. Selected-state labels keep
+  // their accent/warn token.
+  .mat-mdc-option {
+    --mat-option-label-text-color: var(--ink);
+  }
+
+  // Select trigger text + chevrons on accent/warn form-field variants (the
+  // doubled class beats `.isDarkTheme .mat-mdc-form-field.mat-accent`, the
+  // highest-specificity compiled declaration of these tokens). Base
+  // (non-variant) fields stay on the OS sheet's body-scoped remap; focused
+  // and invalid arrows keep the palette semantics.
+  .mat-mdc-form-field.mat-mdc-form-field {
+    --mat-select-enabled-trigger-text-color: var(--ink);
+    --mat-select-enabled-arrow-color: var(--ink-muted);
+  }
+
+  // Datepicker calendar container on accent/warn variants rides the OS
+  // container rung (`--os-container-color`, set by the OS sheet's background
+  // block). Base variants are covered by the sheet's body-scoped value.
+  .mat-datepicker-content.mat-datepicker-content {
+    --mat-datepicker-calendar-container-background-color: var(--os-container-color);
+  }
+}
