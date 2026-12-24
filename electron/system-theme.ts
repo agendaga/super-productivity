@@ -43,6 +43,10 @@ const PORTAL_KEY = 'color-scheme';
 const PORTAL_MONITOR_RESTART_DELAY_MS = 2000;
 const PORTAL_MONITOR_RESTART_MAX_DELAY_MS = 30000;
 const PORTAL_MONITOR_KILL_TIMEOUT_MS = 1000;
+// A monitor that survived this long without exiting is healthy: its exit
+// (crash, bus restart) is an isolated event, not a crash loop, so the
+// restart backoff resets instead of growing.
+const PORTAL_MONITOR_HEALTHY_RUNTIME_MS = 60000;
 
 // --- Linux: omarchy theme palette ------------------------------------------
 // Omarchy 4 keeps the active theme under XDG state, Omarchy 3 under config.
@@ -78,6 +82,30 @@ const omarchyWatchers = new Map<string, OmarchyWatcherEntry>();
 // a readiness push must never invalidate an in-flight palette read.
 let omarchyReadSeq = 0;
 
+// --- Initial palette lookup gate (Linux) ------------------------------------
+//
+// The renderer treats ANY pushed payload as definitive OS-theme discovery,
+// and portal discovery and palette discovery start concurrently (the initial
+// palette read is debounced by OMARCHY_REREAD_DEBOUNCE_MS). An early
+// isDark-only push in that window would settle the renderer's discovery
+// without a palette; with stored matching on, its required-mode enforcement
+// then persists the wrong mode and a later palette cannot undo the write.
+// While the initial lookup is outstanding, the pusher therefore withholds
+// isDark-only payloads; a palette publication settles the gate first and
+// pushes palette-bearing, which is never withheld.
+let isInitialPaletteLookupOutstanding = false;
+
+/**
+ * One-shot: the initial palette lookup settled — a palette was published
+ * (by the caller, before this runs) or its absence was confirmed. Releases
+ * any isDark-only payload the pusher withheld during the lookup.
+ */
+const settleInitialPaletteLookup = (): void => {
+  if (!isInitialPaletteLookupOutstanding) return;
+  isInitialPaletteLookupOutstanding = false;
+  void pusher?.releaseHeldIsDarkOnlyPush();
+};
+
 // --- Renderer push: dedup + generation guard ---------------------------------
 //
 // The scheme is pushed on nativeTheme updates, omarchy palette changes and
@@ -106,6 +134,14 @@ export interface OsColorSchemePusher {
    * force-deliver the current payload.
    */
   onRendererReady: () => Promise<void>;
+  /**
+   * The initial palette lookup settled (a palette was found, or its absence
+   * was confirmed): deliver an isDark-only payload withheld while the lookup
+   * was outstanding, if one is waiting. See the hold comment below.
+   */
+  releaseHeldIsDarkOnlyPush: () => Promise<void>;
+  /** Stop all delivery: outstanding generations can no longer send. */
+  dispose: () => void;
 }
 
 export const createOsColorSchemePusher = ({
@@ -113,35 +149,71 @@ export const createOsColorSchemePusher = ({
   getPalette,
   getIsDark,
   readRounding,
+  isPaletteLookupOutstanding = (): boolean => false,
 }: {
   getWin: () => BrowserWindow | undefined;
   /** Current omarchy palette (validated) — null pushes an isDark-only payload. */
   getPalette: () => OsColorScheme | null;
   getIsDark: () => boolean;
   readRounding: () => Promise<number | null>;
+  /**
+   * True while the initial omarchy palette lookup is still running (Linux
+   * only; isDark-only pushes are withheld for that window, see below).
+   */
+  isPaletteLookupOutstanding?: () => boolean;
 }): OsColorSchemePusher => {
   let lastSentPayloadJson: string | null = null;
   let requestSeq = 0;
+  let isFactoryDisposed = false;
+  // An isDark-only completion was withheld by the initial-lookup hold.
+  let hasHeldIsDarkOnlyPush = false;
+  // The withheld completion was a forced delivery (renderer readiness); the
+  // release must stay forced or the fresh document would never receive it.
+  let isForcedDeliveryPending = false;
 
   const send = (payload: OsColorScheme, force: boolean): void => {
+    if (isFactoryDisposed) return;
     const win = getWin();
     if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
     const json = JSON.stringify(payload);
     if (!force && json === lastSentPayloadJson) return;
-    // Record only after a real handoff: an early push (window not up yet)
-    // stays uncached so the next APP_READY / 'updated' retries it.
-    win.webContents.send(IPC.OS_COLOR_SCHEME_CHANGED, payload);
+    try {
+      // Record only after a real handoff: an early push (window not up yet)
+      // stays uncached so the next APP_READY / 'updated' retries it. A thrown
+      // send counts the same — uncached — and is swallowed because the
+      // caller fire-and-forgets this promise and uncaught rejections are
+      // fatal in the main process.
+      win.webContents.send(IPC.OS_COLOR_SCHEME_CHANGED, payload);
+    } catch (e) {
+      log.debug('OS color scheme push failed:', e);
+      return;
+    }
     lastSentPayloadJson = json;
   };
 
   const buildAndSend = async (gen: number, force: boolean): Promise<void> => {
     const palette = getPalette();
     const isDark = getIsDark();
+    if (!palette && isPaletteLookupOutstanding()) {
+      // Hold: the renderer treats ANY pushed payload as definitive OS-theme
+      // discovery, and the initial palette read is debounced, so an early
+      // portal / nativeTheme 'updated' / APP_READY push could settle
+      // discovery as isDark-only — with stored matching on, its required-
+      // mode enforcement then persists the wrong mode, and a palette
+      // arriving later cannot undo that write. Palette-bearing payloads
+      // bypass the hold (they always settle discovery correctly). Releasing
+      // re-reads the current state under a fresh generation, so the newest
+      // state wins and any older in-flight completion is dropped.
+      hasHeldIsDarkOnlyPush = true;
+      if (force) isForcedDeliveryPending = true;
+      return;
+    }
     if (palette) {
       // The rounding read belongs to this request's generation.
       const rounding = await readRounding();
       // A newer request owns the renderer now — drop the stale completion.
-      if (gen !== requestSeq) return;
+      // Disposal invalidates generations too: nothing sends after it.
+      if (isFactoryDisposed || gen !== requestSeq) return;
       if (rounding !== null) {
         palette.cornerRadius = rounding;
       }
@@ -149,16 +221,38 @@ export const createOsColorSchemePusher = ({
     send(palette ?? { isDark }, force);
   };
 
+  // Callers fire-and-forget (`void pusher.request()`), and the app treats an
+  // uncaught exception as fatal: a failed push must resolve, not reject.
+  const guarded = (run: () => Promise<void>): Promise<void> =>
+    run().catch((e) => log.debug('OS color scheme push failed:', e));
+
   return {
     request: ({ force } = {}): Promise<void> => {
       const gen = ++requestSeq;
-      return buildAndSend(gen, force === true);
+      return guarded(() => buildAndSend(gen, force === true));
     },
     onRendererReady: (): Promise<void> => {
       // The renderer document changed: whatever it received before is gone.
       lastSentPayloadJson = null;
       const gen = ++requestSeq;
-      return buildAndSend(gen, true);
+      return guarded(() => buildAndSend(gen, true));
+    },
+    releaseHeldIsDarkOnlyPush: (): Promise<void> => {
+      if (!hasHeldIsDarkOnlyPush) return Promise.resolve();
+      hasHeldIsDarkOnlyPush = false;
+      const force = isForcedDeliveryPending;
+      isForcedDeliveryPending = false;
+      // The release is the newest request: it re-reads the current state
+      // (which supersedes every held payload) and bumps the generation, so
+      // an in-flight older completion cannot push after it.
+      const gen = ++requestSeq;
+      return guarded(() => buildAndSend(gen, force));
+    },
+    dispose: (): void => {
+      // Bump the generation so a completion that already passed its awaits
+      // (e.g. a pending rounding read) is discarded on resume.
+      isFactoryDisposed = true;
+      requestSeq++;
     },
   };
 };
@@ -187,6 +281,7 @@ export const initSystemTheme = ({
       omarchyPalette ? parseOsColorSchemePayload(omarchyPalette) : null,
     getIsDark: () => nativeTheme.shouldUseDarkColors,
     readRounding: readHyprlandRounding,
+    isPaletteLookupOutstanding: () => isInitialPaletteLookupOutstanding,
   });
 
   nativeTheme.on('updated', onNativeThemeUpdated);
@@ -259,10 +354,32 @@ const readPortalColorScheme = async (): Promise<PortalColorScheme | null> => {
 
 const initPortalScheme = async (): Promise<void> => {
   const scheme = await readPortalColorScheme();
+  // The read is async: quit can land while it is in flight, and applying
+  // afterwards would resurrect theme state on a dying app.
+  if (isDisposed) return;
   if (scheme) {
     applyPortalScheme(scheme);
   }
   startPortalMonitor();
+};
+
+// Bumped whenever a newer source of portal truth appears: a fresh monitor
+// start begins a new reconciliation, a live monitor signal outranks any
+// outstanding reconciliation read, and disposal invalidates everything. A
+// slow reconciliation read whose generation no longer matches must not push
+// stale state over a live signal.
+let portalReconcileGen = 0;
+
+/**
+ * Re-read the portal setting once and apply it, guarded by the generation
+ * captured at call time.
+ */
+const reconcilePortalScheme = async (gen: number): Promise<void> => {
+  const scheme = await readPortalColorScheme();
+  if (isDisposed || gen !== portalReconcileGen) return;
+  // applyPortalScheme only acts on a change, so an unchanged setting is a
+  // no-op (no renderer push for nothing).
+  if (scheme) applyPortalScheme(scheme);
 };
 
 const startPortalMonitor = (): void => {
@@ -281,21 +398,35 @@ const startPortalMonitor = (): void => {
     return;
   }
   portalMonitorChild = child;
+  const monitorStartedAtMs = Date.now();
+  // The monitor only reports changes: any scheme flip while it was down (or
+  // before its first connect) is invisible to it. Re-read the setting once
+  // on (re)connect so the downtime gap closes; a live signal that arrives
+  // meanwhile bumps the generation and the stale read is dropped.
+  const reconcileGen = ++portalReconcileGen;
+  void reconcilePortalScheme(reconcileGen);
   // gdbus monitor emits one line per portal signal; readline keeps a
   // notification split across stdout chunks whole.
   let lines: Interface | null = null;
   if (child.stdout) {
     lines = createInterface({ input: child.stdout });
     lines.on('line', (line: string) => {
-      // A monitor that delivers data is healthy — reset the restart backoff.
-      portalMonitorRestartDelayMs = PORTAL_MONITOR_RESTART_DELAY_MS;
       if (!line.includes(PORTAL_KEY) || !line.includes(PORTAL_APPEARANCE_NS)) {
         return;
       }
       const match = line.match(/uint32\s+(\d+)/);
       if (!match) return;
       const scheme = decodePortalColorScheme(parseInt(match[1], 10));
-      if (scheme) applyPortalScheme(scheme);
+      if (!scheme) return;
+      // A parsed scheme line is the only output that proves the monitor
+      // works — reset the restart backoff here, not on every line (gdbus
+      // monitor also prints startup banner lines, which would pin a
+      // banner-and-exit crash loop at the minimum delay). The live signal
+      // is also the newest portal truth: invalidate any outstanding
+      // reconciliation read.
+      portalMonitorRestartDelayMs = PORTAL_MONITOR_RESTART_DELAY_MS;
+      portalReconcileGen++;
+      applyPortalScheme(scheme);
     });
   }
   let failedToRun = false;
@@ -309,6 +440,12 @@ const startPortalMonitor = (): void => {
     lines?.close();
     if (portalMonitorChild !== child) return; // disposed or replaced
     portalMonitorChild = null;
+    // Sustained runtime without exiting means the monitor works: its exit
+    // is an isolated event (bus restart, crash), so restart at the minimum
+    // delay instead of growing the backoff.
+    if (Date.now() - monitorStartedAtMs >= PORTAL_MONITOR_HEALTHY_RUNTIME_MS) {
+      portalMonitorRestartDelayMs = PORTAL_MONITOR_RESTART_DELAY_MS;
+    }
     if (failedToRun) return;
     schedulePortalMonitorRestart();
   });
@@ -351,29 +488,47 @@ export const pickOmarchyCurrentDir = (
   return null;
 };
 
-/** Exported for system-theme.test.cjs. */
+/**
+ * Exported for system-theme.test.cjs.
+ *
+ * Marks the initial palette lookup as outstanding so isDark-only pushes are
+ * withheld until the first read completes (or absence is established), then
+ * wires the watches.
+ */
 export const initOmarchyPaletteWatcher = (): void => {
+  isInitialPaletteLookupOutstanding = true;
   const currentDir = pickOmarchyCurrentDir(
     OMARCHY_CURRENT_DIRS.map((relDir) => path.join(homedir(), relDir)),
     existsSync,
   );
   if (!currentDir) {
+    settleInitialPaletteLookup();
     log.debug('No omarchy theme directory found; OS palette following stays off');
     return;
   }
+  let parentWatcher: FSWatcher;
   try {
-    const parentWatcher = watch(currentDir, () => onCurrentDirEvent(currentDir));
-    parentWatcher.on('error', () => {
-      log.debug('Stopped watching omarchy theme directory');
-    });
-    omarchyParentWatchers.set(currentDir, parentWatcher);
+    parentWatcher = watch(currentDir, () => onCurrentDirEvent(currentDir));
   } catch {
+    settleInitialPaletteLookup();
     return;
   }
+  parentWatcher.on('error', () => {
+    log.debug('Stopped watching omarchy theme directory');
+  });
+  omarchyParentWatchers.set(currentDir, parentWatcher);
   const themeDir = path.join(currentDir, 'theme');
   if (existsSync(themeDir)) {
     rebindThemeDirWatcher(themeDir);
     scheduleOmarchyReread(themeDir);
+    // A failed inner watch leaves nothing to run the debounced initial read
+    // — settle the gate instead of withholding isDark-only pushes forever.
+    if (!omarchyWatchers.has(themeDir)) settleInitialPaletteLookup();
+  } else {
+    // Nothing to read yet: absence is established for now, and the parent
+    // watch schedules the first read (palette-bearing, never withheld) once
+    // the theme directory appears.
+    settleInitialPaletteLookup();
   }
 };
 
@@ -410,6 +565,10 @@ const stopOmarchyWatcher = (dir: string): void => {
   entry.watcher.close();
   if (entry.timer) clearTimeout(entry.timer);
   omarchyWatchers.delete(dir);
+  // A removed entry can never run the debounced read the initial lookup
+  // gate waits for (its watch errored): settle the gate so withheld
+  // isDark-only pushes are not stuck forever.
+  settleInitialPaletteLookup();
 };
 
 const scheduleOmarchyReread = (dir: string): void => {
@@ -427,22 +586,29 @@ const rereadOmarchyPalette = async (
   entry: OmarchyWatcherEntry,
 ): Promise<void> => {
   const gen = ++omarchyReadSeq;
-  let content: string;
+  let content: string | null = null;
   try {
     content = await readFile(path.join(dir, 'colors.toml'), 'utf8');
   } catch {
     // Briefly absent mid theme swap — keep the last good palette.
+  }
+  // A newer read owns the palette — drop the stale completion. Quit landing
+  // mid-read must not publish either.
+  if (isDisposed || gen !== omarchyReadSeq) return;
+  if (content === null) {
+    // The first read completed without a palette: absence is established
+    // for the discovery gate (later watcher events re-read and push
+    // palette-bearing, which is never withheld).
+    settleInitialPaletteLookup();
     return;
   }
-  // A newer read owns the palette — drop the stale completion.
-  if (gen !== omarchyReadSeq) return;
   let name: string | undefined;
   try {
     name = (await readFile(path.join(dir, '..', 'theme.name'), 'utf8')).trim();
   } catch {
     name = undefined;
   }
-  if (gen !== omarchyReadSeq) return;
+  if (isDisposed || gen !== omarchyReadSeq) return;
   let payload: OsColorScheme | null = null;
   try {
     payload = deriveOmarchyScheme(parseColorsToml(content), name);
@@ -455,10 +621,17 @@ const rereadOmarchyPalette = async (
       entry.hasWarnedParseError = true;
       log.warn('Could not map omarchy colors.toml; keeping the last known palette');
     }
+    settleInitialPaletteLookup();
     return;
   }
   entry.hasWarnedParseError = false;
+  // Publish first, then settle the gate: the release re-reads the current
+  // state, so with the palette in place it can only deliver palette-bearing
+  // (deduped unless forced) — never the withheld isDark-only payload, which
+  // would otherwise race ahead of the palette and settle the renderer's
+  // discovery too early.
   setOmarchyPalette(payload);
+  settleInitialPaletteLookup();
 };
 
 // --- Hyprland window rounding (Linux, omarchy corners) ----------------------
@@ -543,10 +716,19 @@ const killPortalMonitor = (child: ChildProcess): void => {
 export const disposeSystemTheme = (): void => {
   if (isDisposed) return;
   isDisposed = true;
+  // Invalidate outstanding portal reads (initial + reconciliation) before
+  // anything completes: a late read must not write theme state.
+  portalReconcileGen++;
 
   nativeTheme.removeListener('updated', onNativeThemeUpdated);
   ipcMain.removeListener(IPC.APP_READY, onAppReady);
+  // Abort in-flight pusher work (a pending rounding read must not send) and
+  // drop the reference so nothing new can be requested.
+  pusher?.dispose();
   pusher = null;
+  // The gate is moot once disposal starts; settle without a pusher so the
+  // flag can never leak into a re-initialized instance.
+  isInitialPaletteLookupOutstanding = false;
 
   if (portalMonitorRestartTimer) {
     clearTimeout(portalMonitorRestartTimer);

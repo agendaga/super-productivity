@@ -77,23 +77,27 @@ test('parseHyprctlRoundingOutput: garbage, missing int and junk types return nul
 // The factory is the module's real send path (initSystemTheme wires it to
 // win.webContents.send); only nativeTheme/ipcMain wiring sits outside it.
 
-const createPusherHarness = () => {
+const createPusherHarness = ({ lookupOutstanding = false } = {}) => {
   const sent = [];
   const pendingRounding = [];
   let win = null;
   let palette = { isDark: true, accent: '#cba6f7', background: '#1e1e2e' };
+  // isDark when no palette is published (nativeTheme.shouldUseDarkColors).
+  let isDark = true;
   let rounding = null;
   let deferRounding = false;
+  let isLookupOutstanding = lookupOutstanding;
   const pusher = createOsColorSchemePusher({
     getWin: () => win,
     getPalette: () => palette,
-    getIsDark: () => palette.isDark,
+    getIsDark: () => (palette ? palette.isDark : isDark),
     readRounding: () =>
       deferRounding
         ? new Promise((resolve) => {
             pendingRounding.push(resolve);
           })
         : Promise.resolve(rounding),
+    isPaletteLookupOutstanding: () => isLookupOutstanding,
   });
   return {
     pusher,
@@ -103,15 +107,24 @@ const createPusherHarness = () => {
     setPalette: (p) => {
       palette = p;
     },
+    setIsDark: (v) => {
+      isDark = v;
+    },
+    setLookupOutstanding: (v) => {
+      isLookupOutstanding = v;
+    },
     deferRoundingReads: () => {
       deferRounding = true;
     },
-    showWindow: () => {
+    showWindow: ({ sendThrows = false } = {}) => {
       win = {
         isDestroyed: () => false,
         webContents: {
           isDestroyed: () => false,
-          send: (event, payload) => sent.push({ event, payload }),
+          send: (event, payload) => {
+            if (sendThrows) throw new Error('webContents.send failed');
+            sent.push({ event, payload });
+          },
         },
       };
     },
@@ -175,6 +188,109 @@ test('pusher: out-of-order rounding reads cannot push a stale palette', async ()
     background: '#eff1f5',
     cornerRadius: 12,
   });
+});
+
+// --- Pusher: initial palette lookup hold ---------------------------------------
+// The renderer treats ANY pushed payload as definitive discovery completion,
+// so an isDark-only push delivered before the initial palette read settles
+// (debounced ~300ms in production) can make the renderer persist the wrong
+// mode with stored matching on. The main process withholds isDark-only
+// payloads until the lookup settles.
+
+test('pusher: an isDark-only push is held while the initial palette lookup is outstanding', async () => {
+  const h = createPusherHarness({ lookupOutstanding: true });
+  h.setPalette(null); // no omarchy palette: the push would be isDark-only
+  h.showWindow();
+  await h.pusher.request(); // portal / nativeTheme 'updated' isDark-only push
+  assert.equal(h.sent.length, 0);
+  h.setLookupOutstanding(false); // lookup settles: no palette exists
+  await h.pusher.releaseHeldIsDarkOnlyPush();
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, { isDark: true });
+});
+
+test('pusher: palette-bearing pushes bypass the hold and supersede a held isDark-only payload', async () => {
+  const h = createPusherHarness({ lookupOutstanding: true });
+  h.setPalette(null);
+  h.showWindow();
+  await h.pusher.request(); // held isDark-only
+  assert.equal(h.sent.length, 0);
+  h.setPalette({ isDark: false, accent: '#89b4fa', background: '#eff1f5' });
+  await h.pusher.request(); // palette publication — never withheld
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, {
+    isDark: false,
+    accent: '#89b4fa',
+    background: '#eff1f5',
+  });
+  h.setLookupOutstanding(false);
+  await h.pusher.releaseHeldIsDarkOnlyPush(); // the held payload is stale now
+  assert.equal(h.sent.length, 1); // deduped: the palette already went out
+});
+
+test('pusher: the release delivers the newest state, not the held snapshot', async () => {
+  const h = createPusherHarness({ lookupOutstanding: true });
+  h.setPalette(null);
+  h.showWindow();
+  await h.pusher.request(); // held while dark
+  h.setPalette({ isDark: false, accent: '#89b4fa', background: '#eff1f5' });
+  h.setLookupOutstanding(false);
+  await h.pusher.releaseHeldIsDarkOnlyPush();
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, {
+    isDark: false,
+    accent: '#89b4fa',
+    background: '#eff1f5',
+  });
+});
+
+test('pusher: APP_READY during the hold is not lost; it delivers after release', async () => {
+  const h = createPusherHarness({ lookupOutstanding: true });
+  h.setPalette(null);
+  h.showWindow();
+  await h.pusher.onRendererReady(); // forced delivery withheld with the hold
+  assert.equal(h.sent.length, 0);
+  h.setLookupOutstanding(false);
+  await h.pusher.releaseHeldIsDarkOnlyPush(); // still forced — fresh document
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, { isDark: true });
+  // The forced release updated the dedup cache like any forced delivery.
+  await h.pusher.request();
+  assert.equal(h.sent.length, 1);
+});
+
+// --- Pusher: disposal ------------------------------------------------------------
+
+test('pusher: disposal aborts an in-flight rounding read before it sends', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  h.deferRoundingReads();
+  const pending = h.pusher.request();
+  h.pusher.dispose();
+  h.pendingRounding[0](12); // the read completes after disposal
+  await pending; // must resolve, not reject
+  assert.equal(h.sent.length, 0);
+});
+
+test('pusher: nothing is sent after disposal', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  h.pusher.dispose();
+  await h.pusher.request();
+  await h.pusher.onRendererReady();
+  await h.pusher.releaseHeldIsDarkOnlyPush();
+  assert.equal(h.sent.length, 0);
+});
+
+test('pusher: a throwing webContents.send is swallowed, uncached, and never rejects', async () => {
+  const h = createPusherHarness();
+  h.showWindow({ sendThrows: true });
+  await h.pusher.request(); // must resolve despite the throw
+  assert.equal(h.sent.length, 0);
+  h.showWindow(); // a working window appears
+  await h.pusher.request(); // the failed delivery must not count as sent
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, h.getPalette());
 });
 
 // --- Portal color-scheme decode --------------------------------------------
@@ -521,8 +637,11 @@ test('parseOsColorSchemePayload: trims names and strips unknown fields', () => {
 // the watcher wiring itself is exercised, not just the precedence helper.
 
 const FAKE_HOME = '/home/omarchy-fixture';
-const STATE_DIR = `${FAKE_HOME}/.local/state/omarchy/current`;
-const CONFIG_DIR = `${FAKE_HOME}/.config/omarchy/current`;
+// Built with path.join like production (homedir() + relative dirs), so the
+// fake lookups match on every platform.
+const STATE_DIR = path.join(FAKE_HOME, '.local', 'state', 'omarchy', 'current');
+const CONFIG_DIR = path.join(FAKE_HOME, '.config', 'omarchy', 'current');
+const themeDirOf = (dir) => path.join(dir, 'theme');
 
 const createFsOsShim = (existingDirs) => {
   const realFs = require('fs');
@@ -568,22 +687,22 @@ const withFsOsShim = (existingDirs, run) => {
 
 test('omarchy watcher: state directory wins; legacy config path is not watched', () => {
   let watchedDirs;
-  withFsOsShim(new Set([STATE_DIR, CONFIG_DIR, `${STATE_DIR}/theme`]), (mod, shim) => {
+  withFsOsShim(new Set([STATE_DIR, CONFIG_DIR, themeDirOf(STATE_DIR)]), (mod, shim) => {
     mod.initOmarchyPaletteWatcher();
     watchedDirs = shim.watchedDirs.slice();
   });
   // Startup with both directories present: only the state source is watched,
   // so the legacy palette can never win.
-  assert.deepEqual(watchedDirs.sort(), [STATE_DIR, `${STATE_DIR}/theme`].sort());
+  assert.deepEqual(watchedDirs.sort(), [STATE_DIR, themeDirOf(STATE_DIR)].sort());
 });
 
 test('omarchy watcher: falls back to the legacy config directory when state is absent', () => {
   let watchedDirs;
-  withFsOsShim(new Set([CONFIG_DIR, `${CONFIG_DIR}/theme`]), (mod, shim) => {
+  withFsOsShim(new Set([CONFIG_DIR, themeDirOf(CONFIG_DIR)]), (mod, shim) => {
     mod.initOmarchyPaletteWatcher();
     watchedDirs = shim.watchedDirs.slice();
   });
-  assert.deepEqual(watchedDirs.sort(), [CONFIG_DIR, `${CONFIG_DIR}/theme`].sort());
+  assert.deepEqual(watchedDirs.sort(), [CONFIG_DIR, themeDirOf(CONFIG_DIR)].sort());
 });
 
 test('omarchy watcher: nothing is watched without an omarchy directory', () => {
@@ -598,7 +717,7 @@ test('omarchy watcher: nothing is watched without an omarchy directory', () => {
 test('omarchy watcher: replacement rebinds the inner watch; dispose closes everything', () => {
   let shim;
   let mod;
-  withFsOsShim(new Set([STATE_DIR, `${STATE_DIR}/theme`]), (m, s) => {
+  withFsOsShim(new Set([STATE_DIR, themeDirOf(STATE_DIR)]), (m, s) => {
     mod = m;
     shim = s;
     mod.initOmarchyPaletteWatcher();
@@ -608,18 +727,283 @@ test('omarchy watcher: replacement rebinds the inner watch; dispose closes every
   shim.parentEvents.find((e) => e.dir === STATE_DIR).listener();
   assert.deepEqual(shim.watchedDirs, [
     STATE_DIR,
-    `${STATE_DIR}/theme`,
-    `${STATE_DIR}/theme`,
+    themeDirOf(STATE_DIR),
+    themeDirOf(STATE_DIR),
   ]);
 
   mod.disposeSystemTheme();
   // Parent + both inner watchers closed; a late parent event schedules nothing.
   assert.deepEqual(shim.closedDirs.slice().sort(), [
     STATE_DIR,
-    `${STATE_DIR}/theme`,
-    `${STATE_DIR}/theme`,
+    themeDirOf(STATE_DIR),
+    themeDirOf(STATE_DIR),
   ]);
   const watchesAfterDispose = shim.watchedDirs.length;
   shim.parentEvents.find((e) => e.dir === STATE_DIR).listener();
   assert.equal(shim.watchedDirs.length, watchesAfterDispose);
+});
+
+// --- Portal monitor: reconciliation, backoff, disposal (module harness) --------
+// initSystemTheme drives portal reads through child_process.exec and the live
+// watcher through child_process.spawn. Shim both behind a mutable nativeTheme
+// (themeSource changes fire 'updated' like real Electron) so the real wiring
+// — reads, monitor lines, restart scheduling — is exercised. fs/os are shimmed
+// away so no real home directory is inspected; without an omarchy directory
+// the initial palette lookup settles immediately and pushes flow unheld.
+
+const util = require('node:util');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+
+// Real gdbus monitor signal shape (matches the module's line parser).
+const gdbusSignalLine = (value) =>
+  '/org/freedesktop/portal/desktop: org.freedesktop.portal.Settings.SettingChanged ' +
+  `('org.freedesktop.appearance', 'color-scheme', <uint32 ${value}>)`;
+const GDBUS_BANNER_LINE = 'gdbus monitor: listening for portal signals';
+
+const PORTAL_MONITOR_RESTART_DELAY_MS = 2000; // mirrors system-theme.ts
+
+const createPortalHarness = () => {
+  const sent = [];
+  const updatedListeners = [];
+  const execCalls = [];
+  const children = [];
+  const nativeTheme = {
+    // Real electron: shouldUseDarkColors follows the themeSource override.
+    get shouldUseDarkColors() {
+      return nativeTheme.themeSourceValue === 'dark';
+    },
+    on(event, listener) {
+      if (event === 'updated') updatedListeners.push(listener);
+    },
+    removeListener(event, listener) {
+      if (event !== 'updated') return;
+      const i = updatedListeners.indexOf(listener);
+      if (i >= 0) updatedListeners.splice(i, 1);
+    },
+  };
+  Object.defineProperty(nativeTheme, 'themeSource', {
+    get: () => nativeTheme.themeSourceValue,
+    set: (value) => {
+      if (nativeTheme.themeSourceValue === value) return;
+      nativeTheme.themeSourceValue = value;
+      // Real electron fires 'updated' on a themeSource change; the handler
+      // re-pushes the scheme payload.
+      for (const listener of [...updatedListeners]) listener();
+    },
+  });
+  nativeTheme.themeSourceValue = 'system';
+
+  const execShim = Object.assign(() => {}, {
+    // promisify(exec) picks this up, matching the real exec's promise shape.
+    [util.promisify.custom]: (command) => {
+      // The `which gdbus` availability probe precedes every portal read and
+      // is not interesting to the tests — auto-succeed it.
+      if (command.startsWith('which ')) return Promise.resolve({ stdout: '' });
+      return new Promise((resolve, reject) => {
+        execCalls.push({ command, resolve, reject });
+      });
+    },
+  });
+  const spawnShim = () => {
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      exitCode: null,
+      signalCode: null,
+      kill: () => true,
+    });
+    children.push(child);
+    return child;
+  };
+
+  const fsOsShim = createFsOsShim(new Set());
+  // Pump the loop so exec continuations and readline line events run.
+  const pump = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const shims = {
+    electron: {
+      BrowserWindow: class {},
+      ipcMain: { on() {}, removeListener() {} },
+      nativeTheme,
+    },
+    child_process: { exec: execShim, spawn: spawnShim },
+    fs: fsOsShim.fsShim,
+    os: fsOsShim.osShim,
+  };
+  const outerLoad = Module._load;
+  Module._load = function portalHarnessLoad(request, parent, isMain) {
+    if (shims[request]) return shims[request];
+    return outerLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const modulePath = require.resolve(path.resolve(__dirname, 'system-theme.ts'));
+    delete require.cache[modulePath];
+    const mod = require(modulePath);
+    const win = {
+      isDestroyed: () => false,
+      webContents: {
+        isDestroyed: () => false,
+        send: (event, payload) => sent.push({ event, payload }),
+      },
+    };
+    return {
+      mod,
+      sent,
+      execCalls,
+      children,
+      nativeTheme,
+      win,
+      settle: pump,
+      writeLine: async (child, line) => {
+        child.stdout.write(`${line}\n`);
+        await pump();
+      },
+      closeChild: async (child) => {
+        child.exitCode = 0;
+        child.emit('close', 0);
+        await pump();
+      },
+    };
+  } finally {
+    Module._load = outerLoad;
+  }
+};
+
+/**
+ * Boot the module: the startup portal read resolves, the first monitor
+ * connects, and its reconciliation read is left for the caller (index 1).
+ * Exec call indices: one portal read per source — the startup read (0), then
+ * one reconciliation read per monitor start.
+ */
+const bootPortalHarness = async (h, startupScheme) => {
+  h.mod.initSystemTheme({ getWin: () => h.win });
+  await h.settle(); // the which-gdbus probe auto-resolves; the startup read registers (index 0)
+  h.execCalls[0].resolve({ stdout: `(<uint32 ${startupScheme},>)` });
+  await h.settle(); // applies the scheme, spawns monitor #1, registers its reconcile read (index 1)
+  h.execCalls[1].resolve({ stdout: `(<uint32 ${startupScheme},>)` }); // monitor #1 reconcile
+  await h.settle();
+  assert.equal(h.children.length, 1);
+};
+
+test('portal monitor: a restart reconciles a scheme missed during downtime', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const h = createPortalHarness();
+  await bootPortalHarness(h, 1); // dark
+  assert.equal(h.nativeTheme.themeSource, 'dark');
+  assert.equal(h.sent.length, 1); // the startup flip pushed
+
+  // The monitor dies; the user flips to light while it is down. The restart
+  // must reconcile instead of waiting for the next live signal.
+  await h.closeChild(h.children[0]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 2);
+  await h.settle(); // registers monitor #2's reconciliation read (index 2)
+  h.execCalls[2].resolve({ stdout: '(<uint32 2>,)' }); // monitor #2 reconcile
+  await h.settle();
+  assert.equal(h.nativeTheme.themeSource, 'light');
+  assert.equal(h.sent.length, 2); // the flip reached the renderer
+
+  // An unchanged reconciliation read must not push.
+  await h.closeChild(h.children[1]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS * 2); // backoff doubled after #2's exit
+  assert.equal(h.children.length, 3);
+  await h.settle(); // registers monitor #3's reconciliation read (index 3)
+  h.execCalls[3].resolve({ stdout: '(<uint32 2>,)' }); // still light
+  await h.settle();
+  assert.equal(h.nativeTheme.themeSource, 'light');
+  assert.equal(h.sent.length, 2);
+});
+
+test('portal monitor: a live signal wins over an outstanding reconciliation read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const h = createPortalHarness();
+  await bootPortalHarness(h, 1); // dark
+
+  await h.closeChild(h.children[0]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 2); // monitor #2 reconcile (index 3) pending
+
+  // A live signal arrives before the reconciliation read completes.
+  await h.writeLine(h.children[1], gdbusSignalLine(2)); // light
+  assert.equal(h.nativeTheme.themeSource, 'light');
+  assert.equal(h.sent.length, 2);
+
+  // The stale reconciliation read must not overwrite the live signal.
+  h.execCalls[2].resolve({ stdout: '(<uint32 1>,)' });
+  await h.settle();
+  assert.equal(h.nativeTheme.themeSource, 'light');
+  assert.equal(h.sent.length, 2);
+});
+
+test('portal monitor: banner lines do not reset the restart backoff; a scheme line does', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const h = createPortalHarness();
+  await bootPortalHarness(h, 1);
+
+  // First restart at the minimum delay (backoff 2000 → 4000).
+  await h.closeChild(h.children[0]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 2);
+
+  // Monitor #2 prints only a banner, then dies: the backoff must keep
+  // growing (4000), not reset to 2000.
+  await h.writeLine(h.children[1], GDBUS_BANNER_LINE);
+  await h.closeChild(h.children[1]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 2); // restart not due yet
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 3); // #3 spawned at 4000
+
+  // A real scheme line proves the monitor works: backoff resets to 2000.
+  await h.writeLine(h.children[2], gdbusSignalLine(1));
+  await h.closeChild(h.children[2]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 4); // #4 spawned at 2000, not 8000
+});
+
+test('portal monitor: sustained healthy runtime resets the restart backoff', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const h = createPortalHarness();
+  await bootPortalHarness(h, 1);
+
+  // First restart: backoff 2000 → 4000.
+  await h.closeChild(h.children[0]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 2);
+
+  // Monitor #2 ran for over a minute without a scheme line (idle bus is
+  // still healthy): its exit is an isolated event, so restart at 2000.
+  t.mock.timers.tick(61000);
+  await h.closeChild(h.children[1]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 3);
+});
+
+// --- Disposal: outstanding async work must not touch state ---------------------
+
+test('system theme: disposal aborts an outstanding startup portal read', async () => {
+  const h = createPortalHarness();
+  h.mod.initSystemTheme({ getWin: () => h.win });
+  await h.settle();
+  assert.equal(h.execCalls.length, 1); // startup read pending, no monitor yet
+
+  h.mod.disposeSystemTheme();
+  h.execCalls[0].resolve({ stdout: '(<uint32 1>,)' }); // late read
+  await h.settle();
+  assert.equal(h.nativeTheme.themeSource, 'system'); // never applied
+  assert.equal(h.sent.length, 0); // never pushed
+});
+
+test('system theme: disposal stops the monitor and its restarts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const h = createPortalHarness();
+  await bootPortalHarness(h, 1);
+
+  h.mod.disposeSystemTheme();
+  // The monitor's late exit must not schedule a restart (or kill-loop).
+  await h.closeChild(h.children[0]);
+  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+  assert.equal(h.children.length, 1);
+  assert.equal(h.nativeTheme.themeSource, 'dark');
 });
