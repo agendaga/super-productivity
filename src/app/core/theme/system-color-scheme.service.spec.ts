@@ -139,6 +139,14 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-menu-item-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-menu-item-icon-color: #cdd6f4;');
+      // Toggle/radio/tooltip text follows the foreground; secondary text
+      // rides the muted ink. Tooltips sit on the recessed rung, the task
+      // panel rows on the card rung.
+      expect(css).toContain('--mat-button-toggle-text-color: #cdd6f4;');
+      expect(css).toContain('--mat-card-subtitle-text-color: var(--ink-muted);');
+      expect(css).toContain('--mat-tooltip-supporting-text-color: #cdd6f4;');
+      expect(css).toContain('--mat-tooltip-container-color: var(--bg-darker);');
+      expect(css).toContain('--task-detail-bg: var(--card-bg);');
       // Muted ink follows the theme's own secondary text color in both modes.
       expect(css).toContain('--ink-muted: #565f89;');
       // Containers sit on the theme's own lighter background rung, with a
@@ -177,8 +185,6 @@ describe('buildSystemSchemeCss', () => {
   it('falls back to a derived mid tone when the palette has no lighter_background', () => {
     const css = buildSystemSchemeCss({ ...DARK_SCHEME, lighterBackground: undefined })!;
     expect(css).toContain('color-mix(in srgb, var(--ink) 10%, var(--surface-1))');
-    // Tooltip containers are deliberately untouched.
-    expect(css).not.toContain('--mat-tooltip-container-color');
   });
 
   it('sets the OS font stack and the Material typography font tokens', () => {
