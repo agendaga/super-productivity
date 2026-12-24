@@ -1,6 +1,8 @@
 import { EnvironmentInjector, signal, Signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { TranslateModule } from '@ngx-translate/core';
 import { BehaviorSubject, Observable } from 'rxjs';
+import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { type WorkContextThemeCfg } from '../../features/work-context/work-context.model';
 import {
   GlobalThemeService,
@@ -8,7 +10,14 @@ import {
   resolveBackground,
   resolveSystemSurfaceColor,
 } from './global-theme.service';
-import { CustomThemeRef } from './custom-theme.service';
+import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
+import { LS } from '../persistence/storage-keys.const';
+import {
+  MATCH_SYSTEM_THEME_BODY_CLASS,
+  SYSTEM_SCHEME_STYLESHEET_ID,
+  SystemColorSchemeService,
+} from './system-color-scheme.service';
+import { OsColorScheme } from '../../../../electron/shared-with-frontend/os-color-scheme.model';
 
 interface GlobalThemeInitHarness {
   init(): void;
@@ -19,6 +28,7 @@ interface GlobalThemeInitHarness {
   _systemColorSchemeService: {
     init(): void;
     isMatchSystemTheme(): boolean;
+    isPaletteDiscoveryPending(): boolean;
   };
   _setBackgroundTint(value: boolean): void;
   _initIcons(): void;
@@ -85,6 +95,7 @@ describe('GlobalThemeService fixed-mode initialization', () => {
       service._systemColorSchemeService = {
         init: (): void => undefined,
         isMatchSystemTheme: (): boolean => false,
+        isPaletteDiscoveryPending: (): boolean => false,
       };
       service._setBackgroundTint = (): void => undefined;
       service._initIcons = (): void => undefined;
@@ -107,6 +118,7 @@ describe('GlobalThemeService fixed-mode initialization', () => {
     service._systemColorSchemeService = {
       init: (): void => undefined,
       isMatchSystemTheme: (): boolean => true,
+      isPaletteDiscoveryPending: (): boolean => false,
     };
     service._setBackgroundTint = (): void => undefined;
     service._initIcons = (): void => undefined;
@@ -116,6 +128,124 @@ describe('GlobalThemeService fixed-mode initialization', () => {
     service.init();
 
     expect(service.darkMode()).toBe('light');
+  });
+});
+
+describe('GlobalThemeService required-mode enforcement vs palette discovery', () => {
+  interface TestEa {
+    getOsColorScheme(): unknown;
+    onOsColorSchemeChanged(listener: (payload: unknown) => void): void;
+  }
+
+  const PALETTE: OsColorScheme = {
+    isDark: true,
+    accent: '#cba6f7',
+    background: '#1e1e2e',
+    foreground: '#cdd6f4',
+    name: 'Mocha',
+  };
+
+  let eaListeners: ((payload: unknown) => void)[];
+
+  const setEa = (ea: TestEa | null): void => {
+    (window as unknown as { ea: unknown }).ea = ea;
+  };
+
+  const pushScheme = (payload: unknown): void => {
+    eaListeners.forEach((listener) => listener(payload));
+    TestBed.flushEffects();
+  };
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [TranslateModule.forRoot()],
+      providers: [{ provide: IS_ELECTRON_TOKEN, useValue: true }],
+    });
+    eaListeners = [];
+    [LS.DARK_MODE, LS.CUSTOM_THEME, LS.IS_MATCH_SYSTEM_THEME].forEach((key) =>
+      localStorage.removeItem(key),
+    );
+    document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+    document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
+  });
+
+  afterEach(() => {
+    setEa(null);
+    [LS.DARK_MODE, LS.CUSTOM_THEME, LS.IS_MATCH_SYSTEM_THEME].forEach((key) =>
+      localStorage.removeItem(key),
+    );
+    document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
+    document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
+    TestBed.resetTestingModule();
+  });
+
+  const buildRealHarness = (
+    storedPayload: unknown,
+  ): {
+    service: GlobalThemeInitHarness;
+    darkMode: WritableSignal<'system' | 'dark' | 'light'>;
+  } => {
+    // Required-mode theme (arc pins dark), matching stored ON, darkMode pref
+    // stored as 'system' — enforcement must not overwrite it while the OS
+    // service settles its palette discovery.
+    localStorage.setItem(LS.CUSTOM_THEME, 'builtin:arc');
+    localStorage.setItem(LS.IS_MATCH_SYSTEM_THEME, 'true');
+    localStorage.setItem(LS.DARK_MODE, 'system');
+    setEa({
+      getOsColorScheme: () => storedPayload,
+      onOsColorSchemeChanged: (listener: (payload: unknown) => void) => {
+        eaListeners.push(listener);
+      },
+    });
+
+    const systemService = TestBed.inject(SystemColorSchemeService);
+    const service = Object.create(GlobalThemeService.prototype) as GlobalThemeInitHarness;
+    const darkMode = signal<'system' | 'dark' | 'light'>(
+      localStorage.getItem(LS.DARK_MODE) as 'system',
+    );
+    service.darkMode = darkMode;
+    service._hasInitialized = false;
+    service._environmentInjector = TestBed.inject(EnvironmentInjector);
+    service._customThemeService = TestBed.inject(CustomThemeService);
+    service._systemColorSchemeService = systemService;
+    service._setBackgroundTint = (): void => undefined;
+    service._initIcons = (): void => undefined;
+    service._initHandlersForInitialBodyClasses = (): void => undefined;
+    service._initThemeWatchers = (): void => undefined;
+    return { service, darkMode };
+  };
+
+  it('survives the stored darkMode pref when a buffered palette turns matching on during init', () => {
+    const { service } = buildRealHarness(PALETTE);
+
+    service.init();
+    TestBed.flushEffects();
+
+    // The buffered palette was consumed by SystemColorSchemeService's init
+    // (ordered before required-mode enforcement), so matching is effective
+    // and the required-mode pass stepped aside — 'system' is untouched.
+    expect(localStorage.getItem(LS.DARK_MODE)).toBe('system');
+    expect(service.darkMode()).toBe('system');
+  });
+
+  it('survives the stored darkMode pref when the palette is delivered after init', () => {
+    // No buffered push yet: the discovery window is open during init.
+    const { service } = buildRealHarness(null);
+
+    service.init();
+    TestBed.flushEffects();
+
+    // Still unsettled — required-mode resolution must not write the pref.
+    expect(localStorage.getItem(LS.DARK_MODE)).toBe('system');
+    expect(service.darkMode()).toBe('system');
+
+    // The readiness push arrives late and flips matching on: enforcement
+    // steps aside via the effective gate, the pref still survives.
+    pushScheme(PALETTE);
+    expect(localStorage.getItem(LS.DARK_MODE)).toBe('system');
+    expect(service.darkMode()).toBe('system');
+    expect(service._systemColorSchemeService.isMatchSystemTheme()).toBeTrue();
   });
 });
 

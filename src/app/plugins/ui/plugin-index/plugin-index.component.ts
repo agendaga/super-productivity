@@ -41,6 +41,7 @@ import { MatIcon } from '@angular/material/icon';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { GlobalThemeService } from '../../../core/theme/global-theme.service';
 import { CustomThemeService } from '../../../core/theme/custom-theme.service';
+import { SystemColorSchemeService } from '../../../core/theme/system-color-scheme.service';
 
 @Component({
   selector: 'plugin-index',
@@ -95,6 +96,7 @@ export class PluginIndexComponent implements OnInit, OnDestroy {
   private readonly _layoutService = inject(LayoutService);
   private readonly _globalThemeService = inject(GlobalThemeService);
   private readonly _customThemeService = inject(CustomThemeService);
+  private readonly _systemColorSchemeService = inject(SystemColorSchemeService);
 
   T = T;
 
@@ -107,10 +109,14 @@ export class PluginIndexComponent implements OnInit, OnDestroy {
   // The iframe holds a copy of the theme tokens; re-copy them on a theme switch
   // so an open plugin view follows without reloading.
   // shortcut: tracks dark mode and custom themes — a project color change
-  // while a plugin view is open still needs a reopen.
+  // while a plugin view is open still needs a reopen. The OS scheme's
+  // revision is the third trigger: a same-mode palette switch (or matching
+  // on/off without a mode change) changes neither darkMode nor the custom
+  // theme's applied version.
   private readonly _themeSync = effect(() => {
     this._globalThemeService.isDarkTheme();
     this._customThemeService.appliedThemeVersion();
+    this._systemColorSchemeService.osThemeRevision();
     const iframe = this.iframeRef?.nativeElement;
     if (iframe) {
       refreshPluginTheme(iframe);

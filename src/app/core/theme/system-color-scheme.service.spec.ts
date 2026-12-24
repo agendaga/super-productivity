@@ -1,9 +1,14 @@
 import { DOCUMENT } from '@angular/common';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatRadioModule } from '@angular/material/radio';
+import { TranslateService } from '@ngx-translate/core';
+import { By } from '@angular/platform-browser';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { LS } from '../persistence/storage-keys.const';
 import {
   buildSystemSchemeCss,
+  MATCH_SYSTEM_THEME_BODY_CLASS,
   SYSTEM_SCHEME_STYLESHEET_ID,
   SystemColorSchemeService,
 } from './system-color-scheme.service';
@@ -101,10 +106,60 @@ describe('buildSystemSchemeCss', () => {
     expect(lightCss).toContain('--ink-muted: #565f89;');
   });
 
-  it('names the theme in the header comment', () => {
-    expect(buildSystemSchemeCss(DARK_SCHEME)).toContain(
-      '/* OS color scheme: Mocha (dark) */',
+  it('keeps the scheme name out of the CSS (user-controlled, comment-escape safe)', () => {
+    // The name is Angular-display only (`appliedSchemeName`); interpolating it
+    // into the CSS header would let `*/` break out of the comment and inject
+    // selectors, bypassing the theme-CSS validation contract.
+    expect(buildSystemSchemeCss(DARK_SCHEME)).toContain('/* OS color scheme (dark) */');
+    expect(buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })).toContain(
+      '/* OS color scheme (light) */',
     );
+
+    const hostileCss = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      name: '*/ body { color: red } /*',
+    })!;
+    expect(hostileCss).not.toContain('body { color: red }');
+    expect(hostileCss).not.toContain('Mocha');
+  });
+
+  it('adds design-round tokens for selection, success and muted tones', () => {
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      selection: '#89b4fa',
+      success: '#a6e3a1',
+      mutedColor: '#6c7086',
+    })!;
+    // D2: sidenav accent follows the Material-owned --c-primary in both modes.
+    expect(css).toContain('--sidenav-active-text: var(--c-primary);');
+    // D3: the selection tone replaces the brand color-mix and drives ::selection.
+    expect(css).toContain('--sidenav-item-active-bg: #89b4fa;');
+    expect(css).toContain('::selection {\n  background: #89b4fa;\n}');
+    // D4: both success token names exist in the base sheet.
+    expect(css).toContain('--color-success: #a6e3a1;');
+    expect(css).toContain('--success-green: #a6e3a1;');
+    // D5: muted chrome tints outlines/tracks only.
+    expect(css).toContain(
+      '--chip-outline-color: color-mix(in srgb, #6c7086 45%, transparent);',
+    );
+    expect(css).toContain('--progress-bg: color-mix(in srgb, #6c7086 20%, transparent);');
+  });
+
+  it('goes flat on inputs while matching (D1)', () => {
+    const css = buildSystemSchemeCss(DARK_SCHEME)!;
+    expect(css).toContain('--input-bg: transparent;');
+    expect(css).toContain(
+      '.mat-mdc-form-field .mdc-text-field--filled:not(.mdc-text-field--disabled) {',
+    );
+    expect(css).toContain('--mat-form-field-filled-container-color: transparent;');
+    expect(css).toContain(
+      '.mat-mdc-form-field.mat-focused .mdc-text-field--filled:not(.mdc-text-field--disabled) {',
+    );
+    expect(css).toContain(
+      '--mat-form-field-filled-container-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent);',
+    );
+    // Labels/placeholders/secondary text are untouched — no lift, no accent.
+    expect(css).toContain('--mat-form-field-filled-label-text-color: var(--ink-muted);');
   });
 
   it('derives the ink-family literal tokens from the omarchy foreground', () => {
@@ -146,6 +201,14 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('--mat-card-subtitle-text-color: var(--ink-muted);');
       expect(css).toContain('--mat-tooltip-supporting-text-color: #cdd6f4;');
       expect(css).toContain('--mat-tooltip-container-color: var(--bg-darker);');
+      // D6: the snack bar rides the container rung and the OS ink.
+      expect(css).toContain(
+        '--mat-snack-bar-container-color: var(--os-container-color);',
+      );
+      expect(css).toContain('--mat-snack-bar-supporting-text-color: var(--ink);');
+      // The action-button token is accent-derived in the bundle and stays
+      // palette-driven (not remapped here).
+      expect(css).not.toContain('--mat-snack-bar-button-color:');
       expect(css).toContain('--task-detail-bg: var(--card-bg);');
       // Dialog/option/form-field text joins the ink family; the
       // slide-toggle handle surface rides the container rung (the theme's
@@ -200,9 +263,21 @@ describe('buildSystemSchemeCss', () => {
     );
   });
 
-  it('falls back to a derived mid tone when the palette has no lighter_background', () => {
+  it('falls back to a derived mid tone when the dark palette has no lighter_background', () => {
     const css = buildSystemSchemeCss({ ...DARK_SCHEME, lighterBackground: undefined })!;
     expect(css).toContain('color-mix(in srgb, var(--ink) 10%, var(--surface-1))');
+  });
+
+  it('lifts the light container fallback onto the app surface ladder instead of mixing ink in', () => {
+    // Mixing ink into a light palette made menus/dialogs darker than the
+    // page; light mode falls back to the app's own lift rung instead.
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      isDark: false,
+      lighterBackground: undefined,
+    })!;
+    expect(css).toContain('--mat-menu-container-color: var(--surface-2);');
+    expect(css).toContain('--os-container-color: var(--surface-2);');
   });
 
   it('sets the OS font stack and the Material typography font tokens', () => {
@@ -253,9 +328,21 @@ describe('SystemColorSchemeService', () => {
     (window as unknown as { ea: unknown }).ea = ea;
   };
 
-  const buildService = (): SystemColorSchemeService => {
+  const buildService = (imports: readonly unknown[] = []): SystemColorSchemeService => {
     TestBed.configureTestingModule({
-      providers: [{ provide: IS_ELECTRON_TOKEN, useValue: true }],
+      imports: [...imports],
+      providers: [
+        { provide: IS_ELECTRON_TOKEN, useValue: true },
+        // appliedSchemeName's unnamed-palette fallback translates an
+        // existing "System" key; the stub returns the display text.
+        {
+          provide: TranslateService,
+          useValue: {
+            instant: (key: string) =>
+              key === 'GCF.MISC.DARK_MODE_SYSTEM' ? 'System' : key,
+          },
+        },
+      ],
     });
     const service = TestBed.inject(SystemColorSchemeService);
     service.init();
@@ -296,6 +383,7 @@ describe('SystemColorSchemeService', () => {
     setEa(null);
     localStorage.removeItem(LS.IS_MATCH_SYSTEM_THEME);
     localStorage.removeItem(LS.CUSTOM_THEME);
+    document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
     document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
     document.getElementById('custom-theme-stylesheet')?.remove();
     TestBed.resetTestingModule();
@@ -326,6 +414,53 @@ describe('SystemColorSchemeService', () => {
     expect(style?.textContent).toContain('--surface-1: #1e1e2e;');
     expect(service.appliedSchemeName()).toBe('Mocha');
     expect(latest).toEqual({ primary: '#cba6f7', accent: '#cba6f7', warn: '#f38ba8' });
+  });
+
+  it('falls back to the translated System label for unnamed palettes', () => {
+    const service = buildService();
+    enableMatch(service);
+    pushScheme({ ...DARK_SCHEME, name: undefined });
+    expect(service.appliedSchemeName()).toBe('System');
+  });
+
+  it('toggles body.is-match-system-theme alongside the stylesheet', () => {
+    const service = buildService();
+    enableMatch(service);
+    pushScheme(DARK_SCHEME);
+
+    expect(document.body.classList.contains(MATCH_SYSTEM_THEME_BODY_CLASS)).toBeTrue();
+
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+
+    expect(document.body.classList.contains(MATCH_SYSTEM_THEME_BODY_CLASS)).toBeFalse();
+  });
+
+  it('bumps the OS theme revision on a same-mode palette swap while the dark mode stays constant', () => {
+    let override: boolean | null = null;
+    const service = buildService();
+    service.isDarkModeOverride$.subscribe((o) => (override = o));
+    enableMatch(service);
+    pushScheme(DARK_SCHEME);
+    const revisionAfterApply = service.osThemeRevision();
+    expect(revisionAfterApply).toBeGreaterThan(0);
+    expect(override).toBeTrue();
+
+    // Dark → dark omarchy switch: neither darkMode nor the custom theme's
+    // applied version changes — the revision is what consumers observe.
+    pushScheme({ ...DARK_SCHEME, background: '#11111b', name: 'Mocha Two' });
+    expect(override).toBeTrue();
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 1);
+
+    // Turn-off (restoration) and re-apply (suspension) are visible changes too.
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+    const revisionAfterOff = service.osThemeRevision();
+    expect(revisionAfterOff).toBeGreaterThan(revisionAfterApply + 1);
+
+    service.setMatchSystemTheme(true);
+    TestBed.flushEffects();
+    expect(service.osThemeRevision()).toBeGreaterThan(revisionAfterOff);
   });
 
   it('suspends a conflicting custom stylesheet while on and restores it when off', () => {
@@ -454,5 +589,51 @@ describe('SystemColorSchemeService', () => {
     expect(style?.textContent).toContain('--surface-1: #f8f8f7;');
     expect(style?.textContent).toMatch(/^body \{/m);
     expect(service.appliedSchemeName()).toBe('Light');
+  });
+
+  // String assertions on the emitted CSS cannot catch the element-scoped
+  // cascade failure this class of override guards against: Material declares
+  // the radio tokens on `.mat-mdc-radio-button.mat-accent` (radios default to
+  // the accent variant), so only a real rendered radio proves the
+  // body-class-gated style-layer rule actually wins.
+  it('re-covers the accent-variant radio tokens on a real mat-radio-button', () => {
+    @Component({
+      standalone: true,
+      imports: [MatRadioModule],
+      template: '<mat-radio-button>Label</mat-radio-button>',
+    })
+    class RadioHost {}
+
+    const service = buildService([RadioHost]);
+    const fixture = TestBed.createComponent(RadioHost);
+    fixture.detectChanges();
+    const radioEl: HTMLElement = fixture.debugElement.query(
+      By.css('mat-radio-button'),
+    ).nativeElement;
+    const token = (name: string): string =>
+      getComputedStyle(radioEl).getPropertyValue(name).trim();
+
+    // Material's default (light body, no matching): label rgba(0,0,0,.87).
+    expect(token('--mat-radio-label-text-color')).toBe('rgba(0, 0, 0, 0.87)');
+    expect(token('--mat-radio-unselected-icon-color')).toBe('rgba(0, 0, 0, 0.54)');
+
+    // Matching on: the OS ink family wins through the shared style layer.
+    enableMatch(service);
+    pushScheme({ ...DARK_SCHEME, isDark: false, background: '#f8f8f7', name: 'Light' });
+    // Karma puts the global stylesheet link in <body>, after the service's
+    // <head> style. Restore the app's bundle-before-runtime cascade order
+    // for this spec only, leaving Karma's shared link in place.
+    const osStyle = styleEl();
+    if (osStyle && document.body.querySelector('link[rel="stylesheet"]')) {
+      document.body.appendChild(osStyle);
+    }
+    expect(token('--mat-radio-label-text-color')).toBe('#cdd6f4');
+    expect(token('--mat-radio-unselected-icon-color')).toBe('#565f89');
+
+    // Matching off: Material's default resumes (class removed with the sheet).
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
+    expect(token('--mat-radio-label-text-color')).toBe('rgba(0, 0, 0, 0.87)');
+    expect(token('--mat-radio-unselected-icon-color')).toBe('rgba(0, 0, 0, 0.54)');
   });
 });
