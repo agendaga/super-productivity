@@ -14,6 +14,58 @@ const { parseOsColorSchemePayload } = require(
   path.resolve(__dirname, 'shared-with-frontend/os-color-scheme.model.ts'),
 );
 
+// --- Hyprland rounding (system-theme.ts) --------------------------------------
+// system-theme.ts imports electron, so it loads behind a module-load shim
+// (like indicator.test.cjs) stubbing its electron-facing surface.
+
+const Module = require('node:module');
+const originalModuleLoad = Module._load;
+Module._load = function patchedLoad(request, parent, isMain) {
+  if (request === 'electron') {
+    return {
+      BrowserWindow: class {},
+      ipcMain: { on() {} },
+      nativeTheme: { shouldUseDarkColors: false, on() {}, themeSource: 'system' },
+    };
+  }
+  if (request === 'electron-log/main') {
+    return {
+      scope: () => ({ info() {}, warn() {}, debug() {}, error() {} }),
+      log: () => {},
+    };
+  }
+  if (request === './main-window') {
+    return { syncTitleBarOverlay: () => {} };
+  }
+  if (request === './indicator') {
+    return { setIndicatorShouldUseDarkColors: () => {} };
+  }
+  return originalModuleLoad.call(this, request, parent, isMain);
+};
+
+const { parseHyprctlRoundingOutput } = require(
+  path.resolve(__dirname, 'system-theme.ts'),
+);
+
+test('parseHyprctlRoundingOutput: reads the int field from the getoption JSON', () => {
+  // Real hyprctl reply shape: one JSON object with companion fields.
+  assert.equal(parseHyprctlRoundingOutput('{"int": 10, "str": "10", "set": false}'), 10);
+});
+
+test('parseHyprctlRoundingOutput: 0 is meaningful (sharp corners)', () => {
+  assert.equal(parseHyprctlRoundingOutput('{"int": 0}'), 0);
+});
+
+test('parseHyprctlRoundingOutput: garbage, missing int and junk types return null', () => {
+  assert.equal(parseHyprctlRoundingOutput('not json'), null);
+  assert.equal(parseHyprctlRoundingOutput(''), null);
+  assert.equal(parseHyprctlRoundingOutput('{"string":"x"}'), null);
+  assert.equal(parseHyprctlRoundingOutput('{"int": -2}'), null);
+  assert.equal(parseHyprctlRoundingOutput('{"int": 1.5}'), null);
+  assert.equal(parseHyprctlRoundingOutput('{"int": "10"}'), null);
+  assert.equal(parseHyprctlRoundingOutput('null'), null);
+});
+
 // --- Portal color-scheme decode --------------------------------------------
 
 test('decodePortalColorScheme: 1 is dark', () => {

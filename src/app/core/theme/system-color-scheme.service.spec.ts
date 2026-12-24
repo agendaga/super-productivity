@@ -198,6 +198,33 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('display: none;');
     }
   });
+
+  it('maps a rounded OS window rounding onto the card radius and the Material container shapes', () => {
+    const css = buildSystemSchemeCss({ ...DARK_SCHEME, cornerRadius: 10 })!;
+    expect(css).toContain('--card-border-radius: 10px;');
+    expect(css).toContain('--mat-menu-container-shape: 10px;');
+  });
+
+  it('goes fully square on the container family and ladder for a 0px rounding', () => {
+    const css = buildSystemSchemeCss({ ...DARK_SCHEME, cornerRadius: 0 })!;
+    expect(css).toContain('--radius-md: 0px;');
+    expect(css).toContain('--mat-menu-container-shape: 0px;');
+  });
+
+  it('leaves the base radii untouched when the payload carries no cornerRadius', () => {
+    const css = buildSystemSchemeCss(DARK_SCHEME)!;
+    expect(css).not.toContain('--card-border-radius: ');
+    expect(css).not.toContain('--radius-xs: 0px');
+  });
+
+  it('maps the radius on accent-only payloads too (radius is mode-independent like fonts)', () => {
+    const css = buildSystemSchemeCss({
+      isDark: true,
+      accent: '#cba6f7',
+      cornerRadius: 10,
+    })!;
+    expect(css).toContain('--card-border-radius: 10px;');
+  });
 });
 
 describe('SystemColorSchemeService', () => {

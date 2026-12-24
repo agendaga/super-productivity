@@ -80,7 +80,7 @@ export const initSystemTheme = ({
 
   nativeTheme.on('updated', onNativeThemeUpdated);
   // The preload buffers pushes, so this can fire before Angular subscribes.
-  ipcMain.on(IPC.APP_READY, () => pushCurrentOsColorScheme());
+  ipcMain.on(IPC.APP_READY, () => void pushCurrentOsColorScheme());
 
   if (process.platform !== 'linux') return;
   void initPortalScheme();
@@ -94,7 +94,7 @@ const onNativeThemeUpdated = (): void => {
   syncTitleBarOverlay(isDark);
   setIndicatorShouldUseDarkColors(isDark);
   // Re-push so a renderer that just (re)booted picks the palette up.
-  pushCurrentOsColorScheme();
+  void pushCurrentOsColorScheme();
 };
 
 // --- Portal resolution + watcher (Linux) ------------------------------------
@@ -291,15 +291,60 @@ const rereadOmarchyPalette = async (
   setOmarchyPalette(payload);
 };
 
+// --- Hyprland window rounding (Linux, omarchy corners) ----------------------
+// omarchy's own T3 Code integration (`omarchy-theme-set-t3code`) reads
+// Hyprland's live `decoration:rounding` and hands it to the app as its
+// radius; we do the analogous thing for the OS-theme sheet. Corner-only
+// Hyprland changes (the `omarchy hyprland corners` toggle) don't touch the
+// watched theme dir, so the radius refreshes on theme switches, renderer
+// (re)pushes, and restarts — the same trade omarchy's script makes by being
+// re-run per change.
+
+/**
+ * Parse `hyprctl -j getoption` JSON (`{ "int": <n>, ... }`). Returns the
+ * rounding when it is a non-negative integer, else null — junk output,
+ * non-JSON replies and missing keys all degrade to "unreadable".
+ */
+export const parseHyprctlRoundingOutput = (output: string): number | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const int = (parsed as Record<string, unknown>)['int'];
+  return typeof int === 'number' && Number.isInteger(int) && int >= 0 ? int : null;
+};
+
+const readHyprlandRounding = async (): Promise<number | null> => {
+  // Mirror omarchy's script: `--instance 0` only when the instance
+  // signature is unset (single-instance fallback).
+  const instanceArgs = process.env.HYPRLAND_INSTANCE_SIGNATURE ? [] : ['--instance', '0'];
+  const command = [
+    'hyprctl',
+    ...instanceArgs,
+    '-j',
+    'getoption',
+    'decoration:rounding',
+  ].join(' ');
+  try {
+    const result = await execAsync(command, execTimeoutOpts);
+    return parseHyprctlRoundingOutput(result.stdout);
+  } catch (e) {
+    log.debug('Hyprland window rounding unreadable:', e);
+    return null;
+  }
+};
+
 const setOmarchyPalette = (payload: OsColorScheme): void => {
   if (omarchyPalette && JSON.stringify(omarchyPalette) === JSON.stringify(payload)) {
     return;
   }
   omarchyPalette = payload;
   log.info(`omarchy theme palette updated${payload.name ? `: ${payload.name}` : ''}`);
-  pushCurrentOsColorScheme();
+  void pushCurrentOsColorScheme();
 };
-
 const send = (payload: OsColorScheme): void => {
   const json = JSON.stringify(payload);
   if (json === lastSentPayloadJson) return;
@@ -314,9 +359,17 @@ const send = (payload: OsColorScheme): void => {
 /**
  * Push the current scheme to the renderer: the omarchy palette when one is
  * loaded, otherwise an isDark-only payload the renderer's validator treats
- * as inert.
+ * as inert. The Hyprland rounding rides only palette payloads (an
+ * isDark-only push applies nothing in the renderer, so it would be dead
+ * weight); an unreadable rounding simply leaves the field off.
  */
-export const pushCurrentOsColorScheme = (): void => {
+export const pushCurrentOsColorScheme = async (): Promise<void> => {
   const palette = omarchyPalette ? parseOsColorSchemePayload(omarchyPalette) : null;
+  if (palette) {
+    const rounding = await readHyprlandRounding();
+    if (rounding !== null) {
+      palette.cornerRadius = rounding;
+    }
+  }
   send(palette ?? { isDark: nativeTheme.shouldUseDarkColors });
 };

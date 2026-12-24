@@ -96,13 +96,69 @@ const MATERIAL_FONT_FAMILY_TOKENS: readonly string[] = [
   '--mat-tree-node-text-font',
 ];
 
-/** The mode-independent font block; fonts do not vary by light/dark. */
-const buildFontBlockCss = (): string => {
+/**
+ * The mode-independent body block: fonts and radius do not vary by
+ * light/dark, so both are emitted here for every active payload — the shared
+ * spot that keeps the radius alive on accent-only payloads too.
+ */
+const buildModeIndependentBlockCss = (cornerRadius?: number): string => {
   const lines = [
     `--font-primary-stack: ${OS_FONT_STACK};`,
     ...MATERIAL_FONT_FAMILY_TOKENS.map((token) => `${token}: ${OS_FONT_STACK};`),
+    ...(cornerRadius !== undefined ? buildRadiusLines(cornerRadius) : []),
   ];
   return `body {\n  ${lines.join('\n  ')}\n}`;
+};
+
+/**
+ * Material container-shape tokens the compiled theme emits as literals (the
+ * relevant ones are all 4px; dialog also 0). While matching, these — and the
+ * app's radius ladder — follow Hyprland's window rounding (omarchy
+ * precedent: its own T3 Code integration); sharp themes go fully square on
+ * the container family and ladder (controls like buttons/chips/fabs keep
+ * their shapes). Mirrors the token set of the compiled styles bundle; a
+ * token that is not emitted is a harmless no-op.
+ */
+const MATERIAL_CONTAINER_SHAPE_TOKENS: readonly string[] = [
+  '--mat-card-elevated-container-shape',
+  '--mat-card-filled-container-shape',
+  '--mat-card-outlined-container-shape',
+  '--mat-menu-container-shape',
+  '--mat-dialog-container-shape',
+  '--mat-expansion-container-shape',
+  '--mat-autocomplete-container-shape',
+  '--mat-bottom-sheet-container-shape',
+  '--mat-button-toggle-shape',
+  '--mat-button-toggle-legacy-shape',
+  '--mat-datepicker-calendar-container-shape',
+  '--mat-datepicker-calendar-container-touch-shape',
+  '--mat-timepicker-container-shape',
+  '--mat-tooltip-container-shape',
+  '--mat-form-field-outlined-container-shape',
+];
+
+/**
+ * Radius lines for the OS window rounding. R > 0 drives the card radius
+ * (and its derivations: --input-border-radius,
+ * --mat-form-field-filled-container-shape) plus Material's container-shape
+ * literals. R === 0 (sharp corners) goes fully square: the ladder too, so
+ * nothing in the container family stays rounded.
+ */
+const buildRadiusLines = (radius: number): string[] => {
+  const px = `${radius}px;`;
+  const shapes = MATERIAL_CONTAINER_SHAPE_TOKENS.map((token) => `${token}: ${px}`);
+  if (radius > 0) {
+    return [`--card-border-radius: ${px}`, ...shapes];
+  }
+  return [
+    '--card-border-radius: 0px;',
+    '--radius-xs: 0px;',
+    '--radius-sm: 0px;',
+    '--radius-md: 0px;',
+    '--radius-lg: 0px;',
+    '--radius-xl: 0px;',
+    ...shapes,
+  ];
 };
 
 /**
@@ -112,6 +168,13 @@ const buildFontBlockCss = (): string => {
  *
  * The mode-independent font block is always emitted: fonts are part of
  * matching even when a palette only carries an accent (no surfaces/ink). The
+ * OS window radius (`cornerRadius`, Hyprland's `decoration:rounding`) rides
+ * the same mode-independent block: while matching, Material's
+ * container-shape literals (4px) and the app ladder follow the window
+ * rounding (omarchy precedent: its own T3 Code integration); sharp themes go
+ * fully square on the container family and ladder (controls like
+ * buttons/chips/fabs keep their shapes); it is omitted when Hyprland's
+ * rounding is unreadable, leaving base radii. The
  * mode block is emitted only when the palette carries surfaces or ink (both
  * optional), and matches the palette's own isDark — while matching is on the
  * app's effective dark/light mode follows that isDark (the
@@ -137,11 +200,11 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
   const header = `/* OS color scheme${scheme.name ? `: ${scheme.name}` : ''} (${
     scheme.isDark ? 'dark' : 'light'
   }) */`;
-  const fontBlock = buildFontBlockCss();
+  const modeIndependentBlock = buildModeIndependentBlockCss(scheme.cornerRadius);
   if (!scheme.background && !scheme.foreground) {
     // Accent-only payload: matching still applies (fonts + backdrop hide),
     // but there is nothing to map onto the mode-scoped surface/ink tokens.
-    return `${header}\n${fontBlock}\n${HIDE_BACKDROP_CSS}`;
+    return `${header}\n${modeIndependentBlock}\n${HIDE_BACKDROP_CSS}`;
   }
   const selector = scheme.isDark ? 'body.isDarkTheme' : 'body';
   const lines: string[] = [];
@@ -327,7 +390,7 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     '--divider: color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent);',
   );
 
-  return `${header}\n${fontBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n${extras}`;
+  return `${header}\n${modeIndependentBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n${extras}`;
 };
 
 /** Material palette colors derived from the OS payload (accent-driven). */
