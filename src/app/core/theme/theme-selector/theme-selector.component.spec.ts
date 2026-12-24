@@ -73,7 +73,13 @@ describe('ThemeSelectorComponent — install warnings', () => {
         { provide: SystemColorSchemeService, useValue: systemSchemeMock() },
         {
           provide: TranslateService,
-          useValue: { instant: (k: string) => k, get: () => ({ subscribe: () => {} }) },
+          useValue: {
+            // 18.x's TranslatePipe calls translate(key, params) and expects a
+            // signal-like callable back.
+            instant: (k: string) => k,
+            translate: (k: string) => (): string => k,
+            get: () => ({ subscribe: () => {} }),
+          },
         },
       ],
     });
@@ -282,6 +288,7 @@ describe('ThemeSelectorComponent — match system theme toggle', () => {
           // rendered (detectChanges), unlike the componentInstance-only tests.
           useValue: {
             instant: (k: string) => k,
+            translate: (k: string) => (): string => k,
             get: (k: string) => ({ subscribe: (cb: (v: string) => void) => cb(k) }),
             currentLang: 'en',
             defaultLang: 'en',
