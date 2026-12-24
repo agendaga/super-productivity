@@ -206,6 +206,18 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
         '--mat-toolbar-container-background-color',
       ].map((token) => `${token}: ${containerColor};`),
     );
+    // Tooltip containers are Material literals (#424242 at .isDarkTheme /
+    // white) deliberately left out until now; they sit on the recessed
+    // rung (--bg-darker = --surface-0) rather than the container rung so
+    // tooltips stay distinct from the panels. The task detail panel's rows
+    // ride the card rung, replacing the base sheet's Cat B literals
+    // (--task-detail-bg: --dark8 dark / --card-bg light; hover --dark12
+    // dark / #eeeeee light) with a small ink-mixed hover lift.
+    lines.push(
+      '--mat-tooltip-container-color: var(--bg-darker);',
+      '--task-detail-bg: var(--card-bg);',
+      '--task-detail-bg-hover: color-mix(in srgb, rgb(var(--ink-on-channel)) 3%, var(--card-bg));',
+    );
     extras += '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
   }
 
@@ -247,6 +259,38 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       `--mat-button-outlined-label-text-color: ${fg};`,
       `--mat-menu-item-label-text-color: ${fg};`,
       `--mat-menu-item-icon-color: ${fg};`,
+      // The remaining Material text/icon literals: button-toggle labels
+      // (white / rgba(0,0,0,.87), incl. the legacy and selected-state
+      // variants), radio labels, list-item labels and tooltip supporting
+      // text follow the OS foreground; secondary text (card subtitle
+      // rgba(255,255,255,.7), list supporting lines) and the list/radio
+      // icons map onto --ink-muted, the OS theme's own secondary tone.
+      // Button-toggle backgrounds/state layers, radio selected/ripple/
+      // checked colors and the disabled variants keep the palette
+      // semantics; the tooltip container rides the background block below.
+      `--mat-radio-label-text-color: ${fg};`,
+      `--mat-button-toggle-text-color: ${fg};`,
+      `--mat-button-toggle-legacy-text-color: ${fg};`,
+      `--mat-button-toggle-selected-state-text-color: ${fg};`,
+      `--mat-button-toggle-legacy-selected-state-text-color: ${fg};`,
+      `--mat-tooltip-supporting-text-color: ${fg};`,
+      '--mat-card-subtitle-text-color: var(--ink-muted);',
+      '--mat-radio-unselected-icon-color: var(--ink-muted);',
+      ...[
+        '--mat-list-list-item-label-text-color',
+        '--mat-list-list-item-hover-label-text-color',
+        '--mat-list-list-item-focus-label-text-color',
+      ].map((token) => `${token}: ${fg};`),
+      ...[
+        '--mat-list-list-item-supporting-text-color',
+        '--mat-list-list-item-hover-supporting-text-color',
+        '--mat-list-list-item-trailing-supporting-text-color',
+        '--mat-list-list-item-leading-icon-color',
+        '--mat-list-list-item-hover-leading-icon-color',
+        '--mat-list-list-item-trailing-icon-color',
+        '--mat-list-list-item-hover-trailing-icon-color',
+        '--mat-list-list-item-selected-trailing-icon-color',
+      ].map((token) => `${token}: var(--ink-muted);`),
     );
     if (scheme.isDark) {
       // Base dark literals: --ink rgb(230,230,230), --text-color-more-intense
