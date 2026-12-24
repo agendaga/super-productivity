@@ -13,6 +13,9 @@ const { parseColorsToml, normalizeHexColor, deriveOmarchyScheme } = require(
 const { parseOsColorSchemePayload } = require(
   path.resolve(__dirname, 'shared-with-frontend/os-color-scheme.model.ts'),
 );
+const { IPC } = require(
+  path.resolve(__dirname, 'shared-with-frontend/ipc-events.const.ts'),
+);
 
 // --- Hyprland rounding (system-theme.ts) --------------------------------------
 // system-theme.ts imports electron, so it loads behind a module-load shim
@@ -24,8 +27,13 @@ Module._load = function patchedLoad(request, parent, isMain) {
   if (request === 'electron') {
     return {
       BrowserWindow: class {},
-      ipcMain: { on() {} },
-      nativeTheme: { shouldUseDarkColors: false, on() {}, themeSource: 'system' },
+      ipcMain: { on() {}, removeListener() {} },
+      nativeTheme: {
+        shouldUseDarkColors: false,
+        on() {},
+        removeListener() {},
+        themeSource: 'system',
+      },
     };
   }
   if (request === 'electron-log/main') {
@@ -43,9 +51,8 @@ Module._load = function patchedLoad(request, parent, isMain) {
   return originalModuleLoad.call(this, request, parent, isMain);
 };
 
-const { parseHyprctlRoundingOutput } = require(
-  path.resolve(__dirname, 'system-theme.ts'),
-);
+const systemTheme = require(path.resolve(__dirname, 'system-theme.ts'));
+const { parseHyprctlRoundingOutput, createOsColorSchemePusher } = systemTheme;
 
 test('parseHyprctlRoundingOutput: reads the int field from the getoption JSON', () => {
   // Real hyprctl reply shape: one JSON object with companion fields.
@@ -64,6 +71,110 @@ test('parseHyprctlRoundingOutput: garbage, missing int and junk types return nul
   assert.equal(parseHyprctlRoundingOutput('{"int": 1.5}'), null);
   assert.equal(parseHyprctlRoundingOutput('{"int": "10"}'), null);
   assert.equal(parseHyprctlRoundingOutput('null'), null);
+});
+
+// --- Pusher: reload-safe delivery + generation guard ---------------------------
+// The factory is the module's real send path (initSystemTheme wires it to
+// win.webContents.send); only nativeTheme/ipcMain wiring sits outside it.
+
+const createPusherHarness = () => {
+  const sent = [];
+  const pendingRounding = [];
+  let win = null;
+  let palette = { isDark: true, accent: '#cba6f7', background: '#1e1e2e' };
+  let rounding = null;
+  let deferRounding = false;
+  const pusher = createOsColorSchemePusher({
+    getWin: () => win,
+    getPalette: () => palette,
+    getIsDark: () => palette.isDark,
+    readRounding: () =>
+      deferRounding
+        ? new Promise((resolve) => {
+            pendingRounding.push(resolve);
+          })
+        : Promise.resolve(rounding),
+  });
+  return {
+    pusher,
+    sent,
+    pendingRounding,
+    getPalette: () => palette,
+    setPalette: (p) => {
+      palette = p;
+    },
+    deferRoundingReads: () => {
+      deferRounding = true;
+    },
+    showWindow: () => {
+      win = {
+        isDestroyed: () => false,
+        webContents: {
+          isDestroyed: () => false,
+          send: (event, payload) => sent.push({ event, payload }),
+        },
+      };
+    },
+  };
+};
+
+test('pusher: every readiness event force-delivers the palette to the fresh document', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  await h.pusher.onRendererReady();
+  await h.pusher.onRendererReady(); // reload: unchanged palette, fresh document
+  assert.equal(h.sent.length, 2);
+  assert.ok(h.sent.every((s) => s.event === IPC.OS_COLOR_SCHEME_CHANGED));
+  assert.deepEqual(h.sent[0].payload, h.getPalette());
+  assert.deepEqual(h.sent[1].payload, h.getPalette());
+});
+
+test('pusher: an unchanged palette between ordinary pushes is deduped', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  await h.pusher.request();
+  await h.pusher.request();
+  assert.equal(h.sent.length, 1);
+});
+
+test('pusher: the dedup cache reflects a forced readiness send', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  await h.pusher.onRendererReady();
+  await h.pusher.request(); // same payload the document already received
+  assert.equal(h.sent.length, 1);
+});
+
+test('pusher: an early push (no window) is not cached; readiness delivers it', async () => {
+  const h = createPusherHarness();
+  await h.pusher.request(); // window not up yet
+  assert.equal(h.sent.length, 0);
+  h.showWindow();
+  await h.pusher.onRendererReady();
+  // Would stay 0 if the suppressed send had been recorded as delivered.
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, h.getPalette());
+});
+
+test('pusher: out-of-order rounding reads cannot push a stale palette', async () => {
+  const h = createPusherHarness();
+  h.showWindow();
+  h.deferRoundingReads();
+  const paletteB = { isDark: false, accent: '#89b4fa', background: '#eff1f5' };
+  const stale = h.pusher.request(); // gen 1: palette A, slow hyprctl read
+  h.setPalette(paletteB);
+  const newer = h.pusher.request(); // gen 2: palette B
+  h.pendingRounding[1](12); // B's rounding read resolves first
+  await newer;
+  h.pendingRounding[0](0); // A's rounding read resolves last
+  await stale; // discarded — superseded generation
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.sent[0].payload, {
+    isDark: false,
+    accent: '#89b4fa',
+    background: '#eff1f5',
+    cornerRadius: 12,
+  });
 });
 
 // --- Portal color-scheme decode --------------------------------------------
@@ -118,7 +229,8 @@ light_foreground = "#b4bee6"
 bright_foreground = "#c0caf5"
 
 red = "#f7768e"
-blue = "#7aa2f7"`;
+blue = "#7aa2f7"
+green = "#9ece6a"`;
 
 test('parseColorsToml: parses the canonical omarchy palette', () => {
   const parsed = parseColorsToml(TOKYO_NIGHT);
@@ -207,6 +319,9 @@ test('deriveOmarchyScheme: maps the canonical palette', () => {
     darkForeground: '#565f89',
     darkBackground: '#13141c',
     warn: '#f7768e',
+    selection: '#292e42',
+    success: '#9ece6a',
+    mutedColor: '#414868',
     name: 'Tokyo Night',
   });
 });
@@ -217,6 +332,9 @@ test('deriveOmarchyScheme: optional rungs are omitted when the keys are missing'
   assert.equal(scheme.brightForeground, undefined);
   assert.equal(scheme.darkForeground, undefined);
   assert.equal(scheme.darkBackground, undefined);
+  assert.equal(scheme.selection, undefined);
+  assert.equal(scheme.success, undefined);
+  assert.equal(scheme.mutedColor, undefined);
 });
 
 test('deriveOmarchyScheme: mode key wins over background luminance', () => {
@@ -301,9 +419,15 @@ test('deriveOmarchyScheme: unmappable colors are dropped, not passed through', (
     background: '#1a1b26',
     foreground: 'notacolor',
     red: 'junk',
+    selection: 'junk',
+    green: 'junk',
+    muted: 'junk',
   });
   assert.equal(scheme.foreground, undefined);
   assert.equal(scheme.warn, undefined);
+  assert.equal(scheme.selection, undefined);
+  assert.equal(scheme.success, undefined);
+  assert.equal(scheme.mutedColor, undefined);
   assert.equal(scheme.background, '#1a1b26');
 });
 
@@ -343,6 +467,43 @@ test('parseOsColorSchemePayload: rejects malformed payloads', () => {
   assert.equal(parseOsColorSchemePayload({ isDark: true, accent: 'nothex' }), null);
 });
 
+test('parseOsColorSchemePayload: selection, success and mutedColor pass when hex-valid', () => {
+  const payload = {
+    isDark: true,
+    accent: '#cba6f7',
+    background: '#1e1e2e',
+    selection: '#292e42',
+    success: '#9ece6a',
+    mutedColor: '#414868',
+  };
+  assert.deepEqual(parseOsColorSchemePayload(payload), payload);
+  // Untrusted junk is dropped, not passed through.
+  assert.deepEqual(
+    parseOsColorSchemePayload({
+      ...payload,
+      selection: 'junk',
+      success: '#12345',
+      mutedColor: 42,
+    }),
+    { isDark: true, accent: '#cba6f7', background: '#1e1e2e' },
+  );
+});
+
+test('parseOsColorSchemePayload: hex must be exactly 3, 6 or 8 digits', () => {
+  const base = { isDark: true, accent: '#cba6f7', background: '#1e1e2e' };
+  assert.deepEqual(parseOsColorSchemePayload({ ...base, warn: '#f38' }), {
+    ...base,
+    warn: '#f38',
+  });
+  assert.deepEqual(parseOsColorSchemePayload({ ...base, warn: '#f38ba8' }), {
+    ...base,
+    warn: '#f38ba8',
+  });
+  for (const junkHex of ['#12', '#1234', '#12345', '#1234567', '#123456789']) {
+    assert.deepEqual(parseOsColorSchemePayload({ ...base, warn: junkHex }), base);
+  }
+});
+
 test('parseOsColorSchemePayload: trims names and strips unknown fields', () => {
   assert.deepEqual(
     parseOsColorSchemePayload({ isDark: true, accent: '#cba6f7', name: '  M  ' }),
@@ -352,4 +513,113 @@ test('parseOsColorSchemePayload: trims names and strips unknown fields', () => {
       name: 'M',
     },
   );
+});
+
+// --- omarchy watcher init: source precedence + rebind + dispose (fs shim) ------
+// initOmarchyPaletteWatcher touches fs/os directly; run it against a
+// delegating shim (everything real except existsSync/watch and homedir), so
+// the watcher wiring itself is exercised, not just the precedence helper.
+
+const FAKE_HOME = '/home/omarchy-fixture';
+const STATE_DIR = `${FAKE_HOME}/.local/state/omarchy/current`;
+const CONFIG_DIR = `${FAKE_HOME}/.config/omarchy/current`;
+
+const createFsOsShim = (existingDirs) => {
+  const realFs = require('fs');
+  const realOs = require('os');
+  const watchedDirs = [];
+  const closedDirs = [];
+  const parentEvents = [];
+  const fsShim = Object.assign({}, realFs, {
+    existsSync: (p) => existingDirs.has(String(p)) || realFs.existsSync(p),
+    watch: (dir, listener) => {
+      watchedDirs.push(String(dir));
+      const watcher = {
+        on() {},
+        close() {
+          closedDirs.push(String(dir));
+        },
+      };
+      parentEvents.push({ dir: String(dir), listener });
+      return watcher;
+    },
+  });
+  const osShim = Object.assign({}, realOs, { homedir: () => FAKE_HOME });
+  return { fsShim, osShim, watchedDirs, closedDirs, parentEvents };
+};
+
+const withFsOsShim = (existingDirs, run) => {
+  const shim = createFsOsShim(existingDirs);
+  const outerLoad = Module._load;
+  Module._load = function fsOsShimLoad(request, parent, isMain) {
+    if (request === 'fs') return shim.fsShim;
+    if (request === 'os') return shim.osShim;
+    return outerLoad.call(this, request, parent, isMain);
+  };
+  try {
+    // Fresh module instance so the shim's fs/os imports are picked up.
+    const modulePath = require.resolve(path.resolve(__dirname, 'system-theme.ts'));
+    delete require.cache[modulePath];
+    run(require(modulePath), shim);
+  } finally {
+    Module._load = outerLoad;
+  }
+};
+
+test('omarchy watcher: state directory wins; legacy config path is not watched', () => {
+  let watchedDirs;
+  withFsOsShim(new Set([STATE_DIR, CONFIG_DIR, `${STATE_DIR}/theme`]), (mod, shim) => {
+    mod.initOmarchyPaletteWatcher();
+    watchedDirs = shim.watchedDirs.slice();
+  });
+  // Startup with both directories present: only the state source is watched,
+  // so the legacy palette can never win.
+  assert.deepEqual(watchedDirs.sort(), [STATE_DIR, `${STATE_DIR}/theme`].sort());
+});
+
+test('omarchy watcher: falls back to the legacy config directory when state is absent', () => {
+  let watchedDirs;
+  withFsOsShim(new Set([CONFIG_DIR, `${CONFIG_DIR}/theme`]), (mod, shim) => {
+    mod.initOmarchyPaletteWatcher();
+    watchedDirs = shim.watchedDirs.slice();
+  });
+  assert.deepEqual(watchedDirs.sort(), [CONFIG_DIR, `${CONFIG_DIR}/theme`].sort());
+});
+
+test('omarchy watcher: nothing is watched without an omarchy directory', () => {
+  let watchedDirs;
+  withFsOsShim(new Set(), (mod, shim) => {
+    mod.initOmarchyPaletteWatcher();
+    watchedDirs = shim.watchedDirs.slice();
+  });
+  assert.deepEqual(watchedDirs, []);
+});
+
+test('omarchy watcher: replacement rebinds the inner watch; dispose closes everything', () => {
+  let shim;
+  let mod;
+  withFsOsShim(new Set([STATE_DIR, `${STATE_DIR}/theme`]), (m, s) => {
+    mod = m;
+    shim = s;
+    mod.initOmarchyPaletteWatcher();
+  });
+  // Atomic theme replacement: the parent fires, the inner watch rebinds to
+  // the new inode (parent watch + a fresh inner watch).
+  shim.parentEvents.find((e) => e.dir === STATE_DIR).listener();
+  assert.deepEqual(shim.watchedDirs, [
+    STATE_DIR,
+    `${STATE_DIR}/theme`,
+    `${STATE_DIR}/theme`,
+  ]);
+
+  mod.disposeSystemTheme();
+  // Parent + both inner watchers closed; a late parent event schedules nothing.
+  assert.deepEqual(shim.closedDirs.slice().sort(), [
+    STATE_DIR,
+    `${STATE_DIR}/theme`,
+    `${STATE_DIR}/theme`,
+  ]);
+  const watchesAfterDispose = shim.watchedDirs.length;
+  shim.parentEvents.find((e) => e.dir === STATE_DIR).listener();
+  assert.equal(shim.watchedDirs.length, watchesAfterDispose);
 });

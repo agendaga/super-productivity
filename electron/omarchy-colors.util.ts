@@ -136,7 +136,9 @@ const LEGACY_ALIASES: Record<string, string> = {
  * from `red` → `color1`; elevated Material containers take the theme's own
  * `lighter_background` mid tone; the strong ink step takes the theme's own
  * `bright_foreground`, the muted ink takes its `dark_foreground` and the
- * recessed surface rung takes its `dark_background`; isDark prefers the
+ * recessed surface rung takes its `dark_background`; the success color comes
+ * from `green`, the active/selection rung from `selection` and the decorative
+ * chrome tone from `muted`; isDark prefers the
  * theme's `mode` key and otherwise reads it off the background's luminance.
  * Returns null when the
  * palette has neither a usable background nor accent, so the caller stays
@@ -155,6 +157,14 @@ export const deriveOmarchyScheme = (
     normalizeHexColor(canonical('blue')) ??
     normalizeHexColor(colors['color4']);
   const warn = normalizeHexColor(canonical('red')) ?? normalizeHexColor(colors['color1']);
+  // The theme's highlighted-row background tone (omarchy `selection`) — the
+  // active-item background and text-selection highlight rung.
+  const selection = normalizeHexColor(colors['selection']);
+  // The theme's success color (omarchy `green`).
+  const success = normalizeHexColor(colors['green']);
+  // The theme's decorative chrome tone (omarchy `muted`): chip outlines and
+  // progress tracks — deliberately not text (too dim next to dark_foreground).
+  const mutedColor = normalizeHexColor(colors['muted']);
   // The theme's own elevated-surface mid tone (omarchy `lighter_background`).
   const lighterBackground = normalizeHexColor(colors['lighter_background']);
   // The theme's brighter ink step (omarchy `bright_foreground`).
@@ -186,6 +196,9 @@ export const deriveOmarchyScheme = (
     ...(darkForeground ? { darkForeground } : {}),
     ...(darkBackground ? { darkBackground } : {}),
     ...(warn ? { warn } : {}),
+    ...(selection ? { selection } : {}),
+    ...(success ? { success } : {}),
+    ...(mutedColor ? { mutedColor } : {}),
     ...(name ? { name } : {}),
   };
 };

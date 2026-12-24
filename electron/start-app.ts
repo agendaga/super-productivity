@@ -32,7 +32,7 @@ import {
 } from './protocol-handler';
 import { getIsQuiting } from './shared-state';
 import { initPowerMonitorHandlers } from './power-monitor-handlers';
-import { initSystemTheme } from './system-theme';
+import { disposeSystemTheme, initSystemTheme } from './system-theme';
 import { evaluateGpuStartupGuard } from './gpu-startup-guard';
 import { START_MINIMIZED_ARG } from './start-minimized';
 import * as fs from 'fs';
@@ -399,6 +399,7 @@ export const startApp = (): void => {
     }
     // isQuiting=true: all before-close IPC work is complete — safe to clean up.
     idleTimeHandler?.dispose();
+    disposeSystemTheme();
     destroyTaskWidget();
     if (global.gc) {
       global.gc();
