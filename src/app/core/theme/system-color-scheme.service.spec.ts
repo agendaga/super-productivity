@@ -50,7 +50,7 @@ describe('buildSystemSchemeCss', () => {
 
   it('emits only the font block for an accent-only payload (matching still applies)', () => {
     const css = buildSystemSchemeCss({ isDark: true, accent: '#cba6f7' })!;
-    expect(css).toContain('--font-primary-stack: system-ui, sans-serif;');
+    expect(css).toContain('--font-primary-stack: monospace;');
     expect(css).not.toContain('--surface-1:');
     expect(css).not.toContain('--ink:');
     expect(css).not.toContain('isDarkTheme');
@@ -118,11 +118,9 @@ describe('buildSystemSchemeCss', () => {
   it('sets the OS font stack and the Material typography font tokens', () => {
     for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
       const css = buildSystemSchemeCss(scheme)!;
-      expect(css).toContain('--font-primary-stack: system-ui, sans-serif;');
-      expect(css).toContain('--mat-button-text-label-text-font: system-ui, sans-serif;');
-      expect(css).toContain(
-        '--mat-form-field-container-text-font: system-ui, sans-serif;',
-      );
+      expect(css).toContain('--font-primary-stack: monospace;');
+      expect(css).toContain('--mat-button-text-label-text-font: monospace;');
+      expect(css).toContain('--mat-form-field-container-text-font: monospace;');
     }
   });
 });

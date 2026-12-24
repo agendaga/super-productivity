@@ -30,10 +30,12 @@ export interface OsPaletteOverride {
 }
 
 /**
- * The OS font stack while the OS scheme wins everywhere: `system-ui` is the
- * fontconfig/desktop default on Linux (omarchy), `sans-serif` is the fallback.
+ * The OS font stack while the OS scheme wins everywhere: omarchy's system
+ * font is the fontconfig `monospace` alias (set via `omarchy font set`), and
+ * CSS `monospace` on Chromium/Electron/Linux resolves through fontconfig to
+ * that same user choice.
  */
-const OS_FONT_STACK = 'system-ui, sans-serif';
+const OS_FONT_STACK = 'monospace';
 
 /**
  * Material typography font-family tokens emitted by the app's Material
