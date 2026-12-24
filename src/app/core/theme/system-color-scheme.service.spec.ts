@@ -2,7 +2,11 @@ import { DOCUMENT } from '@angular/common';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatRadioModule } from '@angular/material/radio';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslateService } from '@ngx-translate/core';
+import { EMPTY } from 'rxjs';
 import { By } from '@angular/platform-browser';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { LS } from '../persistence/storage-keys.const';
@@ -133,7 +137,6 @@ describe('buildSystemSchemeCss', () => {
     // D2: sidenav accent follows the Material-owned --c-primary in both modes.
     expect(css).toContain('--sidenav-active-text: var(--c-primary);');
     // D3: the selection tone replaces the brand color-mix and drives ::selection.
-    expect(css).toContain('--sidenav-item-active-bg: #89b4fa;');
     expect(css).toContain('::selection {\n  background: #89b4fa;\n}');
     // D4: both success token names exist in the base sheet.
     expect(css).toContain('--color-success: #a6e3a1;');
@@ -143,6 +146,20 @@ describe('buildSystemSchemeCss', () => {
       '--chip-outline-color: color-mix(in srgb, #6c7086 45%, transparent);',
     );
     expect(css).toContain('--progress-bg: color-mix(in srgb, #6c7086 20%, transparent);');
+
+    // The base sheet re-declares --sidenav-item-active-bg on
+    // `body.isDarkTheme` (rgba(255,255,255,.075)) — higher specificity than
+    // plain body wins regardless of order, so the dark tone is emitted on
+    // the matching-mode selector; light stays on plain `body` (its base
+    // value sits on the zero-specificity `:where(body, …)` layer).
+    expect(css).toContain('body.isDarkTheme {\n  --sidenav-item-active-bg: #89b4fa;\n}');
+    const lightCss = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      isDark: false,
+      selection: '#89b4fa',
+    })!;
+    expect(lightCss).toContain('--sidenav-item-active-bg: #89b4fa;');
+    expect(lightCss).not.toMatch(/^body\.isDarkTheme \{\n\s*--sidenav-item-active-bg/m);
   });
 
   it('goes flat on inputs while matching (D1)', () => {
@@ -158,8 +175,32 @@ describe('buildSystemSchemeCss', () => {
     expect(css).toContain(
       '--mat-form-field-filled-container-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent);',
     );
+    // The focus border color excludes invalid fields: the app's invalid
+    // rule (`_overwrite-material.scss`) sets it at equal specificity with
+    // `!important`, and this sheet lands later — without the exclusion the
+    // invalid border color would be replaced on focused invalid controls.
+    expect(css).toContain(
+      '.mat-mdc-form-field.mat-focused:not(.mat-form-field-invalid) ' +
+        '.mdc-text-field--filled:not(.mdc-text-field--disabled) {',
+    );
     // Labels/placeholders/secondary text are untouched — no lift, no accent.
     expect(css).toContain('--mat-form-field-filled-label-text-color: var(--ink-muted);');
+  });
+
+  it('maps overlay supporting text onto the base ink for a background-without-foreground palette', () => {
+    // The snack-bar and tooltip containers are remapped in the background
+    // block while their supporting-text tokens live in the foreground
+    // block — without the fallback, text keeps Material's inverted literal
+    // (white text on a light overlay in light mode, …).
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      foreground: undefined,
+      brightForeground: undefined,
+      darkForeground: undefined,
+    })!;
+    expect(css).not.toContain('--ink:');
+    expect(css).toContain('--mat-snack-bar-supporting-text-color: var(--ink);');
+    expect(css).toContain('--mat-tooltip-supporting-text-color: var(--ink);');
   });
 
   it('derives the ink-family literal tokens from the omarchy foreground', () => {
@@ -335,11 +376,15 @@ describe('SystemColorSchemeService', () => {
         { provide: IS_ELECTRON_TOKEN, useValue: true },
         // appliedSchemeName's unnamed-palette fallback translates an
         // existing "System" key; the stub returns the display text.
+        // `onLangChange`/`currentLang` feed the service's reactive language
+        // signal (the fallback must follow language switches).
         {
           provide: TranslateService,
           useValue: {
             instant: (key: string) =>
               key === 'GCF.MISC.DARK_MODE_SYSTEM' ? 'System' : key,
+            currentLang: 'en',
+            onLangChange: EMPTY,
           },
         },
       ],
@@ -461,6 +506,32 @@ describe('SystemColorSchemeService', () => {
     service.setMatchSystemTheme(true);
     TestBed.flushEffects();
     expect(service.osThemeRevision()).toBeGreaterThan(revisionAfterOff);
+  });
+
+  it('bumps the revision for accent-only and warn-only palette changes with identical stylesheet CSS', () => {
+    const service = buildService();
+    enableMatch(service);
+    pushScheme(DARK_SCHEME);
+    const revisionAfterApply = service.osThemeRevision();
+
+    // Accent/warn do not enter the stylesheet content at all — two
+    // palettes differing only there produce identical CSS. They travel
+    // through `paletteOverride$` instead, so the revision must observe it
+    // or open plugin iframes stay stale.
+    const accentChanged = { ...DARK_SCHEME, accent: '#89b4fa' };
+    expect(buildSystemSchemeCss(accentChanged)).toBe(buildSystemSchemeCss(DARK_SCHEME));
+    pushScheme(accentChanged);
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 1);
+
+    // Warn-only change: accent identical, warn differs — also a palette
+    // override change (no stylesheet change, no mode change).
+    const warnChanged = { ...accentChanged, warn: '#e06c75' };
+    pushScheme(warnChanged);
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 2);
+
+    // An identical payload is dropped before the effect re-runs — no bump.
+    pushScheme({ ...warnChanged });
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 2);
   });
 
   it('suspends a conflicting custom stylesheet while on and restores it when off', () => {
@@ -635,5 +706,97 @@ describe('SystemColorSchemeService', () => {
     TestBed.flushEffects();
     expect(token('--mat-radio-label-text-color')).toBe('rgba(0, 0, 0, 0.87)');
     expect(token('--mat-radio-unselected-icon-color')).toBe('rgba(0, 0, 0, 0.54)');
+  });
+
+  // The base sheet re-declares --sidenav-item-active-bg on
+  // `body.isDarkTheme` — higher specificity than the sheet's plain-`body`
+  // block, which loses regardless of order. Only a real dark body with the
+  // compiled bundle loaded proves the matching-mode selector wins.
+  it('wins the dark-mode specificity fight for the sidenav active bg on a real body', () => {
+    const service = buildService();
+    document.body.classList.add('isDarkTheme');
+    try {
+      enableMatch(service);
+      pushScheme({ ...DARK_SCHEME, selection: '#89b4fa' });
+      // Karma puts the global stylesheet link in <body>, after the
+      // service's <head> style. Restore the app's bundle-before-runtime
+      // cascade order for this spec only (see the radio spec above).
+      const osStyle = styleEl();
+      if (osStyle && document.body.querySelector('link[rel="stylesheet"]')) {
+        document.body.appendChild(osStyle);
+      }
+      expect(
+        getComputedStyle(document.body)
+          .getPropertyValue('--sidenav-item-active-bg')
+          .trim(),
+      ).toBe('#89b4fa');
+    } finally {
+      document.body.classList.remove('isDarkTheme');
+    }
+  });
+
+  // The focus border color must exclude invalid fields, or the sheet (later
+  // in the head, same specificity, both `!important`) replaces the app's
+  // invalid border color on focused invalid controls. Only a real focused,
+  // invalid mat-form-field against the compiled bundle proves the cascade.
+  it('keeps the invalid border on a focused invalid field while matching (D1)', () => {
+    @Component({
+      standalone: true,
+      imports: [MatFormFieldModule, MatInputModule, ReactiveFormsModule],
+      template:
+        '<mat-form-field><input matInput [formControl]="ctrl" /></mat-form-field>',
+    })
+    class InvalidFieldHost {
+      readonly ctrl = new FormControl('', {
+        nonNullable: true,
+        validators: Validators.required,
+      });
+    }
+
+    const service = buildService([InvalidFieldHost]);
+    const fixture = TestBed.createComponent(InvalidFieldHost);
+    fixture.detectChanges();
+    const fieldEl: HTMLElement = fixture.debugElement.query(
+      By.css('.mdc-text-field--filled'),
+    ).nativeElement;
+    const input: HTMLInputElement = fixture.debugElement.query(
+      By.css('input'),
+    ).nativeElement;
+    const borderColor = (): string => getComputedStyle(fieldEl).borderColor;
+
+    // Material marks the host invalid once the control is touched.
+    fixture.componentInstance.ctrl.markAsTouched();
+    input.focus();
+    fixture.detectChanges();
+    expect(
+      fixture.debugElement.query(By.css('mat-form-field')).nativeElement.classList,
+    ).toContain('mat-form-field-invalid');
+
+    // Matching off: the app's invalid rule colors the focused border.
+    const invalidColorOff = borderColor();
+
+    enableMatch(service);
+    pushScheme({
+      ...DARK_SCHEME,
+      isDark: false,
+      background: '#f8f8f7',
+      name: 'Light',
+    });
+    const osStyle = styleEl();
+    if (osStyle && document.body.querySelector('link[rel="stylesheet"]')) {
+      document.body.appendChild(osStyle);
+    }
+
+    // The invalid color survives (excluded from the OS focus border rule),
+    // while the focus background wash still applies to all fields.
+    expect(borderColor()).toBe(invalidColorOff);
+    expect(
+      getComputedStyle(fieldEl)
+        .getPropertyValue('--mat-form-field-filled-container-color')
+        .trim(),
+    ).toContain('4%');
+
+    service.setMatchSystemTheme(false);
+    TestBed.flushEffects();
   });
 });

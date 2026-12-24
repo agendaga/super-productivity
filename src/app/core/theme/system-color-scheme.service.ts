@@ -10,7 +10,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { BehaviorSubject, Observable } from 'rxjs';
+import { BehaviorSubject, Observable, map } from 'rxjs';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslateService } from '@ngx-translate/core';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { Log } from '../log';
@@ -108,10 +109,8 @@ const MATERIAL_FONT_FAMILY_TOKENS: readonly string[] = [
 
 /**
  * Design-round tokens that follow the OS palette in both modes and don't
- * need the mode-scoped surface/ink machinery (their base declarations sit on
- * `:root` or the zero-specificity `:where(body, ...)` layer, so a plain
- * body-scoped block wins). Emitted for every active payload — including
- * accent-only ones:
+ * need the mode-scoped surface/ink machinery. Emitted for every active
+ * payload — including accent-only ones:
  * - active sidenav labels/icons follow the accent (`--c-primary`, owned by
  *   MaterialCssVarsService);
  * - omarchy `selection` replaces the brand color-mix as the active-item
@@ -119,8 +118,25 @@ const MATERIAL_FONT_FAMILY_TOKENS: readonly string[] = [
  * - omarchy `green` drives the app's success color;
  * - omarchy `muted` tints decorative chrome (chip outlines, progress
  *   tracks) — outlines/tracks only, never text.
+ *
+ * Their base declarations sit on `:root` or the zero-specificity
+ * `:where(body, ...)` layer, so a plain body-scoped block wins — except
+ * `--sidenav-item-active-bg`: the base sheet re-declares it on
+ * `body.isDarkTheme` (rgba(255,255,255,.075)), which beats plain `body`
+ * regardless of order. The dark selection tone is therefore emitted on the
+ * matching-mode selector (below); light stays on plain `body`, where the
+ * base value sits on the zero-specificity layer. Audited against the
+ * compiled styles bundle: no other token of this block (fonts, radius
+ * ladder, Material container shapes, `--sidenav-active-text`,
+ * `--color-success`/`--success-green`, `--chip-outline-color`,
+ * `--progress-bg`) is re-declared at `body.isDarkTheme` scope.
  */
 const buildModeIndependentBlockCss = (scheme: OsColorScheme): string => {
+  // D3: selection tone — replaces the brand color-mix for the active
+  // sidenav item background and drives ::selection.
+  const selectionBgLine = scheme.selection
+    ? `--sidenav-item-active-bg: ${scheme.selection};`
+    : null;
   const lines = [
     `--font-primary-stack: ${OS_FONT_STACK};`,
     ...MATERIAL_FONT_FAMILY_TOKENS.map((token) => `${token}: ${OS_FONT_STACK};`),
@@ -128,9 +144,7 @@ const buildModeIndependentBlockCss = (scheme: OsColorScheme): string => {
     // D2: sidenav accent — active item text+icon follow the accent;
     // unselected/hover items keep their ink-family colors.
     '--sidenav-active-text: var(--c-primary);',
-    // D3: selection tone — replaces the brand color-mix for the active
-    // sidenav item background and drives ::selection.
-    ...(scheme.selection ? [`--sidenav-item-active-bg: ${scheme.selection};`] : []),
+    ...(selectionBgLine && !scheme.isDark ? [selectionBgLine] : []),
     // D4: success tone (both token names exist in `_css-variables.scss`).
     ...(scheme.success
       ? [`--color-success: ${scheme.success};`, `--success-green: ${scheme.success};`]
@@ -143,7 +157,13 @@ const buildModeIndependentBlockCss = (scheme: OsColorScheme): string => {
         ]
       : []),
   ];
-  return `body {\n  ${lines.join('\n  ')}\n}`;
+  const block = `body {\n  ${lines.join('\n  ')}\n}`;
+  // Dark mode: emit at matching-mode specificity — plain `body` would lose
+  // the specificity fight against the base sheet's `body.isDarkTheme`
+  // re-declaration (see the doc comment above).
+  return selectionBgLine && scheme.isDark
+    ? `${block}\nbody.isDarkTheme {\n  ${selectionBgLine}\n}`
+    : block;
 };
 
 /**
@@ -350,6 +370,19 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       '--schedule-event-bg-in-side-panel: var(--surface-3);',
       '--bg-slightly-lighter: var(--surface-2);',
     );
+    // Partial palette (background without foreground): the supporting-text
+    // tokens live in the foreground block below, so without this fallback
+    // they keep Material's inverted literals — white text on a light
+    // overlay in light mode, dark text on a dark one in dark mode. Mapped
+    // onto the base ink, which is mode-appropriate (`--ink-on-channel` is
+    // set further down; `--ink` itself keeps the base sheet's mode literal
+    // when the palette carries no foreground).
+    if (!scheme.foreground) {
+      lines.push(
+        '--mat-snack-bar-supporting-text-color: var(--ink);',
+        '--mat-tooltip-supporting-text-color: var(--ink);',
+      );
+    }
     if (!scheme.isDark) {
       // Light-mode hairlines are opaque literals; they take the same
       // ink→white mix the light --separator uses.
@@ -372,6 +405,15 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     // no lift, no accent (user decision; the `dark_foreground` contrast
     // trade is accepted). The app's hover wash (`--input-bg-hover`,
     // unchanged) stays as the transient affordance.
+    //
+    // The focus border color is declared with `:not(.mat-form-field-invalid)`
+    // (the invalid class the bundle puts on the form-field host): the app's
+    // invalid rule (`_overwrite-material.scss` "Error / Invalid state") sets
+    // the border color at the same specificity with `!important`, and this
+    // sheet lands later — an unexcluded focus border would replace the
+    // invalid border color on focused invalid controls. The focus
+    // background wash intentionally stays on for all fields (invalid ones
+    // included); their border color falls through to the app's invalid rule.
     extras += `.mat-mdc-form-field .mdc-text-field--filled:not(.mdc-text-field--disabled) {
   --mat-form-field-filled-container-color: transparent;
   border: 1px solid color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent) !important;
@@ -379,6 +421,8 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
 .mat-mdc-form-field.mat-focused .mdc-text-field--filled:not(.mdc-text-field--disabled) {
   --mat-form-field-filled-container-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent);
   background: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent) !important;
+}
+.mat-mdc-form-field.mat-focused:not(.mat-form-field-invalid) .mdc-text-field--filled:not(.mdc-text-field--disabled) {
   border-color: color-mix(in srgb, rgb(var(--ink-on-channel)) 22%, transparent) !important;
 }
 `;
@@ -596,6 +640,21 @@ export class SystemColorSchemeService {
   private readonly _osThemeRevision = signal(0);
   /** Last suspension gate passed to CustomThemeService; drives revision bumps. */
   private _lastSuspendedGate = false;
+  /** Last effective palette-override content; drives revision bumps too (F1). */
+  private _lastPaletteKey: string | null = null;
+
+  /**
+   * The active language, made reactive through `onLangChange`:
+   * `appliedSchemeName`'s unnamed-palette fallback calls `instant()` inside
+   * a computed that otherwise depends only on the scheme and the gate — a
+   * language switch would leave the previous language's rendering.
+   */
+  private readonly _activeLang = toSignal(
+    this._translateService.onLangChange.pipe(
+      map(() => this._translateService.currentLang),
+    ),
+    { initialValue: this._translateService.currentLang },
+  );
 
   /**
    * The stored "Match system theme" preference. Persisted in localStorage
@@ -653,6 +712,10 @@ export class SystemColorSchemeService {
   readonly appliedSchemeName = computed<string | null>(() => {
     if (!this.isMatchSystemTheme()) return null;
     const os = this._osScheme();
+    // Language dependency: the fallback below uses `instant()`, so a
+    // language switch must re-run this computed (it would otherwise only
+    // depend on the scheme and the gate).
+    this._activeLang();
     return os
       ? (os.name ?? this._translateService.instant(T.GCF.MISC.DARK_MODE_SYSTEM))
       : null;
@@ -660,12 +723,16 @@ export class SystemColorSchemeService {
 
   /**
    * Monotonic revision of the applied OS theme surface: increments on every
-   * actual stylesheet change (apply, content swap, removal) and on the
+   * actual stylesheet change (apply, content swap, removal), on the
    * suspension/restoration of the picked theme's stylesheet that rides the
-   * gate. Consumers that hold a copy of the theme (open plugin iframes)
-   * refresh on it — a same-mode palette switch changes neither `darkMode`
-   * nor CustomThemeService's applied version, so it is the only signal they
-   * can observe. No public plugin API change.
+   * gate, and on changes to the effective Material palette override
+   * (primary/accent/warn derived from the payload) — accent and warn travel
+   * separately through `paletteOverride$`, so two palettes differing only
+   * there produce identical stylesheet CSS and would otherwise be invisible
+   * to consumers. Consumers that hold a copy of the theme (open plugin
+   * iframes) refresh on it — a same-mode palette switch changes neither
+   * `darkMode` nor CustomThemeService's applied version, so it is the only
+   * signal they can observe. No public plugin API change.
    */
   readonly osThemeRevision = this._osThemeRevision.asReadonly();
 
@@ -704,6 +771,13 @@ export class SystemColorSchemeService {
         const os = this._osScheme();
         const gate = !!os && this._matchSystemTheme();
         const css = gate && os ? buildSystemSchemeCss(os) : null;
+        const palette = gate && os ? toPaletteOverride(os) : null;
+        // Key of the effective Material override content: accent and warn
+        // reach the app through `paletteOverride$`, not through the
+        // stylesheet text — two palettes differing only there produce
+        // identical CSS, so the revision must observe the override too or
+        // open plugin iframes stay stale.
+        const paletteKey = palette ? JSON.stringify(palette) : null;
         untracked(() => {
           if (this._applyStylesheet(css)) {
             this._osThemeRevision.update((revision) => revision + 1);
@@ -718,7 +792,13 @@ export class SystemColorSchemeService {
             this._lastSuspendedGate = gate;
             this._osThemeRevision.update((revision) => revision + 1);
           }
-          this._paletteOverride.next(gate && os ? toPaletteOverride(os) : null);
+          this._paletteOverride.next(palette);
+          // Counted only while matching is on: the off transition is
+          // already covered by the removal/suspension bumps above.
+          if (gate && paletteKey !== this._lastPaletteKey) {
+            this._lastPaletteKey = paletteKey;
+            this._osThemeRevision.update((revision) => revision + 1);
+          }
           this._isDarkModeOverride.next(gate && os ? os.isDark : null);
         });
       });
