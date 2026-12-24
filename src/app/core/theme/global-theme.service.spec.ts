@@ -1,6 +1,6 @@
 import { EnvironmentInjector, signal, Signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TranslateModule } from '@ngx-translate/core';
+import { provideTranslateService } from '@ngx-translate/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { IS_ELECTRON_TOKEN } from '../../app.constants';
 import { type WorkContextThemeCfg } from '../../features/work-context/work-context.model';
@@ -163,8 +163,10 @@ describe('GlobalThemeService required-mode enforcement vs palette discovery', ()
   beforeEach(() => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      imports: [TranslateModule.forRoot()],
-      providers: [{ provide: IS_ELECTRON_TOKEN, useValue: true }],
+      providers: [
+        provideTranslateService(),
+        { provide: IS_ELECTRON_TOKEN, useValue: true },
+      ],
     });
     eaListeners = [];
     [LS.DARK_MODE, LS.CUSTOM_THEME, LS.IS_MATCH_SYSTEM_THEME].forEach((key) =>
