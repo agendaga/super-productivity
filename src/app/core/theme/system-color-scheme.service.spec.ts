@@ -52,7 +52,9 @@ describe('buildSystemSchemeCss', () => {
 
     const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
     expect(lightCss).toContain('--ink-on-channel: 0, 0, 0;');
-    expect(lightCss).not.toContain('isDarkTheme');
+    // No mode-scoped block: the light palette targets plain `body` (the
+    // backdrop hide rule always mentions .isDarkTheme, so match the block).
+    expect(lightCss).not.toMatch(/^body\.isDarkTheme \{/m);
   });
 
   it('falls back to the plain foreground and a derived surface mix when the theme ships no bright/dark rungs', () => {
@@ -76,7 +78,10 @@ describe('buildSystemSchemeCss', () => {
     expect(css).not.toContain('--surface-1:');
     expect(css).not.toContain('--ink:');
     expect(css).not.toContain('--mat-menu-container-color');
-    expect(css).not.toContain('isDarkTheme');
+    // No mode-scoped block, but the backdrop hide rule is unconditional.
+    expect(css).not.toMatch(/^body\.isDarkTheme \{/m);
+    expect(css).toContain('body.isDarkTheme:before {');
+    expect(css).toContain('display: none;');
   });
 
   it('matches the base separator literal per mode and the muted ink from the theme', () => {
@@ -143,6 +148,9 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain(
         '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }',
       );
+      // The accent-driven backdrop wash is hidden in both modes.
+      expect(css).toContain('body.isDarkTheme:before {');
+      expect(css).toContain('display: none;');
     }
   });
 
@@ -179,6 +187,9 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('--font-primary-stack: monospace;');
       expect(css).toContain('--mat-button-text-label-text-font: monospace;');
       expect(css).toContain('--mat-form-field-container-text-font: monospace;');
+      // The backdrop hide rule ships in every active payload, dark and light.
+      expect(css).toContain('body.isDarkTheme:before {');
+      expect(css).toContain('display: none;');
     }
   });
 });
