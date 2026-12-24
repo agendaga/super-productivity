@@ -412,6 +412,52 @@ describe('SystemColorSchemeService', () => {
     expect(service.osThemeRevision()).toBe(revisionAfterApply + 2);
   });
 
+  it('applies the warn override for an accentless palette while matching is on', () => {
+    // Omarchy palettes without an accent (`red`-derived warn only) are valid:
+    // the override must not be dropped for lacking primary/accent — the warn
+    // alone applies, and the work-context primary/accent survive the merge
+    // (GlobalThemeService falls back per field).
+    let latest: unknown;
+    const service = buildService();
+    service.paletteOverride$.subscribe((o) => (latest = o));
+    enableMatch(service);
+
+    const accentless: unknown = {
+      isDark: true,
+      background: '#1e1e2e',
+      foreground: '#cdd6f4',
+      warn: '#f38ba8',
+    };
+    expect(parseOsColorSchemePayload(accentless)).not.toBeNull();
+    pushScheme(accentless);
+
+    expect(styleEl()).not.toBeNull();
+    expect(latest).toEqual({ warn: '#f38ba8' });
+  });
+
+  it('bumps the revision exactly once on a warn-only change of an accentless palette', () => {
+    const service = buildService();
+    enableMatch(service);
+    const accentless = {
+      isDark: true,
+      background: '#1e1e2e',
+      foreground: '#cdd6f4',
+      warn: '#f38ba8',
+    };
+    pushScheme(accentless);
+    const revisionAfterApply = service.osThemeRevision();
+    expect(revisionAfterApply).toBeGreaterThan(0);
+
+    // A warn-only change (accent stays absent): no stylesheet change, no
+    // mode change — the palette-override key is what must bump the revision.
+    pushScheme({ ...accentless, warn: '#e06c75' });
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 1);
+
+    // An identical payload is dropped before the effect re-runs — no bump.
+    pushScheme({ ...accentless, warn: '#e06c75' });
+    expect(service.osThemeRevision()).toBe(revisionAfterApply + 1);
+  });
+
   it('suspends a conflicting custom stylesheet while on and restores it when off', () => {
     // A picked theme whose stylesheet sets the same tokens the OS sheet sets
     // (e.g. `cybr.css` --bg/--card-bg): while matching, it must not win.
