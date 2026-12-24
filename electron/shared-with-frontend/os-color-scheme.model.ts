@@ -36,6 +36,12 @@ export interface OsColorScheme {
   warn?: string;
   /** Active omarchy theme name (from `current/theme.name`). */
   name?: string;
+  /**
+   * Hyprland's window corner rounding in px (omarchy). Drives the app's
+   * radius tokens; omitted when Hyprland's rounding is unreadable so the
+   * app keeps its base radii.
+   */
+  cornerRadius?: number;
 }
 
 const isHexColor = (value: unknown): value is string =>
@@ -67,6 +73,14 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     typeof raw.name === 'string' && raw.name.trim().length > 0
       ? raw.name.trim()
       : undefined;
+  // Cap guards against junk values; 0 is meaningful (sharp corners).
+  const cornerRadius =
+    typeof raw.cornerRadius === 'number' &&
+    Number.isInteger(raw.cornerRadius) &&
+    raw.cornerRadius >= 0 &&
+    raw.cornerRadius <= 64
+      ? raw.cornerRadius
+      : undefined;
   return {
     isDark: raw.isDark,
     ...(accent ? { accent } : {}),
@@ -78,5 +92,6 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     ...(darkBackground ? { darkBackground } : {}),
     ...(warn ? { warn } : {}),
     ...(name ? { name } : {}),
+    ...(cornerRadius !== undefined ? { cornerRadius } : {}),
   };
 };
