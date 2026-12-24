@@ -123,19 +123,29 @@ const buildFontBlockCss = (): string => {
  * accent is deliberately NOT set here: it travels through the Material
  * palette (`MaterialCssVarsService`), which owns `--c-primary`/`--brand`.
  */
+/**
+ * The `body:before` backdrop in `styles/page.scss` is the work-context primary
+ * wash (two accent-tinted glows). While matching, the OS palette owns the
+ * background — work-context color washes included — so the backdrop is hidden
+ * for every active payload (the wash is `--c-primary`-driven, so accent-only
+ * ones too), via the same mechanism bundled themes use to opt out.
+ */
+const HIDE_BACKDROP_CSS =
+  'body.isLightTheme:before, body.isDarkTheme:before {\n  display: none;\n  opacity: 0;\n}\n';
+
 export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
   const header = `/* OS color scheme${scheme.name ? `: ${scheme.name}` : ''} (${
     scheme.isDark ? 'dark' : 'light'
   }) */`;
   const fontBlock = buildFontBlockCss();
   if (!scheme.background && !scheme.foreground) {
-    // Accent-only payload: matching still applies (fonts), but there is
-    // nothing to map onto the mode-scoped surface/ink tokens.
-    return `${header}\n${fontBlock}\n`;
+    // Accent-only payload: matching still applies (fonts + backdrop hide),
+    // but there is nothing to map onto the mode-scoped surface/ink tokens.
+    return `${header}\n${fontBlock}\n${HIDE_BACKDROP_CSS}`;
   }
   const selector = scheme.isDark ? 'body.isDarkTheme' : 'body';
   const lines: string[] = [];
-  let extras = '';
+  let extras = HIDE_BACKDROP_CSS;
   // Material's theme output declares these container surfaces as literals
   // (#424242 at .isDarkTheme / white at html), which clash with tinted OS
   // themes; they now sit on the theme's own lighter background rung, falling
@@ -196,7 +206,7 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
         '--mat-toolbar-container-background-color',
       ].map((token) => `${token}: ${containerColor};`),
     );
-    extras = '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
+    extras += '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
   }
 
   if (scheme.foreground) {
