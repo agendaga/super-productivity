@@ -14,6 +14,10 @@ import { CustomThemeRef, CustomThemeService } from './custom-theme.service';
 import { LS } from '../persistence/storage-keys.const';
 import {
   MATCH_SYSTEM_THEME_BODY_CLASS,
+  OS_HAS_INK_BODY_CLASS,
+  OS_HAS_MUTED_BODY_CLASS,
+  OS_HAS_SURFACE_BODY_CLASS,
+  OS_RADIUS_SHARP_BODY_CLASS,
   SYSTEM_SCHEME_STYLESHEET_ID,
   SystemColorSchemeService,
 } from './system-color-scheme.service';
@@ -176,7 +180,13 @@ describe('GlobalThemeService required-mode enforcement vs palette discovery', ()
       localStorage.removeItem(key),
     );
     document.getElementById(SYSTEM_SCHEME_STYLESHEET_ID)?.remove();
-    document.body.classList.remove(MATCH_SYSTEM_THEME_BODY_CLASS);
+    [
+      MATCH_SYSTEM_THEME_BODY_CLASS,
+      OS_HAS_SURFACE_BODY_CLASS,
+      OS_HAS_INK_BODY_CLASS,
+      OS_HAS_MUTED_BODY_CLASS,
+      OS_RADIUS_SHARP_BODY_CLASS,
+    ].forEach((cls) => document.body.classList.remove(cls));
     TestBed.resetTestingModule();
   });
 
