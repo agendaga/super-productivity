@@ -275,12 +275,29 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     // tooltips stay distinct from the panels. The task detail panel's rows
     // ride the card rung, replacing the base sheet's Cat B literals
     // (--task-detail-bg: --dark8 dark / --card-bg light; hover --dark12
-    // dark / #eeeeee light) with a small ink-mixed hover lift.
+    // dark / #eeeeee light) with a small ink-mixed hover lift. The last
+    // `--dark*`-scale app surfaces (standard notes, the bottom panel,
+    // side-panel schedule events, the slightly-lighter rung) move onto the
+    // surface rungs; light-mode opaque hairlines (--grid-color/
+    // --extra-border-color) follow the separator recipe.
     lines.push(
       '--mat-tooltip-container-color: var(--bg-darker);',
       '--task-detail-bg: var(--card-bg);',
       '--task-detail-bg-hover: color-mix(in srgb, rgb(var(--ink-on-channel)) 3%, var(--card-bg));',
+      '--standard-note-bg: var(--card-bg);',
+      '--standard-note-bg-hovered: color-mix(in srgb, rgb(var(--ink-on-channel)) 3%, var(--card-bg));',
+      `--bottom-panel-bg: ${scheme.isDark ? 'var(--bg-darker)' : 'var(--card-bg)'};`,
+      '--schedule-event-bg-in-side-panel: var(--surface-3);',
+      '--bg-slightly-lighter: var(--surface-2);',
     );
+    if (!scheme.isDark) {
+      // Light-mode hairlines are opaque literals; they take the same
+      // ink→white mix the light --separator uses.
+      lines.push(
+        '--grid-color: color-mix(in srgb, var(--ink) 22.3%, white);',
+        '--extra-border-color: color-mix(in srgb, var(--ink) 22.3%, white);',
+      );
+    }
     extras += '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
   }
 
@@ -331,6 +348,11 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       // Button-toggle backgrounds/state layers, radio selected/ripple/
       // checked colors and the disabled variants keep the palette
       // semantics; the tooltip container rides the background block below.
+      // The last Material text/icon literals (dialog supporting text and
+      // subhead, option/optgroup, form-field input/labels, select trigger
+      // and chevrons, checkbox/slide-toggle labels, expansion text and
+      // pseudo-checkbox) join the ink family too; the slide-toggle handle
+      // surface rides the container rung so knobs match menus/cards.
       `--mat-radio-label-text-color: ${fg};`,
       `--mat-button-toggle-text-color: ${fg};`,
       `--mat-button-toggle-legacy-text-color: ${fg};`,
@@ -354,6 +376,36 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
         '--mat-list-list-item-hover-trailing-icon-color',
         '--mat-list-list-item-selected-trailing-icon-color',
       ].map((token) => `${token}: var(--ink-muted);`),
+      // Dialogs, options, form fields, selects, checkboxes, slide-toggles,
+      // expansion panels and the pseudo-checkbox: primary text on --ink,
+      // secondary text, placeholders and chevrons on --ink-muted. The
+      // slide-toggle handle surface rides the container rung (matching
+      // menus/cards) and its unselected glyph gets a subtle ink tint,
+      // mirroring the base's near-invisible knob glyph.
+      '--mat-dialog-supporting-text-color: var(--ink);',
+      '--mat-dialog-subhead-color: var(--ink-strong);',
+      '--mat-option-label-text-color: var(--ink);',
+      '--mat-optgroup-label-text-color: var(--ink-muted);',
+      '--mat-form-field-filled-input-text-color: var(--ink);',
+      '--mat-form-field-outlined-input-text-color: var(--ink);',
+      '--mat-form-field-filled-label-text-color: var(--ink-muted);',
+      '--mat-form-field-filled-hover-label-text-color: var(--ink-muted);',
+      '--mat-form-field-outlined-label-text-color: var(--ink-muted);',
+      '--mat-form-field-filled-input-text-placeholder-color: var(--ink-muted);',
+      '--mat-form-field-outlined-input-text-placeholder-color: var(--ink-muted);',
+      '--mat-select-enabled-trigger-text-color: var(--ink);',
+      '--mat-select-placeholder-text-color: var(--ink-muted);',
+      '--mat-select-enabled-arrow-color: var(--ink-muted);',
+      '--mat-form-field-enabled-select-arrow-color: var(--ink-muted);',
+      '--mat-checkbox-label-text-color: var(--ink);',
+      '--mat-slide-toggle-label-text-color: var(--ink);',
+      `--mat-slide-toggle-handle-surface-color: ${containerColor};`,
+      '--mat-slide-toggle-unselected-icon-color: color-mix(in srgb, var(--ink) 40%, var(--surface-1));',
+      '--mat-expansion-container-text-color: var(--ink);',
+      '--mat-expansion-header-text-color: var(--ink);',
+      '--mat-expansion-header-description-color: var(--ink-muted);',
+      '--mat-expansion-header-indicator-color: var(--ink-muted);',
+      '--mat-pseudo-checkbox-full-unselected-icon-color: var(--ink-muted);',
     );
     if (scheme.isDark) {
       // Base dark literals: --ink rgb(230,230,230), --text-color-more-intense
