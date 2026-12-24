@@ -4,11 +4,7 @@ This document tracks significant architectural decisions and patterns in the Sup
 
 It is also the **index** of accepted decisions: a decision recorded somewhere else — because it is long enough to stand alone, or because it is enforced as a contributor rule — must still be listed under [Decisions Recorded Elsewhere](#decisions-recorded-elsewhere).
 
-<<<<<<< HEAD
-**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. The Third Task Level Is a Fact on the Child](#11-the-third-task-level-is-a-fact-on-the-child)
-=======
-**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. Task Relationship Deletes Keep Links for Undo](#11-task-relationship-deletes-keep-links-for-undo)
->>>>>>> 2c0c093427 (docs: record keep-links task relationship delete decision)
+**Decisions:** [1. dueDay/dueWithTime Mutual Exclusivity Pattern](#1-duedayduewithtime-mutual-exclusivity-pattern) · [2. TODAY_TAG Virtual Tag Pattern](#2-today_tag-virtual-tag-pattern) · [3. Sync Package Boundary Direction](#3-sync-package-boundary-direction) · [4. Upload Conflict Safety via the lastSeq Row Lock Under RepeatableRead](#4-upload-conflict-safety-via-the-lastseq-row-lock-under-repeatableread) · [5. Project Completion: Decoupled Resolution over Atomic Multi-Entity Op](#5-project-completion-decoupled-resolution-over-atomic-multi-entity-op) · [6. Passkeys Stay Pending Until Email Verification](#6-passkeys-stay-pending-until-email-verification) · [7. Versioned Delete-Wins Semantics for Project Deletion](#7-versioned-delete-wins-semantics-for-project-deletion) · [8. Additive Data-Model Evolution over Schema Bumps](#8-additive-data-model-evolution-over-schema-bumps) · [9. Calendar Writes Live in Plugins, Behind Per-Provider Opt-In](#9-calendar-writes-live-in-plugins-behind-per-provider-opt-in) · [10. Vector Clocks over Server-Side Entity Versioning](#10-vector-clocks-over-server-side-entity-versioning) · [11. The Third Task Level Is a Fact on the Child](#11-the-third-task-level-is-a-fact-on-the-child) · [12. Task Relationship Deletes Keep Links for Undo](#12-task-relationship-deletes-keep-links-for-undo) · [13. Extensible Task Relationship Types with Deterministic Conflict Resolution](#13-extensible-task-relationship-types-with-deterministic-conflict-resolution)
 
 ## Active Patterns & Decisions
 
@@ -611,7 +607,6 @@ The server prunes after conflict detection, before storage.
 
 ---
 
-<<<<<<< HEAD
 ### 11. The Third Task Level Is a Fact on the Child
 
 **Status**: ✅ Active (since December 2026)
@@ -670,8 +665,8 @@ still describes the first rule for chains, which showed them flat)
 - A fourth level is proposed
 - An action on a middle task should carry its nested subtasks with it (a multi-task op,
   sync rule 14)
-=======
-### 11. Task Relationship Deletes Keep Links for Undo
+
+### 12. Task Relationship Deletes Keep Links for Undo
 
 **Status**: ✅ Active (recorded 2026-11-18)
 
@@ -690,7 +685,7 @@ display.
   one entity's op.
 - **Strip-and-restore was implemented here first and reverted.** Removing
   pointing-at entries in the delete meta-reducer (as originally specified in the
-  relationships ticket) broke undo: the stripped entries lived on _other_ tasks
+  relationships ticket) broke undo: the stripped entries lived on *other* tasks
   and nothing recorded them for the restore. Doing it right means extending the
   synced undo payload with per-task stripped entries and re-proving convergence.
 - **The cleanup would not even be a guarantee.** A concurrent device whose
@@ -716,9 +711,10 @@ display.
 - A deterministic sweep/compaction op for dangling entries is built (then the
   cost line above changes)
 - The delete flow changes shape (e.g. delete becomes a declared multi-entity op)
->>>>>>> 2c0c093427 (docs: record keep-links task relationship delete decision)
 
-### 12. Extensible Task Relationship Types with Deterministic Conflict Resolution
+---
+
+### 13. Extensible Task Relationship Types with Deterministic Conflict Resolution
 
 **Status**: ✅ Accepted (design in [#13](https://github.com/agendaga/super-productivity/issues/13); recorded 2026-11-18, implementation in #14–#19)
 
