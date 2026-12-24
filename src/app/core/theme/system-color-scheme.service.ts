@@ -135,6 +135,16 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
   }
   const selector = scheme.isDark ? 'body.isDarkTheme' : 'body';
   const lines: string[] = [];
+  let extras = '';
+  // Material's theme output declares these container surfaces as literals
+  // (#424242 at .isDarkTheme / white at html), which clash with tinted OS
+  // themes; they now sit on the theme's own lighter background rung, falling
+  // back to a derived mix between the OS background and foreground (keeps
+  // the foreground's hue) when the palette doesn't carry lighter_background.
+  // Colored variants (buttons, fabs, primary/accent/warn toolbars)
+  // re-declare their tokens at element scope and are unaffected.
+  const containerColor =
+    scheme.lighterBackground ?? 'color-mix(in srgb, var(--ink) 10%, var(--surface-1))';
 
   if (scheme.background) {
     if (scheme.isDark) {
@@ -159,6 +169,31 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
         '--surface-4: white;',
       );
     }
+    // The container tokens are body-scoped like the rest of the block, so
+    // they inherit into menu/dialog/select panels living in CDK overlays;
+    // the menu panel gets a separator border on top.
+    lines.push(
+      ...[
+        '--mat-menu-container-color',
+        '--mat-card-elevated-container-color',
+        '--mat-card-filled-container-color',
+        '--mat-card-outlined-container-color',
+        '--mat-dialog-container-color',
+        '--mat-expansion-container-background-color',
+        '--mat-stepper-container-color',
+        '--mat-table-background-color',
+        '--mat-paginator-container-background-color',
+        '--mat-tree-container-background-color',
+        '--mat-datepicker-calendar-container-background-color',
+        '--mat-timepicker-container-background-color',
+        '--mat-select-panel-background-color',
+        '--mat-autocomplete-background-color',
+        '--mat-bottom-sheet-container-background-color',
+        '--mat-button-toggle-background-color',
+        '--mat-toolbar-container-background-color',
+      ].map((token) => `${token}: ${containerColor};`),
+    );
+    extras = '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }\n';
   }
 
   if (scheme.foreground) {
@@ -186,9 +221,12 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       // directly, beating the row's color: inheritance; the sidebar's
       // mat-menu-item rows sit outside .mat-mdc-menu-panel.mat-menu-grouped
       // (which redefines it to var(--text-color-muted)), so the literal
-      // would win for them. Dropdown menu labels stay as-is by design.
+      // would win for them. Menu labels follow the OS foreground too; the
+      // panel itself keeps Material's default elevation shadow (container
+      // and border come from the background block).
       `--mat-button-text-label-text-color: ${fg};`,
       `--mat-button-outlined-label-text-color: ${fg};`,
+      `--mat-menu-item-label-text-color: ${fg};`,
       `--mat-menu-item-icon-color: ${fg};`,
     );
     if (scheme.isDark) {
@@ -226,7 +264,7 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     '--divider: color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent);',
   );
 
-  return `${header}\n${fontBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n`;
+  return `${header}\n${fontBlock}\n${selector} {\n  ${lines.join('\n  ')}\n}\n${extras}`;
 };
 
 /** Material palette colors derived from the OS payload (accent-driven). */
