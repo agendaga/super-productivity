@@ -148,11 +148,12 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
 
   if (scheme.background) {
     if (scheme.isDark) {
+      // Dark themes ship their own darker rung (`dark_background`); use it
+      // for the recessed surface when present, otherwise derive a mix. Then
+      // a lift per surface rung, mixed toward the ink channel — mirrors how
+      // the default dark theme steps --surface-0..4.
       lines.push(
-        // Slightly darker (toolbar), then a lift per surface rung, mixed
-        // toward the ink channel — mirrors how the default dark theme steps
-        // --surface-0..4.
-        '--surface-0: color-mix(in srgb, var(--surface-1) 80%, black);',
+        `--surface-0: ${scheme.darkBackground ?? 'color-mix(in srgb, var(--surface-1) 80%, black)'};`,
         `--surface-1: ${scheme.background};`,
         '--surface-2: color-mix(in srgb, var(--surface-1) 93%, rgb(var(--ink-on-channel)));',
         '--surface-3: color-mix(in srgb, var(--surface-1) 86%, rgb(var(--ink-on-channel)));',
@@ -161,8 +162,10 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     } else {
       lines.push(
         // Light themes lift upward: the card rung is a white blend of the
-        // base surface, matching the default light ladder.
-        '--surface-0: color-mix(in srgb, var(--surface-1) 93%, black);',
+        // base surface, matching the default light ladder. A palette that
+        // still ships a dark rung (`dark_background`) drives the recessed
+        // surface instead of the derived mix.
+        `--surface-0: ${scheme.darkBackground ?? 'color-mix(in srgb, var(--surface-1) 93%, black)'};`,
         `--surface-1: ${scheme.background};`,
         '--surface-2: color-mix(in srgb, white 62%, var(--surface-1));',
         '--surface-3: color-mix(in srgb, white 82%, var(--surface-1));',
@@ -198,13 +201,19 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
 
   if (scheme.foreground) {
     const fg = scheme.foreground;
-    // Omarchy only defines one primary text color; strong/muted derive from
-    // it. The muted alpha mirrors each mode's base literal (0.66 light /
-    // 0.65 dark).
+    // Omarchy's plain `foreground` is the working ink; `bright_foreground`
+    // (when the theme ships it) provides the strong step the base sheet has
+    // (`--ink-strong` brighter than `--ink`), falling back to the plain
+    // foreground otherwise. The muted step follows the theme's own secondary
+    // text color (`dark_foreground`), with the alpha derivation (mirroring
+    // each mode's base literal, 0.66 light / 0.65 dark) as fallback.
     lines.push(
-      `--ink-strong: ${fg};`,
+      `--ink-strong: ${scheme.brightForeground ?? fg};`,
       `--ink: ${fg};`,
-      `--ink-muted: color-mix(in srgb, var(--ink) ${scheme.isDark ? 65 : 66}%, transparent);`,
+      `--ink-muted: ${
+        scheme.darkForeground ??
+        `color-mix(in srgb, var(--ink) ${scheme.isDark ? 65 : 66}%, transparent)`
+      };`,
       // The base sheet defines these text-family tokens as literals instead
       // of deriving them from --ink, so they must be re-derived here. Alpha
       // mirrors each literal (0.9 light / 0.8 dark); --text-color-less-intense

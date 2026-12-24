@@ -15,6 +15,9 @@ const DARK_SCHEME = {
   background: '#1e1e2e',
   lighterBackground: '#24283b',
   foreground: '#cdd6f4',
+  brightForeground: '#a5adcb',
+  darkForeground: '#565f89',
+  darkBackground: '#181825',
   warn: '#f38ba8',
   name: 'Mocha',
 };
@@ -40,13 +43,31 @@ describe('buildSystemSchemeCss', () => {
   it('emits the mode block matching the scheme', () => {
     const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
     expect(darkCss).toContain('body.isDarkTheme');
+    expect(darkCss).toContain(`--surface-0: #181825;`);
     expect(darkCss).toContain(`--surface-1: #1e1e2e;`);
     expect(darkCss).toContain(`--ink: #cdd6f4;`);
+    // The theme's bright foreground drives the strong ink step.
+    expect(darkCss).toContain(`--ink-strong: #a5adcb;`);
     expect(darkCss).toContain('--ink-on-channel: 255, 255, 255;');
 
     const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
     expect(lightCss).toContain('--ink-on-channel: 0, 0, 0;');
     expect(lightCss).not.toContain('isDarkTheme');
+  });
+
+  it('falls back to the plain foreground and a derived surface mix when the theme ships no bright/dark rungs', () => {
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      brightForeground: undefined,
+      darkBackground: undefined,
+    })!;
+    // Base-sheet literals: --ink-strong is a distinct brighter step than
+    // --ink in both modes; without bright_foreground both fall back to the
+    // plain foreground.
+    expect(css).toContain('--ink-strong: #cdd6f4;');
+    expect(css).toContain(
+      '--surface-0: color-mix(in srgb, var(--surface-1) 80%, black);',
+    );
   });
 
   it('emits only the font block for an accent-only payload (matching still applies)', () => {
@@ -58,24 +79,21 @@ describe('buildSystemSchemeCss', () => {
     expect(css).not.toContain('isDarkTheme');
   });
 
-  it('matches the base separator and ink-muted literals per mode', () => {
+  it('matches the base separator literal per mode and the muted ink from the theme', () => {
     const darkCss = buildSystemSchemeCss(DARK_SCHEME)!;
-    // base literal rgba(255,255,255,0.1) / rgba(235,235,235,0.65)
+    // base literal rgba(255,255,255,0.1); muted ink follows the theme's own
+    // secondary text color (dark_foreground) in both modes
     expect(darkCss).toContain(
       '--separator: color-mix(in srgb, rgb(var(--ink-on-channel)) 10%, transparent);',
     );
-    expect(darkCss).toContain(
-      '--ink-muted: color-mix(in srgb, var(--ink) 65%, transparent);',
-    );
+    expect(darkCss).toContain('--ink-muted: #565f89;');
 
     const lightCss = buildSystemSchemeCss({ ...DARK_SCHEME, isDark: false })!;
-    // base literals: opaque #d0d0d0 / rgba(44,44,44,0.66)
+    // base literal: opaque #d0d0d0
     expect(lightCss).toContain(
       '--separator: color-mix(in srgb, var(--ink) 22.3%, white);',
     );
-    expect(lightCss).toContain(
-      '--ink-muted: color-mix(in srgb, var(--ink) 66%, transparent);',
-    );
+    expect(lightCss).toContain('--ink-muted: #565f89;');
   });
 
   it('names the theme in the header comment', () => {
@@ -116,6 +134,8 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-menu-item-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-menu-item-icon-color: #cdd6f4;');
+      // Muted ink follows the theme's own secondary text color in both modes.
+      expect(css).toContain('--ink-muted: #565f89;');
       // Containers sit on the theme's own lighter background rung, with a
       // separator border under the menu panel.
       expect(css).toContain('--mat-menu-container-color: #24283b;');
@@ -124,6 +144,26 @@ describe('buildSystemSchemeCss', () => {
         '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }',
       );
     }
+  });
+
+  it('falls back to the derived ink and surface steps when the theme ships no ink/surface rungs', () => {
+    const css = buildSystemSchemeCss({
+      ...DARK_SCHEME,
+      brightForeground: undefined,
+      darkForeground: undefined,
+      darkBackground: undefined,
+    })!;
+    // Base-sheet literals: --ink-strong is a distinct brighter step than
+    // --ink in both modes; without bright_foreground both fall back to the
+    // plain foreground. --ink-muted falls back to the derived alpha mix
+    // (0.65 dark / 0.66 light).
+    expect(css).toContain('--ink-strong: #cdd6f4;');
+    expect(css).toContain(
+      '--ink-muted: color-mix(in srgb, var(--ink) 65%, transparent);',
+    );
+    expect(css).toContain(
+      '--surface-0: color-mix(in srgb, var(--surface-1) 80%, black);',
+    );
   });
 
   it('falls back to a derived mid tone when the palette has no lighter_background', () => {

@@ -20,6 +20,18 @@ export interface OsColorScheme {
   lighterBackground?: string;
   /** Desktop text color (omarchy `foreground`). Drives the app ink tokens. */
   foreground?: string;
+  /**
+   * Theme's brighter ink step (omarchy `bright_foreground`). Drives the
+   * strong-ink token (`--ink-strong`); falls back to `foreground`.
+   */
+  brightForeground?: string;
+  /** Desktop secondary text color (omarchy `dark_foreground`). Drives the app's muted ink. */
+  darkForeground?: string;
+  /**
+   * Theme's own darker background rung (omarchy `dark_background`). Drives
+   * the recessed surface token (`--surface-0`); falls back to a mix.
+   */
+  darkBackground?: string;
   /** Desktop urgent color (omarchy `red`). Maps onto the app's warn color. */
   warn?: string;
   /** Active omarchy theme name (from `current/theme.name`). */
@@ -44,6 +56,11 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     ? raw.lighterBackground
     : undefined;
   const foreground = isHexColor(raw.foreground) ? raw.foreground : undefined;
+  const brightForeground = isHexColor(raw.brightForeground)
+    ? raw.brightForeground
+    : undefined;
+  const darkForeground = isHexColor(raw.darkForeground) ? raw.darkForeground : undefined;
+  const darkBackground = isHexColor(raw.darkBackground) ? raw.darkBackground : undefined;
   if (!accent && !background && !foreground) return null;
   const warn = isHexColor(raw.warn) ? raw.warn : undefined;
   const name =
@@ -56,6 +73,9 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     ...(background ? { background } : {}),
     ...(lighterBackground ? { lighterBackground } : {}),
     ...(foreground ? { foreground } : {}),
+    ...(brightForeground ? { brightForeground } : {}),
+    ...(darkForeground ? { darkForeground } : {}),
+    ...(darkBackground ? { darkBackground } : {}),
     ...(warn ? { warn } : {}),
     ...(name ? { name } : {}),
   };
