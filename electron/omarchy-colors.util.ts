@@ -134,8 +134,11 @@ const LEGACY_ALIASES: Record<string, string> = {
  * Map omarchy palette keys onto what the app needs. Missing keys fall back
  * the way omarchy's own consumers do: accent → `blue` → `color4`; warn comes
  * from `red` → `color1`; elevated Material containers take the theme's own
- * `lighter_background` mid tone; isDark prefers the theme's `mode` key and
- * otherwise reads it off the background's luminance. Returns null when the
+ * `lighter_background` mid tone; the strong ink step takes the theme's own
+ * `bright_foreground`, the muted ink takes its `dark_foreground` and the
+ * recessed surface rung takes its `dark_background`; isDark prefers the
+ * theme's `mode` key and otherwise reads it off the background's luminance.
+ * Returns null when the
  * palette has neither a usable background nor accent, so the caller stays
  * inert.
  */
@@ -154,6 +157,12 @@ export const deriveOmarchyScheme = (
   const warn = normalizeHexColor(canonical('red')) ?? normalizeHexColor(colors['color1']);
   // The theme's own elevated-surface mid tone (omarchy `lighter_background`).
   const lighterBackground = normalizeHexColor(colors['lighter_background']);
+  // The theme's brighter ink step (omarchy `bright_foreground`).
+  const brightForeground = normalizeHexColor(colors['bright_foreground']);
+  // The theme's designed secondary-text color (omarchy `dark_foreground`).
+  const darkForeground = normalizeHexColor(colors['dark_foreground']);
+  // The theme's own darker background rung (omarchy `dark_background`).
+  const darkBackground = normalizeHexColor(colors['dark_background']);
   if (!background && !accent) return null;
 
   const mode = colors['mode']?.trim().toLowerCase();
@@ -173,6 +182,9 @@ export const deriveOmarchyScheme = (
     ...(background ? { background } : {}),
     ...(lighterBackground ? { lighterBackground } : {}),
     ...(foreground ? { foreground } : {}),
+    ...(brightForeground ? { brightForeground } : {}),
+    ...(darkForeground ? { darkForeground } : {}),
+    ...(darkBackground ? { darkBackground } : {}),
     ...(warn ? { warn } : {}),
     ...(name ? { name } : {}),
   };

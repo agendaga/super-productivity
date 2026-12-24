@@ -151,14 +151,20 @@ test('deriveOmarchyScheme: maps the canonical palette', () => {
     background: '#1a1b26',
     lighterBackground: '#24283b',
     foreground: '#a9b1d6',
+    brightForeground: '#c0caf5',
+    darkForeground: '#565f89',
+    darkBackground: '#13141c',
     warn: '#f7768e',
     name: 'Tokyo Night',
   });
 });
 
-test('deriveOmarchyScheme: lighter_background is omitted when the key is missing', () => {
+test('deriveOmarchyScheme: optional rungs are omitted when the keys are missing', () => {
   const scheme = deriveOmarchyScheme({ background: '#111111', accent: '#cba6f7' });
   assert.equal(scheme.lighterBackground, undefined);
+  assert.equal(scheme.brightForeground, undefined);
+  assert.equal(scheme.darkForeground, undefined);
+  assert.equal(scheme.darkBackground, undefined);
 });
 
 test('deriveOmarchyScheme: mode key wins over background luminance', () => {
