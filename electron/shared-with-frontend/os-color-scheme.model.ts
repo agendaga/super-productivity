@@ -34,6 +34,15 @@ export interface OsColorScheme {
   darkBackground?: string;
   /** Desktop urgent color (omarchy `red`). Maps onto the app's warn color. */
   warn?: string;
+  /**
+   * omarchy `selection` — drives the app's active-item background and
+   * text-selection highlight.
+   */
+  selection?: string;
+  /** omarchy `green` — drives the app's success color. */
+  success?: string;
+  /** omarchy `muted` — the theme's decorative chrome tone; drives outlines/tracks, not text. */
+  mutedColor?: string;
   /** Active omarchy theme name (from `current/theme.name`). */
   name?: string;
   /**
@@ -44,8 +53,11 @@ export interface OsColorScheme {
   cornerRadius?: number;
 }
 
+// Matches exactly 3, 6 or 8 hex digits — 4/5/7-digit junk is rejected.
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
 const isHexColor = (value: unknown): value is string =>
-  typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value);
+  typeof value === 'string' && HEX_COLOR_PATTERN.test(value);
 
 /**
  * Validate an untrusted main-process payload. Returns null when nothing
@@ -69,6 +81,9 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
   const darkBackground = isHexColor(raw.darkBackground) ? raw.darkBackground : undefined;
   if (!accent && !background && !foreground) return null;
   const warn = isHexColor(raw.warn) ? raw.warn : undefined;
+  const selection = isHexColor(raw.selection) ? raw.selection : undefined;
+  const success = isHexColor(raw.success) ? raw.success : undefined;
+  const mutedColor = isHexColor(raw.mutedColor) ? raw.mutedColor : undefined;
   const name =
     typeof raw.name === 'string' && raw.name.trim().length > 0
       ? raw.name.trim()
@@ -91,6 +106,9 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     ...(darkForeground ? { darkForeground } : {}),
     ...(darkBackground ? { darkBackground } : {}),
     ...(warn ? { warn } : {}),
+    ...(selection ? { selection } : {}),
+    ...(success ? { success } : {}),
+    ...(mutedColor ? { mutedColor } : {}),
     ...(name ? { name } : {}),
     ...(cornerRadius !== undefined ? { cornerRadius } : {}),
   };
