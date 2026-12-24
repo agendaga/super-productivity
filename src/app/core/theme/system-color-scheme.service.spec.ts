@@ -147,6 +147,24 @@ describe('buildSystemSchemeCss', () => {
       expect(css).toContain('--mat-tooltip-supporting-text-color: #cdd6f4;');
       expect(css).toContain('--mat-tooltip-container-color: var(--bg-darker);');
       expect(css).toContain('--task-detail-bg: var(--card-bg);');
+      // Dialog/option/form-field text joins the ink family; the
+      // slide-toggle handle surface rides the container rung (the theme's
+      // lighter background), notes the card rung.
+      expect(css).toContain('--mat-dialog-supporting-text-color: var(--ink);');
+      expect(css).toContain('--mat-dialog-subhead-color: var(--ink-strong);');
+      expect(css).toContain('--mat-option-label-text-color: var(--ink);');
+      expect(css).toContain('--mat-form-field-filled-input-text-color: var(--ink);');
+      expect(css).toContain('--mat-slide-toggle-handle-surface-color: #24283b;');
+      expect(css).toContain('--standard-note-bg: var(--card-bg);');
+      // Light-mode opaque hairlines follow the separator recipe; dark keeps
+      // the base translucent form.
+      if (scheme.isDark) {
+        expect(css).not.toContain('--grid-color:');
+      } else {
+        expect(css).toContain(
+          '--grid-color: color-mix(in srgb, var(--ink) 22.3%, white);',
+        );
+      }
       // Muted ink follows the theme's own secondary text color in both modes.
       expect(css).toContain('--ink-muted: #565f89;');
       // Containers sit on the theme's own lighter background rung, with a
