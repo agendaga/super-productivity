@@ -178,12 +178,17 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
     .join('\n');
 };
 
-/** Material palette colors derived from the OS payload (accent-driven). */
+/**
+ * Material palette colors derived from the OS payload. Partial: only fields
+ * the payload carries are set (an accentless omarchy palette — no
+ * `accent`/`blue`/`color4` — still ships a warn from `red`), and the merge in
+ * `GlobalThemeService._initThemeWatchers` falls back to the work-context
+ * theme per field. Null only when neither accent nor warn applies.
+ */
 const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
-  if (!os.accent) return null;
+  if (!os.accent && !os.warn) return null;
   return {
-    primary: os.accent,
-    accent: os.accent,
+    ...(os.accent ? { primary: os.accent, accent: os.accent } : {}),
     ...(os.warn ? { warn: os.warn } : {}),
   };
 };
@@ -196,9 +201,9 @@ const toPaletteOverride = (os: OsColorScheme): OsPaletteOverride | null => {
  * - Receive `IPC.OS_COLOR_SCHEME_CHANGED` pushes (buffered by preload).
  * - While the user's "Match system theme" toggle is on (and a palette is
  *   available), apply the OS surfaces via a body-scoped runtime stylesheet,
- *   expose the OS accent as a `paletteOverride$` that `GlobalThemeService`
- *   feeds into the Material palette — overriding both work-context colors and
- *   explicitly picked custom themes — and publish the palette's isDark as an
+ *   expose the OS accent and warn as a `paletteOverride$` that
+ *   `GlobalThemeService` feeds into the Material palette — overriding both
+ *   work-context colors and explicitly picked custom themes — and publish the palette's isDark as an
  *   `isDarkModeOverride$` the app's dark/light mode follows while on.
  * - Toggle `body.is-match-system-theme` plus the payload-shape presence
  *   classes (`systemSchemeBodyClasses`) alongside the stylesheet so the
