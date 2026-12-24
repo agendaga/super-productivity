@@ -13,6 +13,11 @@ export interface OsColorScheme {
   accent?: string;
   /** Desktop background (omarchy `background`). Drives the app surfaces. */
   background?: string;
+  /**
+   * Theme's own mid tone between background and foreground (omarchy
+   * `lighter_background`). Drives elevated Material containers.
+   */
+  lighterBackground?: string;
   /** Desktop text color (omarchy `foreground`). Drives the app ink tokens. */
   foreground?: string;
   /** Desktop urgent color (omarchy `red`). Maps onto the app's warn color. */
@@ -35,6 +40,9 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
   if (typeof raw.isDark !== 'boolean') return null;
   const accent = isHexColor(raw.accent) ? raw.accent : undefined;
   const background = isHexColor(raw.background) ? raw.background : undefined;
+  const lighterBackground = isHexColor(raw.lighterBackground)
+    ? raw.lighterBackground
+    : undefined;
   const foreground = isHexColor(raw.foreground) ? raw.foreground : undefined;
   if (!accent && !background && !foreground) return null;
   const warn = isHexColor(raw.warn) ? raw.warn : undefined;
@@ -46,6 +54,7 @@ export const parseOsColorSchemePayload = (data: unknown): OsColorScheme | null =
     isDark: raw.isDark,
     ...(accent ? { accent } : {}),
     ...(background ? { background } : {}),
+    ...(lighterBackground ? { lighterBackground } : {}),
     ...(foreground ? { foreground } : {}),
     ...(warn ? { warn } : {}),
     ...(name ? { name } : {}),

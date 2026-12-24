@@ -149,10 +149,16 @@ test('deriveOmarchyScheme: maps the canonical palette', () => {
     isDark: true,
     accent: '#7aa2f7',
     background: '#1a1b26',
+    lighterBackground: '#24283b',
     foreground: '#a9b1d6',
     warn: '#f7768e',
     name: 'Tokyo Night',
   });
+});
+
+test('deriveOmarchyScheme: lighter_background is omitted when the key is missing', () => {
+  const scheme = deriveOmarchyScheme({ background: '#111111', accent: '#cba6f7' });
+  assert.equal(scheme.lighterBackground, undefined);
 });
 
 test('deriveOmarchyScheme: mode key wins over background luminance', () => {

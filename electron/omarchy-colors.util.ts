@@ -133,9 +133,11 @@ const LEGACY_ALIASES: Record<string, string> = {
 /**
  * Map omarchy palette keys onto what the app needs. Missing keys fall back
  * the way omarchy's own consumers do: accent → `blue` → `color4`; warn comes
- * from `red` → `color1`; isDark prefers the theme's `mode` key and otherwise
- * reads it off the background's luminance. Returns null when the palette has
- * neither a usable background nor accent, so the caller stays inert.
+ * from `red` → `color1`; elevated Material containers take the theme's own
+ * `lighter_background` mid tone; isDark prefers the theme's `mode` key and
+ * otherwise reads it off the background's luminance. Returns null when the
+ * palette has neither a usable background nor accent, so the caller stays
+ * inert.
  */
 export const deriveOmarchyScheme = (
   colors: Record<string, string>,
@@ -150,6 +152,8 @@ export const deriveOmarchyScheme = (
     normalizeHexColor(canonical('blue')) ??
     normalizeHexColor(colors['color4']);
   const warn = normalizeHexColor(canonical('red')) ?? normalizeHexColor(colors['color1']);
+  // The theme's own elevated-surface mid tone (omarchy `lighter_background`).
+  const lighterBackground = normalizeHexColor(colors['lighter_background']);
   if (!background && !accent) return null;
 
   const mode = colors['mode']?.trim().toLowerCase();
@@ -167,6 +171,7 @@ export const deriveOmarchyScheme = (
     isDark,
     ...(accent ? { accent } : {}),
     ...(background ? { background } : {}),
+    ...(lighterBackground ? { lighterBackground } : {}),
     ...(foreground ? { foreground } : {}),
     ...(warn ? { warn } : {}),
     ...(name ? { name } : {}),

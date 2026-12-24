@@ -13,6 +13,7 @@ const DARK_SCHEME = {
   isDark: true,
   accent: '#cba6f7',
   background: '#1e1e2e',
+  lighterBackground: '#24283b',
   foreground: '#cdd6f4',
   warn: '#f38ba8',
   name: 'Mocha',
@@ -53,6 +54,7 @@ describe('buildSystemSchemeCss', () => {
     expect(css).toContain('--font-primary-stack: monospace;');
     expect(css).not.toContain('--surface-1:');
     expect(css).not.toContain('--ink:');
+    expect(css).not.toContain('--mat-menu-container-color');
     expect(css).not.toContain('isDarkTheme');
   });
 
@@ -112,8 +114,23 @@ describe('buildSystemSchemeCss', () => {
       const css = buildSystemSchemeCss(scheme)!;
       expect(css).toContain('--mat-button-text-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
+      expect(css).toContain('--mat-menu-item-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-menu-item-icon-color: #cdd6f4;');
+      // Containers sit on the theme's own lighter background rung, with a
+      // separator border under the menu panel.
+      expect(css).toContain('--mat-menu-container-color: #24283b;');
+      expect(css).toContain('--mat-card-elevated-container-color: #24283b;');
+      expect(css).toContain(
+        '.mat-mdc-menu-panel { border: 1px solid var(--separator-color); }',
+      );
     }
+  });
+
+  it('falls back to a derived mid tone when the palette has no lighter_background', () => {
+    const css = buildSystemSchemeCss({ ...DARK_SCHEME, lighterBackground: undefined })!;
+    expect(css).toContain('color-mix(in srgb, var(--ink) 10%, var(--surface-1))');
+    // Tooltip containers are deliberately untouched.
+    expect(css).not.toContain('--mat-tooltip-container-color');
   });
 
   it('sets the OS font stack and the Material typography font tokens', () => {
