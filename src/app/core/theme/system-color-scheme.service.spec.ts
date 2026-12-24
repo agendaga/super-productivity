@@ -677,6 +677,61 @@ describe('SystemColorSchemeService', () => {
     }
   });
 
+  // The snack-bar/tooltip supporting-text remaps must pair with their
+  // containers (Material inverts both: their containers are white in dark
+  // mode), not with the ink payload. A foreground-without-background palette
+  // remapping the text alone would land light OS ink on Material's white
+  // container; a background-without-foreground palette must still remap both.
+  // Only real computed styles against the compiled bundle prove the pairing.
+  it('remaps the overlay supporting text only together with its container (partial palettes)', () => {
+    const service = buildService();
+    setDarkBodyClass(true);
+    try {
+      const bodyToken = (name: string): string =>
+        getComputedStyle(document.body)
+          .getPropertyValue(name)
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      // Material's dark-mode defaults before anything is applied (inverted
+      // white containers, white supporting text — neither is the OS ink).
+      const defaultSnackText = bodyToken('--mat-snack-bar-supporting-text-color');
+      const defaultSnackContainer = bodyToken('--mat-snack-bar-container-color');
+      const defaultTooltipText = bodyToken('--mat-tooltip-supporting-text-color');
+      const defaultTooltipContainer = bodyToken('--mat-tooltip-container-color');
+      expect(defaultSnackText).not.toBe('#cdd6f4');
+
+      enableMatch(service);
+
+      // Foreground without background (a supported partial payload): the
+      // text must stay Material's default — remapping it would invert.
+      pushScheme({ isDark: true, accent: '#cba6f7', foreground: '#cdd6f4' });
+      expect(document.body.classList.contains(OS_HAS_INK_BODY_CLASS)).toBeTrue();
+      expect(document.body.classList.contains(OS_HAS_SURFACE_BODY_CLASS)).toBeFalse();
+      expect(bodyToken('--mat-snack-bar-supporting-text-color')).toBe(defaultSnackText);
+      expect(bodyToken('--mat-tooltip-supporting-text-color')).toBe(defaultTooltipText);
+      expect(bodyToken('--mat-snack-bar-container-color')).toBe(defaultSnackContainer);
+      expect(bodyToken('--mat-tooltip-container-color')).toBe(defaultTooltipContainer);
+
+      // Background without foreground: the container remaps and the text
+      // follows it, falling back to the base mode's ink (no OS ink shipped).
+      pushScheme({
+        isDark: true,
+        accent: '#cba6f7',
+        background: '#1e1e2e',
+        lighterBackground: '#24283b',
+      });
+      expect(document.body.classList.contains(OS_HAS_SURFACE_BODY_CLASS)).toBeTrue();
+      expect(document.body.classList.contains(OS_HAS_INK_BODY_CLASS)).toBeFalse();
+      expect(bodyToken('--mat-snack-bar-container-color')).toBe('#24283b');
+      expect(bodyToken('--mat-tooltip-container-color')).toBe(bodyToken('--bg-darker'));
+      expect(bodyToken('--mat-snack-bar-supporting-text-color')).toBe(bodyToken('--ink'));
+      expect(bodyToken('--mat-tooltip-supporting-text-color')).toBe(bodyToken('--ink'));
+    } finally {
+      setDarkBodyClass(false);
+    }
+  });
+
   // The focus border color must exclude invalid fields, or the OS base border
   // (same `!important` league as the app's invalid rule) replaces the invalid
   // border color on focused invalid controls. Only a real focused, invalid
