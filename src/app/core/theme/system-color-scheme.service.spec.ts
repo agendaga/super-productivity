@@ -107,11 +107,12 @@ describe('buildSystemSchemeCss', () => {
     expect(lightCss).not.toContain('--standard-note-fg:');
   });
 
-  it('overrides the Material text/outlined button label tokens from the foreground', () => {
+  it('overrides the Material text/outlined button label and menu-item icon tokens from the foreground', () => {
     for (const scheme of [DARK_SCHEME, { ...DARK_SCHEME, isDark: false }]) {
       const css = buildSystemSchemeCss(scheme)!;
       expect(css).toContain('--mat-button-text-label-text-color: #cdd6f4;');
       expect(css).toContain('--mat-button-outlined-label-text-color: #cdd6f4;');
+      expect(css).toContain('--mat-menu-item-icon-color: #cdd6f4;');
     }
   });
 

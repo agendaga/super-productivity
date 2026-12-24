@@ -177,13 +177,19 @@ export const buildSystemSchemeCss = (scheme: OsColorScheme): string => {
       `--text-color-less-intense: color-mix(in srgb, ${fg} ${
         scheme.isDark ? 80 : 90
       }%, transparent);`,
-      // Text/outlined button labels are literals in the Material theme output
-      // (rgba(0,0,0,.87) at html / white at .isDarkTheme). Our block is later
-      // in the head than the bundle, and body/body.isDarkTheme out-match
-      // html/.isDarkTheme; the runtime lib only writes --palette-* variables,
-      // so nothing regenerates these tokens underneath us.
+      // Text/outlined button labels and menu-item icons are literals in the
+      // Material theme output (rgba(0,0,0,.87) at html / white at
+      // .isDarkTheme). Our block is later in the head than the bundle, and
+      // body/body.isDarkTheme out-match html/.isDarkTheme; the runtime lib
+      // only writes --palette-* variables, so nothing regenerates these
+      // tokens underneath us. Menu-item icons consume the icon token
+      // directly, beating the row's color: inheritance; the sidebar's
+      // mat-menu-item rows sit outside .mat-mdc-menu-panel.mat-menu-grouped
+      // (which redefines it to var(--text-color-muted)), so the literal
+      // would win for them. Dropdown menu labels stay as-is by design.
       `--mat-button-text-label-text-color: ${fg};`,
       `--mat-button-outlined-label-text-color: ${fg};`,
+      `--mat-menu-item-icon-color: ${fg};`,
     );
     if (scheme.isDark) {
       // Base dark literals: --ink rgb(230,230,230), --text-color-more-intense
