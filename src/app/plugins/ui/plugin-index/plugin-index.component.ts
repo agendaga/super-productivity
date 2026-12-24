@@ -110,9 +110,10 @@ export class PluginIndexComponent implements OnInit, OnDestroy {
   // so an open plugin view follows without reloading.
   // shortcut: tracks dark mode and custom themes — a project color change
   // while a plugin view is open still needs a reopen. The OS scheme's
-  // revision is the third trigger: a same-mode palette switch (or matching
-  // on/off without a mode change) changes neither darkMode nor the custom
-  // theme's applied version.
+  // revision is the third trigger: a same-mode palette switch (including
+  // accent/warn-only changes, which the revision counts via the Material
+  // palette override) or matching on/off without a mode change alters
+  // neither darkMode nor the custom theme's applied version.
   private readonly _themeSync = effect(() => {
     this._globalThemeService.isDarkTheme();
     this._customThemeService.appliedThemeVersion();

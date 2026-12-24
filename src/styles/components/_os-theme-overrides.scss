@@ -61,12 +61,23 @@ body.is-match-system-theme {
   .mat-mdc-form-field.mat-mdc-form-field {
     --mat-select-enabled-trigger-text-color: var(--ink);
     --mat-select-enabled-arrow-color: var(--ink-muted);
+    // The compiled accent/warn variants also re-declare the placeholder
+    // token at element scope (alongside the trigger/arrow tokens) — same
+    // muted treatment, or select placeholders keep Material's literal there.
+    --mat-select-placeholder-text-color: var(--ink-muted);
   }
 
   // Datepicker calendar container on accent/warn variants rides the OS
   // container rung (`--os-container-color`, set by the OS sheet's background
-  // block). Base variants are covered by the sheet's body-scoped value.
+  // block). Base variants are covered by the sheet's body-scoped value. The
+  // `--surface-2` fallback covers partial palettes with an accent but no
+  // background: `--os-container-color` is never set for those, and an
+  // invalid-at-computed-value-time declaration would drop the winning
+  // declaration entirely (falling back to Material's own literal).
   .mat-datepicker-content.mat-datepicker-content {
-    --mat-datepicker-calendar-container-background-color: var(--os-container-color);
+    --mat-datepicker-calendar-container-background-color: var(
+      --os-container-color,
+      var(--surface-2)
+    );
   }
 }
