@@ -1,0 +1,506 @@
+/**
+ * Static OS-theme mappings while "Match system theme" is on.
+ *
+ * Split contract with the runtime sheet (system-color-scheme.service.ts,
+ * `buildSystemSchemeCss`): the sheet emits only the runtime palette literals
+ * that have no static form (`--surface-0/1`, `--ink/--ink-strong/--ink-muted`
+ * and the `--os-*` tones derived from the payload), while every static
+ * formula and token mapping lives here, gated on `body.is-match-system-theme`
+ * (toggled by SystemColorSchemeService alongside the sheet) plus presence
+ * classes for payload-conditional rules (`os-has-surface` = background ships,
+ * `os-has-ink` = foreground ships, `os-has-muted` = muted ships,
+ * `os-radius-sharp` = cornerRadius === 0).
+ *
+ * Cascade notes (the crux of this migration — the runtime sheet lands after
+ * the bundle in the head and wins partly by order; these rules live INSIDE
+ * the bundle, so anything that must beat a bundle declaration wins via the
+ * class-prefixed selector's specificity instead — audited per rule against
+ * the base layers in `_css-variables.scss` and the compiled Material theme):
+ * - Base tokens on `:root` / the zero-specificity `:where(body, …)` layer are
+ *   beaten by any body-scoped declaration here.
+ * - Base tokens on real `body` / `body.isDarkTheme` literals are beaten by
+ *   the `.is-match-system-theme`-prefixed forms (one / two specificity steps
+ *   above).
+ * - Material literals scoped to `html` / `html.isDarkTheme` lose to
+ *   body-scoped declarations by inheritance; element-scoped Material variant
+ *   declarations keep winning exactly as they did against the runtime sheet
+ *   (they are re-covered per variant by `_os-theme-overrides.scss`).
+ * - The flat-input rules are the one place that RELIED on beating the bundle
+ *   by order at equal specificity (the app's invalid rule at (0,4,0)
+ *   `!important` must keep beating the OS base border at (0,3,0)
+ *   `!important`) — they are gated through `:where(…)`, which contributes
+ *   zero specificity, and the partial is imported after
+ *   `_overwrite-material.scss`, preserving the old relative order.
+ *
+ * The body class carries the mode: while matching, the app's dark/light mode
+ * follows the palette's isDark (`isDarkModeOverride$`), so per-mode mappings
+ * are gated on `.isLightTheme` / `.isDarkTheme` — the same classes the base
+ * sheet scopes its per-mode literals to. (The runtime sheet's own mode block
+ * keys on the palette selector; the two agree before anything paints, and the
+ * class gates keep this partial inert in any same-task transient.)
+ */
+
+body.is-match-system-theme {
+  // -------------------------------------------------------------------------
+  // Fonts
+  // -------------------------------------------------------------------------
+  // The OS font stack while the OS scheme wins everywhere: omarchy's system
+  // font is the fontconfig `monospace` alias (set via `omarchy font set`), and
+  // CSS `monospace` on Chromium/Electron/Linux resolves through fontconfig to
+  // that same user choice.
+  --font-primary-stack: monospace;
+
+  // Material typography font-family tokens emitted by the app's Material
+  // config (`mat.all-component-themes` via `angular-material-css-vars`). They
+  // are literals (the typography config only accepts a string, not a CSS var)
+  // and are scoped to `html` / `html.isDarkTheme`, so this body-scoped block
+  // wins for the body subtree. Tokens also declared directly on component
+  // classes (chip, tab and slide-toggle labels) keep the bundled stack there —
+  // an accepted, narrow degradation. Mirrors the token set of the compiled
+  // styles bundle; a token that is not emitted is a harmless no-op.
+  --mat-badge-text-font: monospace;
+  --mat-bottom-sheet-container-text-font: monospace;
+  --mat-button-filled-label-text-font: monospace;
+  --mat-button-outlined-label-text-font: monospace;
+  --mat-button-protected-label-text-font: monospace;
+  --mat-button-text-label-text-font: monospace;
+  --mat-button-toggle-label-text-font: monospace;
+  --mat-button-toggle-legacy-label-text-font: monospace;
+  --mat-button-tonal-label-text-font: monospace;
+  --mat-card-subtitle-text-font: monospace;
+  --mat-card-title-text-font: monospace;
+  --mat-checkbox-label-text-font: monospace;
+  --mat-chip-label-text-font: monospace;
+  --mat-datepicker-calendar-text-font: monospace;
+  --mat-dialog-subhead-font: monospace;
+  --mat-dialog-supporting-text-font: monospace;
+  --mat-expansion-container-text-font: monospace;
+  --mat-expansion-header-text-font: monospace;
+  --mat-fab-extended-label-text-font: monospace;
+  --mat-form-field-container-text-font: monospace;
+  --mat-form-field-filled-label-text-font: monospace;
+  --mat-form-field-outlined-label-text-font: monospace;
+  --mat-form-field-subscript-text-font: monospace;
+  --mat-list-list-item-label-text-font: monospace;
+  --mat-list-list-item-supporting-text-font: monospace;
+  --mat-list-list-item-trailing-supporting-text-font: monospace;
+  --mat-menu-item-label-text-font: monospace;
+  --mat-optgroup-label-text-font: monospace;
+  --mat-option-label-text-font: monospace;
+  --mat-paginator-container-text-font: monospace;
+  --mat-radio-label-text-font: monospace;
+  --mat-select-trigger-text-font: monospace;
+  --mat-slide-toggle-label-text-font: monospace;
+  --mat-slider-label-label-text-font: monospace;
+  --mat-snack-bar-supporting-text-font: monospace;
+  --mat-stepper-container-text-font: monospace;
+  --mat-stepper-header-label-text-font: monospace;
+  --mat-tab-label-text-font: monospace;
+  --mat-table-footer-supporting-text-font: monospace;
+  --mat-table-header-headline-font: monospace;
+  --mat-table-row-item-label-text-font: monospace;
+  --mat-toolbar-title-text-font: monospace;
+  --mat-tooltip-supporting-text-font: monospace;
+  --mat-tree-node-text-font: monospace;
+
+  // -------------------------------------------------------------------------
+  // Radius (D: omarchy / Hyprland window rounding)
+  // -------------------------------------------------------------------------
+  // `--os-radius` is set by the runtime sheet when the payload carries
+  // cornerRadius (Hyprland's `decoration:rounding`); the fallbacks are the
+  // compiled bundle's own literals (4px; the legacy toggle 2px), so an unset
+  // `--os-radius` reproduces the base values exactly. While matching, the
+  // card radius — and its derivations (`--input-border-radius`, the filled
+  // form-field shape, which is NOT re-declared here) — and Material's
+  // container-shape literals follow the window rounding; sharp themes zero
+  // the ladder below (`os-radius-sharp`), while controls like buttons/chips/
+  // fabs keep their shapes.
+  --card-border-radius: var(--os-radius, var(--radius-md));
+  --mat-card-elevated-container-shape: var(--os-radius, 4px);
+  --mat-card-filled-container-shape: var(--os-radius, 4px);
+  --mat-card-outlined-container-shape: var(--os-radius, 4px);
+  --mat-menu-container-shape: var(--os-radius, 4px);
+  --mat-dialog-container-shape: var(--os-radius, 4px);
+  --mat-expansion-container-shape: var(--os-radius, 4px);
+  --mat-autocomplete-container-shape: var(--os-radius, 4px);
+  --mat-bottom-sheet-container-shape: var(--os-radius, 4px);
+  --mat-button-toggle-shape: var(--os-radius, 4px);
+  --mat-button-toggle-legacy-shape: var(--os-radius, 2px);
+  --mat-datepicker-calendar-container-shape: var(--os-radius, 4px);
+  --mat-datepicker-calendar-container-touch-shape: var(--os-radius, 4px);
+  --mat-timepicker-container-shape: var(--os-radius, 4px);
+  --mat-tooltip-container-shape: var(--os-radius, 4px);
+  --mat-form-field-outlined-container-shape: var(--os-radius, 4px);
+
+  // -------------------------------------------------------------------------
+  // Design-round tokens (D2–D4)
+  // -------------------------------------------------------------------------
+  // D2: sidenav accent — active item text+icon follow the accent
+  // (`--c-primary`, owned by MaterialCssVarsService); unselected/hover items
+  // keep their ink-family colors.
+  --sidenav-active-text: var(--c-primary);
+
+  // D4: success tone (both token names exist in `_css-variables.scss`); the
+  // fallbacks are its base literals.
+  --color-success: var(--os-success, #4caf50);
+  --success-green: var(--os-success, #4fa758);
+}
+
+// D3: the OS selection tone (`--os-selection-bg`, set by the runtime sheet
+// when `selection` ships) replaces the brand color-mix as the active-item
+// background. Mode-scoped: the base sheet re-declares the token on
+// `body.isDarkTheme` (rgba(255,255,255,.075)), so the dark form must match
+// that specificity; light's base value sits on the zero-specificity
+// `:where(body, …)` layer. Both fallbacks are the base values verbatim, so an
+// absent `selection` reproduces them exactly.
+body.is-match-system-theme.isLightTheme {
+  --sidenav-item-active-bg: var(
+    --os-selection-bg,
+    color-mix(in srgb, var(--brand) 18%, transparent)
+  );
+}
+
+body.is-match-system-theme.isDarkTheme {
+  --sidenav-item-active-bg: var(--os-selection-bg, rgba(255, 255, 255, 0.075));
+}
+
+// D5: muted chrome — chip outlines and progress tracks, never text. The base
+// values are plain literals (`rgba(125,125,125,.4)` / `rgba(127,127,127,.2)`),
+// so no static `color-mix` fallback could reproduce them without the OS tone
+// — presence-gated on `os-has-muted` (which guarantees `--os-muted` is set).
+body.is-match-system-theme.os-has-muted {
+  --chip-outline-color: color-mix(in srgb, var(--os-muted) 45%, transparent);
+  --progress-bg: color-mix(in srgb, var(--os-muted) 20%, transparent);
+}
+
+// The `body:before` backdrop in `styles/page.scss` is the work-context primary
+// wash (two accent-tinted glows). While matching, the OS palette owns the
+// background — work-context color washes included — so the backdrop is hidden
+// for every active payload (the wash is `--c-primary`-driven, so accent-only
+// ones too), via the same mechanism bundled themes use to opt out. The class
+// prefix out-specifics the page rules regardless of bundle order.
+body.is-match-system-theme.isLightTheme:before,
+body.is-match-system-theme.isDarkTheme:before {
+  display: none;
+  opacity: 0;
+}
+
+// -------------------------------------------------------------------------
+// Separator / channel primitives + flat inputs (surface OR ink payloads)
+// -------------------------------------------------------------------------
+// The base sheet declares these per-mode on real `body` / `body.isDarkTheme`,
+// so the forms below are mode-scoped (`--ink-on-channel` and `--divider` are
+// static per mode; `--separator` mirrors each mode's base literal recipe —
+// dark: a translucent overlay through the ink channel, like the rest of the
+// sheet; light: the opaque #d0d0d0 — ink lifted ~78% of the way to white).
+// D1's `--input-bg` is the exception: 'transparent' is mode-independent and
+// the class-prefixed form out-specifics both base declarations. The overlay
+// supporting-text tokens follow the ink: their containers ride the container
+// rung below, and a palette without a foreground keeps the base ink, which is
+// exactly what `var(--ink)` resolves to there.
+body.is-match-system-theme.os-has-surface,
+body.is-match-system-theme.os-has-ink {
+  --ink-on-channel: 0, 0, 0;
+  --separator: color-mix(in srgb, var(--ink) 22.3%, white);
+  --divider: color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent);
+  // D1: inputs go flat while matching — mode-independent here because the
+  // class-prefixed form out-specifics the base sheet's per-mode `body` /
+  // `body.isDarkTheme` declarations in both modes.
+  --input-bg: transparent;
+  --mat-snack-bar-supporting-text-color: var(--ink);
+  --mat-tooltip-supporting-text-color: var(--ink);
+}
+
+body.is-match-system-theme.os-has-surface.isDarkTheme,
+body.is-match-system-theme.os-has-ink.isDarkTheme {
+  --ink-on-channel: 255, 255, 255;
+  --separator: color-mix(in srgb, rgb(var(--ink-on-channel)) 10%, transparent);
+}
+
+// D1: inputs go flat (transparent) while matching. The container is
+// transparent with a faint ink border; focus lifts it to a 4% ink wash with a
+// stronger border. Selector shapes follow the app's `_overwrite-material.scss`
+// filled-field rules as compiled (`.mdc-text-field--filled:not(
+// .mdc-text-field--disabled)` is the element that consumes the container-color
+// token, and the app ships `border`/`background` with `!important` at the same
+// specificity — plain declarations would lose; the `:where()` gate keeps
+// these rules at exactly the old runtime-sheet specificity, and the partial's
+// import order after `_overwrite-material.scss` preserves the old head order).
+// Labels, placeholders and secondary text stay exactly as they are — no lift,
+// no accent (user decision; the `dark_foreground` contrast trade is accepted).
+// The app's hover wash (`--input-bg-hover`, unchanged) stays as the transient
+// affordance.
+//
+// The focus border color is declared with `:not(.mat-form-field-invalid)`
+// (the invalid class the bundle puts on the form-field host): the app's
+// invalid rule (`_overwrite-material.scss` "Error / Invalid state") sets the
+// border color at one specificity step above the base rule with `!important`,
+// and this rule excludes invalid fields — an unexcluded focus border would
+// replace the invalid border color on focused invalid controls. The focus
+// background wash intentionally stays on for all fields (invalid ones
+// included); their border color falls through to the app's invalid rule.
+:where(body.is-match-system-theme.os-has-surface)
+  .mat-mdc-form-field
+  .mdc-text-field--filled:not(.mdc-text-field--disabled) {
+  --mat-form-field-filled-container-color: transparent;
+  border: 1px solid color-mix(in srgb, rgb(var(--ink-on-channel)) 12%, transparent) !important;
+}
+
+:where(body.is-match-system-theme.os-has-surface)
+  .mat-mdc-form-field.mat-focused
+  .mdc-text-field--filled:not(.mdc-text-field--disabled) {
+  --mat-form-field-filled-container-color: color-mix(
+    in srgb,
+    rgb(var(--ink-on-channel)) 4%,
+    transparent
+  );
+  background: color-mix(in srgb, rgb(var(--ink-on-channel)) 4%, transparent) !important;
+}
+
+:where(body.is-match-system-theme.os-has-surface)
+  .mat-mdc-form-field.mat-focused:not(.mat-form-field-invalid)
+  .mdc-text-field--filled:not(.mdc-text-field--disabled) {
+  border-color: color-mix(
+    in srgb,
+    rgb(var(--ink-on-channel)) 22%,
+    transparent
+  ) !important;
+}
+
+// -------------------------------------------------------------------------
+// Surface ladder + containers (background payloads)
+// -------------------------------------------------------------------------
+// The surface ladder lifts per rung, mixed toward the ink channel (dark) or
+// toward white (light) — mirroring how the default themes step
+// --surface-0..4. The container tokens are body-scoped like the rest, so they
+// inherit into menu/dialog/select panels living in CDK overlays; the menu
+// panel gets a separator border on top. `--os-container-color` carries the
+// same rung to `_os-theme-overrides.scss`, which re-covers the element-scoped
+// Material variants these body-scoped values cannot reach; it is declared in
+// these mode-scoped blocks, so the tokens below can consume it without a
+// fallback (accent-only payloads set neither).
+body.is-match-system-theme.os-has-surface {
+  // Material's theme output declares these container surfaces as literals
+  // (#424242 at isDarkTheme / white at html), which clash with tinted OS
+  // themes; they now sit on the theme's own lighter background rung. Colored
+  // variants (buttons, fabs, primary/accent/warn toolbars) re-declare their
+  // tokens at element scope and are unaffected (the ones that beat a
+  // body-scoped value are re-covered by `_os-theme-overrides.scss`).
+  --mat-menu-container-color: var(--os-container-color);
+  --mat-card-elevated-container-color: var(--os-container-color);
+  --mat-card-filled-container-color: var(--os-container-color);
+  --mat-card-outlined-container-color: var(--os-container-color);
+  --mat-dialog-container-color: var(--os-container-color);
+  --mat-expansion-container-background-color: var(--os-container-color);
+  --mat-stepper-container-color: var(--os-container-color);
+  --mat-table-background-color: var(--os-container-color);
+  --mat-paginator-container-background-color: var(--os-container-color);
+  --mat-tree-container-background-color: var(--os-container-color);
+  --mat-datepicker-calendar-container-background-color: var(--os-container-color);
+  --mat-timepicker-container-background-color: var(--os-container-color);
+  --mat-select-panel-background-color: var(--os-container-color);
+  --mat-autocomplete-background-color: var(--os-container-color);
+  --mat-bottom-sheet-container-background-color: var(--os-container-color);
+  --mat-button-toggle-background-color: var(--os-container-color);
+  --mat-toolbar-container-background-color: var(--os-container-color);
+  // D6: the snack bar joins the container rung. This lifts the earlier
+  // deliberate exclusion per user report — Material's inverted snack-bar
+  // literals (#424242 in light, white in dark) read as a hardcoded slab
+  // against tinted themes. Scope verified against the compiled bundle: the
+  // literals are declared only at html/isDarkTheme (never element scope), so
+  // this value beats them in both modes and inherits into the CDK overlay
+  // the snack bar renders in. The action-button token
+  // (`--mat-snack-bar-button-color`) is accent-derived
+  // (var(--palette-primary-300)/600) and stays palette-driven.
+  --mat-snack-bar-container-color: var(--os-container-color);
+
+  // Tooltip containers are Material literals (#424242 at isDarkTheme / white)
+  // deliberately left out until now; they sit on the recessed rung
+  // (--bg-darker = --surface-0) rather than the container rung so tooltips
+  // stay distinct from the panels. The task detail panel's rows ride the card
+  // rung, replacing the base sheet's Cat B literals (--task-detail-bg:
+  // --dark8 dark / --card-bg light; hover --dark12 dark / #eeeeee light) with
+  // a small ink-mixed hover lift. The last `--dark*`-scale app surfaces
+  // (standard notes, the side-panel schedule events, the slightly-lighter
+  // rung) move onto the surface rungs.
+  --mat-tooltip-container-color: var(--bg-darker);
+  --task-detail-bg: var(--card-bg);
+  --task-detail-bg-hover: color-mix(
+    in srgb,
+    rgb(var(--ink-on-channel)) 3%,
+    var(--card-bg)
+  );
+  --standard-note-bg: var(--card-bg);
+  --standard-note-bg-hovered: color-mix(
+    in srgb,
+    rgb(var(--ink-on-channel)) 3%,
+    var(--card-bg)
+  );
+  --schedule-event-bg-in-side-panel: var(--surface-3);
+  --bg-slightly-lighter: var(--surface-2);
+
+  // The menu panel gets a separator border on top of the container rung.
+  .mat-mdc-menu-panel {
+    border: 1px solid var(--separator-color);
+  }
+}
+
+// Light surface mappings: the card rung is a white blend of the base surface,
+// matching the default light ladder; the container fallback lifts onto the
+// app's own second surface rung instead of mixing ink in (mixing ink into a
+// light palette darkened menus/dialogs below the page, the opposite of what
+// an elevated container is for); light-mode opaque hairlines (--grid-color/
+// --extra-border-color) follow the separator recipe; the bottom panel rides
+// the card rung.
+body.is-match-system-theme.os-has-surface.isLightTheme {
+  --surface-2: color-mix(in srgb, white 62%, var(--surface-1));
+  --surface-3: color-mix(in srgb, white 82%, var(--surface-1));
+  --surface-4: white;
+  --os-container-color: var(--os-lighter-bg, var(--surface-2));
+  --bottom-panel-bg: var(--card-bg);
+  --grid-color: color-mix(in srgb, var(--ink) 22.3%, white);
+  --extra-border-color: color-mix(in srgb, var(--ink) 22.3%, white);
+}
+
+// Dark surface mappings: a lift per surface rung, mixed toward the ink
+// channel; the container fallback keeps the derived mix between the OS
+// background and foreground (keeps the foreground's hue); the bottom panel
+// sits on the recessed rung.
+body.is-match-system-theme.os-has-surface.isDarkTheme {
+  --surface-2: color-mix(in srgb, var(--surface-1) 93%, rgb(var(--ink-on-channel)));
+  --surface-3: color-mix(in srgb, var(--surface-1) 86%, rgb(var(--ink-on-channel)));
+  --surface-4: color-mix(in srgb, var(--surface-1) 78%, rgb(var(--ink-on-channel)));
+  --os-container-color: var(
+    --os-lighter-bg,
+    color-mix(in srgb, var(--ink) 10%, var(--surface-1))
+  );
+  --bottom-panel-bg: var(--bg-darker);
+}
+
+// Sharp themes (cornerRadius === 0, `os-radius-sharp`) go fully square: the
+// app's radius ladder too, so nothing in the container family stays rounded
+// (the container shapes already resolve `--os-radius: 0px`). The base ladder
+// sits on `:root`, so the body-scoped zeroing wins.
+body.is-match-system-theme.os-radius-sharp {
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+}
+
+// -------------------------------------------------------------------------
+// Ink remaps (foreground payloads)
+// -------------------------------------------------------------------------
+// The remaining Material text/icon literals follow the OS ink family:
+// primary text on --ink, secondary text, placeholders and chevrons on
+// --ink-muted. These are literals in the Material theme output
+// (rgba(0,0,0,.87) at html / white at isDarkTheme); the class-prefixed
+// body-scoped declarations beat those scopes, and the runtime lib only writes
+// --palette-* variables, so nothing regenerates the tokens underneath. Menu
+// labels follow the OS foreground too; the panel itself keeps Material's
+// default elevation shadow (container and border come from the surface
+// block). Button-toggle backgrounds/state layers, radio label/unselected-icon
+// colors, radio selected/ripple/checked colors and the disabled variants keep
+// the palette semantics (radio labels/icons are re-covered by the shared
+// style layer — Material re-declares them at element scope for the color
+// variants, so a body-scoped value loses exactly there).
+body.is-match-system-theme.os-has-ink {
+  // Text/outlined button labels and menu-item icons; menu-item icons consume
+  // the icon token directly, beating the row's color: inheritance; the
+  // sidebar's mat-menu-item rows sit outside
+  // .mat-mdc-menu-panel.mat-menu-grouped (which redefines it to
+  // var(--text-color-muted)), so the literal would win for them.
+  --mat-button-text-label-text-color: var(--ink);
+  --mat-button-outlined-label-text-color: var(--ink);
+  --mat-menu-item-label-text-color: var(--ink);
+  --mat-menu-item-icon-color: var(--ink);
+  // Button-toggle labels (incl. the legacy and selected-state variants).
+  --mat-button-toggle-text-color: var(--ink);
+  --mat-button-toggle-legacy-text-color: var(--ink);
+  --mat-button-toggle-selected-state-text-color: var(--ink);
+  --mat-button-toggle-legacy-selected-state-text-color: var(--ink);
+  // Secondary text (card subtitle rgba(255,255,255,.7), list supporting
+  // lines) and list icons map onto --ink-muted, the OS theme's own secondary
+  // tone.
+  --mat-card-subtitle-text-color: var(--ink-muted);
+  --mat-list-list-item-label-text-color: var(--ink);
+  --mat-list-list-item-hover-label-text-color: var(--ink);
+  --mat-list-list-item-focus-label-text-color: var(--ink);
+  --mat-list-list-item-supporting-text-color: var(--ink-muted);
+  --mat-list-list-item-hover-supporting-text-color: var(--ink-muted);
+  --mat-list-list-item-trailing-supporting-text-color: var(--ink-muted);
+  --mat-list-list-item-leading-icon-color: var(--ink-muted);
+  --mat-list-list-item-hover-leading-icon-color: var(--ink-muted);
+  --mat-list-list-item-trailing-icon-color: var(--ink-muted);
+  --mat-list-list-item-hover-trailing-icon-color: var(--ink-muted);
+  --mat-list-list-item-selected-trailing-icon-color: var(--ink-muted);
+  // Dialogs, options, form fields, selects, checkboxes, slide-toggles,
+  // expansion panels and the pseudo-checkbox.
+  --mat-dialog-supporting-text-color: var(--ink);
+  --mat-dialog-subhead-color: var(--ink-strong);
+  --mat-option-label-text-color: var(--ink);
+  --mat-optgroup-label-text-color: var(--ink-muted);
+  --mat-form-field-filled-input-text-color: var(--ink);
+  --mat-form-field-outlined-input-text-color: var(--ink);
+  --mat-form-field-filled-label-text-color: var(--ink-muted);
+  --mat-form-field-filled-hover-label-text-color: var(--ink-muted);
+  --mat-form-field-outlined-label-text-color: var(--ink-muted);
+  --mat-form-field-filled-input-text-placeholder-color: var(--ink-muted);
+  --mat-form-field-outlined-input-text-placeholder-color: var(--ink-muted);
+  --mat-select-enabled-trigger-text-color: var(--ink);
+  --mat-select-placeholder-text-color: var(--ink-muted);
+  --mat-select-enabled-arrow-color: var(--ink-muted);
+  --mat-form-field-enabled-select-arrow-color: var(--ink-muted);
+  --mat-checkbox-label-text-color: var(--ink);
+  --mat-slide-toggle-label-text-color: var(--ink);
+  --mat-expansion-container-text-color: var(--ink);
+  --mat-expansion-header-text-color: var(--ink);
+  --mat-expansion-header-description-color: var(--ink-muted);
+  --mat-expansion-header-indicator-color: var(--ink-muted);
+  --mat-pseudo-checkbox-full-unselected-icon-color: var(--ink-muted);
+  // The slide-toggle unselected glyph gets a subtle ink tint, mirroring the
+  // base's near-invisible knob glyph.
+  --mat-slide-toggle-unselected-icon-color: color-mix(
+    in srgb,
+    var(--ink) 40%,
+    var(--surface-1)
+  );
+}
+
+// Per-mode ink-family literals. --text-color-less-intense feeds
+// --sidenav-text (unselected sidebar items); the alpha mirrors each mode's
+// base literal (0.9 light / 0.8 dark). The dark --text-color-more-intense
+// (rgb(245,245,245)) and --standard-note-fg (#eeeeee) sit 60% and 32% of the
+// ink→white gap above the dark ink — those lifts are kept, derived from the
+// OS ink. The light-mode values are var()-derived in the base sheet and are
+// covered by the --ink remap above. --improvement-text/--improvement-button-
+// text have no consumers (dead tokens) and stay out.
+body.is-match-system-theme.os-has-ink.isLightTheme {
+  --text-color-less-intense: color-mix(in srgb, var(--ink) 90%, transparent);
+}
+
+body.is-match-system-theme.os-has-ink.isDarkTheme {
+  --text-color-less-intense: color-mix(in srgb, var(--ink) 80%, transparent);
+  --text-color-more-intense: color-mix(in srgb, var(--ink) 40%, white);
+  --standard-note-fg: color-mix(in srgb, var(--ink) 68%, white);
+}
+
+// The slide-toggle handle surface rides the container rung so knobs match
+// menus/cards. The fallback chain mirrors the runtime sheet's old computed
+// value (lighter background when shipped, else the per-mode mix / second rung)
+// for palettes that carry a foreground but no background — `--os-container-
+// color` is only declared under `os-has-surface`.
+body.is-match-system-theme.os-has-ink.isLightTheme {
+  --mat-slide-toggle-handle-surface-color: var(
+    --os-container-color,
+    var(--os-lighter-bg, var(--surface-2))
+  );
+}
+
+body.is-match-system-theme.os-has-ink.isDarkTheme {
+  --mat-slide-toggle-handle-surface-color: var(
+    --os-container-color,
+    var(--os-lighter-bg, color-mix(in srgb, var(--ink) 10%, var(--surface-1)))
+  );
+}

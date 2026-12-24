@@ -62,10 +62,18 @@ const ALLOWLIST = new Set([
   // src/app/ui/material-icons-loader.service.ts
   '--android-webview-icon-scale',
 
-  // src/app/core/theme/system-color-scheme.service.ts — the OS-theme sheet
-  // exposes the derived container rung for the class-gated overrides in
-  // src/styles/components/_os-theme-overrides.scss.
+  // src/app/core/theme/system-color-scheme.service.ts — the OS-theme runtime
+  // sheet exposes the payload tones and the derived container rung for the
+  // class-gated static mappings in src/styles/components/_os-theme-runtime.scss
+  // and _os-theme-overrides.scss. Each is set only when the payload carries
+  // the driving field; the style layer consumes them with base-value
+  // fallbacks.
   '--os-container-color',
+  '--os-lighter-bg',
+  '--os-selection-bg',
+  '--os-success',
+  '--os-muted',
+  '--os-radius',
 
   // Angular `[style.--x]` host/style bindings are picked up by STYLE_BINDING
   // below, so they need no entry here.

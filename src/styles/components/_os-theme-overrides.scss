@@ -68,12 +68,13 @@ body.is-match-system-theme {
   }
 
   // Datepicker calendar container on accent/warn variants rides the OS
-  // container rung (`--os-container-color`, set by the OS sheet's background
-  // block). Base variants are covered by the sheet's body-scoped value. The
-  // `--surface-2` fallback covers partial palettes with an accent but no
-  // background: `--os-container-color` is never set for those, and an
-  // invalid-at-computed-value-time declaration would drop the winning
-  // declaration entirely (falling back to Material's own literal).
+  // container rung (`--os-container-color`, declared by the mode-scoped
+  // surface blocks in `_os-theme-runtime.scss`). Base variants are covered by
+  // those body-scoped values. The `--surface-2` fallback covers partial
+  // palettes with an accent but no background: `--os-container-color` is
+  // never set for those, and an invalid-at-computed-value-time declaration
+  // would drop the winning declaration entirely (falling back to Material's
+  // own literal).
   .mat-datepicker-content.mat-datepicker-content {
     --mat-datepicker-calendar-container-background-color: var(
       --os-container-color,
