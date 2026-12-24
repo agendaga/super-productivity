@@ -63,12 +63,12 @@ const ALLOWLIST = new Set([
   '--android-webview-icon-scale',
 
   // src/app/core/theme/system-color-scheme.service.ts — the OS-theme runtime
-  // sheet exposes the payload tones and the derived container rung for the
-  // class-gated static mappings in src/styles/components/_os-theme-runtime.scss
-  // and _os-theme-overrides.scss. Each is set only when the payload carries
-  // the driving field; the style layer consumes them with base-value
-  // fallbacks.
-  '--os-container-color',
+  // sheet exposes the payload tones for the class-gated static mappings in
+  // src/styles/components/_os-theme-runtime.scss and _os-theme-overrides.scss.
+  // Each is set only when the payload carries the driving field; the style
+  // layer consumes them with base-value fallbacks. (--os-container-color is
+  // statically declared in _os-theme-runtime.scss, so it needs no entry
+  // here — deleting those declarations must surface as an unknown var().)
   '--os-lighter-bg',
   '--os-selection-bg',
   '--os-success',

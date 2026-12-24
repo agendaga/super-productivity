@@ -749,11 +749,32 @@ test('omarchy watcher: replacement rebinds the inner watch; dispose closes every
 // (themeSource changes fire 'updated' like real Electron) so the real wiring
 // — reads, monitor lines, restart scheduling — is exercised. fs/os are shimmed
 // away so no real home directory is inspected; without an omarchy directory
-// the initial palette lookup settles immediately and pushes flow unheld.
+// (the default) the initial palette lookup settles immediately and pushes
+// flow unheld. `omarchyDirs` feeds the fs shim a home fixture instead, and
+// fs/promises is shimmed so the palette reads can be driven by the test.
 
 const util = require('node:util');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+
+// initSystemTheme initializes the portal + omarchy following only on Linux
+// and returns before it everywhere else, so the portal lifecycle tests would
+// fail on Windows/macOS hosts (Linux CI masks it). Shim the platform like
+// indicator.test.cjs does, and restore the descriptor after each test.
+const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+const withLinuxPlatform = (run) => async (t) => {
+  Object.defineProperty(process, 'platform', {
+    configurable: true,
+    value: 'linux',
+  });
+  try {
+    await run(t);
+  } finally {
+    Object.defineProperty(process, 'platform', originalPlatformDescriptor);
+  }
+};
+
+const OMARCHY_REREAD_DEBOUNCE_MS = 300; // mirrors system-theme.ts
 
 // Real gdbus monitor signal shape (matches the module's line parser).
 const gdbusSignalLine = (value) =>
@@ -763,7 +784,7 @@ const GDBUS_BANNER_LINE = 'gdbus monitor: listening for portal signals';
 
 const PORTAL_MONITOR_RESTART_DELAY_MS = 2000; // mirrors system-theme.ts
 
-const createPortalHarness = () => {
+const createPortalHarness = ({ omarchyDirs = new Set() } = {}) => {
   const sent = [];
   const updatedListeners = [];
   const execCalls = [];
@@ -816,7 +837,16 @@ const createPortalHarness = () => {
     return child;
   };
 
-  const fsOsShim = createFsOsShim(new Set());
+  const fsOsShim = createFsOsShim(omarchyDirs);
+  // The omarchy palette reads go through fs/promises; queued so a test can
+  // defer, fail or answer them in order (no omarchy directory → never used).
+  const pendingPaletteReads = [];
+  const fsPromisesShim = {
+    readFile: (p) =>
+      new Promise((resolve, reject) => {
+        pendingPaletteReads.push({ path: String(p), resolve, reject });
+      }),
+  };
   // Pump the loop so exec continuations and readline line events run.
   const pump = async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
@@ -829,6 +859,7 @@ const createPortalHarness = () => {
     },
     child_process: { exec: execShim, spawn: spawnShim },
     fs: fsOsShim.fsShim,
+    'fs/promises': fsPromisesShim,
     os: fsOsShim.osShim,
   };
   const outerLoad = Module._load;
@@ -854,6 +885,8 @@ const createPortalHarness = () => {
       children,
       nativeTheme,
       win,
+      pendingPaletteReads,
+      parentEvents: fsOsShim.parentEvents,
       settle: pump,
       writeLine: async (child, line) => {
         child.stdout.write(`${line}\n`);
@@ -886,124 +919,230 @@ const bootPortalHarness = async (h, startupScheme) => {
   assert.equal(h.children.length, 1);
 };
 
-test('portal monitor: a restart reconciles a scheme missed during downtime', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  const h = createPortalHarness();
-  await bootPortalHarness(h, 1); // dark
-  assert.equal(h.nativeTheme.themeSource, 'dark');
-  assert.equal(h.sent.length, 1); // the startup flip pushed
+test(
+  'portal monitor: a restart reconciles a scheme missed during downtime',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1); // dark
+    assert.equal(h.nativeTheme.themeSource, 'dark');
+    assert.equal(h.sent.length, 1); // the startup flip pushed
 
-  // The monitor dies; the user flips to light while it is down. The restart
-  // must reconcile instead of waiting for the next live signal.
-  await h.closeChild(h.children[0]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 2);
-  await h.settle(); // registers monitor #2's reconciliation read (index 2)
-  h.execCalls[2].resolve({ stdout: '(<uint32 2>,)' }); // monitor #2 reconcile
-  await h.settle();
-  assert.equal(h.nativeTheme.themeSource, 'light');
-  assert.equal(h.sent.length, 2); // the flip reached the renderer
+    // The monitor dies; the user flips to light while it is down. The restart
+    // must reconcile instead of waiting for the next live signal.
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 2);
+    await h.settle(); // registers monitor #2's reconciliation read (index 2)
+    h.execCalls[2].resolve({ stdout: '(<uint32 2>,)' }); // monitor #2 reconcile
+    await h.settle();
+    assert.equal(h.nativeTheme.themeSource, 'light');
+    assert.equal(h.sent.length, 2); // the flip reached the renderer
 
-  // An unchanged reconciliation read must not push.
-  await h.closeChild(h.children[1]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS * 2); // backoff doubled after #2's exit
-  assert.equal(h.children.length, 3);
-  await h.settle(); // registers monitor #3's reconciliation read (index 3)
-  h.execCalls[3].resolve({ stdout: '(<uint32 2>,)' }); // still light
-  await h.settle();
-  assert.equal(h.nativeTheme.themeSource, 'light');
-  assert.equal(h.sent.length, 2);
-});
+    // An unchanged reconciliation read must not push.
+    await h.closeChild(h.children[1]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS * 2); // backoff doubled after #2's exit
+    assert.equal(h.children.length, 3);
+    await h.settle(); // registers monitor #3's reconciliation read (index 3)
+    h.execCalls[3].resolve({ stdout: '(<uint32 2>,)' }); // still light
+    await h.settle();
+    assert.equal(h.nativeTheme.themeSource, 'light');
+    assert.equal(h.sent.length, 2);
+  }),
+);
 
-test('portal monitor: a live signal wins over an outstanding reconciliation read', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  const h = createPortalHarness();
-  await bootPortalHarness(h, 1); // dark
+test(
+  'portal monitor: a live signal wins over an outstanding reconciliation read',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1); // dark
 
-  await h.closeChild(h.children[0]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 2); // monitor #2 reconcile (index 3) pending
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 2); // monitor #2 reconcile (index 3) pending
 
-  // A live signal arrives before the reconciliation read completes.
-  await h.writeLine(h.children[1], gdbusSignalLine(2)); // light
-  assert.equal(h.nativeTheme.themeSource, 'light');
-  assert.equal(h.sent.length, 2);
+    // A live signal arrives before the reconciliation read completes.
+    await h.writeLine(h.children[1], gdbusSignalLine(2)); // light
+    assert.equal(h.nativeTheme.themeSource, 'light');
+    assert.equal(h.sent.length, 2);
 
-  // The stale reconciliation read must not overwrite the live signal.
-  h.execCalls[2].resolve({ stdout: '(<uint32 1>,)' });
-  await h.settle();
-  assert.equal(h.nativeTheme.themeSource, 'light');
-  assert.equal(h.sent.length, 2);
-});
+    // The stale reconciliation read must not overwrite the live signal.
+    h.execCalls[2].resolve({ stdout: '(<uint32 1>,)' });
+    await h.settle();
+    assert.equal(h.nativeTheme.themeSource, 'light');
+    assert.equal(h.sent.length, 2);
+  }),
+);
 
-test('portal monitor: banner lines do not reset the restart backoff; a scheme line does', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  const h = createPortalHarness();
-  await bootPortalHarness(h, 1);
+test(
+  'portal monitor: banner lines do not reset the restart backoff; a scheme line does',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1);
 
-  // First restart at the minimum delay (backoff 2000 → 4000).
-  await h.closeChild(h.children[0]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 2);
+    // First restart at the minimum delay (backoff 2000 → 4000).
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 2);
 
-  // Monitor #2 prints only a banner, then dies: the backoff must keep
-  // growing (4000), not reset to 2000.
-  await h.writeLine(h.children[1], GDBUS_BANNER_LINE);
-  await h.closeChild(h.children[1]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 2); // restart not due yet
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 3); // #3 spawned at 4000
+    // Monitor #2 prints only a banner, then dies: the backoff must keep
+    // growing (4000), not reset to 2000.
+    await h.writeLine(h.children[1], GDBUS_BANNER_LINE);
+    await h.closeChild(h.children[1]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 2); // restart not due yet
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 3); // #3 spawned at 4000
 
-  // A real scheme line proves the monitor works: backoff resets to 2000.
-  await h.writeLine(h.children[2], gdbusSignalLine(1));
-  await h.closeChild(h.children[2]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 4); // #4 spawned at 2000, not 8000
-});
+    // A real scheme line proves the monitor works: backoff resets to 2000.
+    await h.writeLine(h.children[2], gdbusSignalLine(1));
+    await h.closeChild(h.children[2]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 4); // #4 spawned at 2000, not 8000
+  }),
+);
 
-test('portal monitor: sustained healthy runtime resets the restart backoff', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  const h = createPortalHarness();
-  await bootPortalHarness(h, 1);
+test(
+  'portal monitor: sustained healthy runtime resets the restart backoff',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1);
 
-  // First restart: backoff 2000 → 4000.
-  await h.closeChild(h.children[0]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 2);
+    // First restart: backoff 2000 → 4000.
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 2);
 
-  // Monitor #2 ran for over a minute without a scheme line (idle bus is
-  // still healthy): its exit is an isolated event, so restart at 2000.
-  t.mock.timers.tick(61000);
-  await h.closeChild(h.children[1]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 3);
-});
+    // Monitor #2 ran for over a minute without a scheme line (idle bus is
+    // still healthy): its exit is an isolated event, so restart at 2000.
+    t.mock.timers.tick(61000);
+    await h.closeChild(h.children[1]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 3);
+  }),
+);
 
 // --- Disposal: outstanding async work must not touch state ---------------------
 
-test('system theme: disposal aborts an outstanding startup portal read', async () => {
-  const h = createPortalHarness();
-  h.mod.initSystemTheme({ getWin: () => h.win });
-  await h.settle();
-  assert.equal(h.execCalls.length, 1); // startup read pending, no monitor yet
+test(
+  'system theme: disposal aborts an outstanding startup portal read',
+  withLinuxPlatform(async () => {
+    const h = createPortalHarness();
+    h.mod.initSystemTheme({ getWin: () => h.win });
+    await h.settle();
+    assert.equal(h.execCalls.length, 1); // startup read pending, no monitor yet
 
-  h.mod.disposeSystemTheme();
-  h.execCalls[0].resolve({ stdout: '(<uint32 1>,)' }); // late read
-  await h.settle();
-  assert.equal(h.nativeTheme.themeSource, 'system'); // never applied
-  assert.equal(h.sent.length, 0); // never pushed
-});
+    h.mod.disposeSystemTheme();
+    h.execCalls[0].resolve({ stdout: '(<uint32 1>,)' }); // late read
+    await h.settle();
+    assert.equal(h.nativeTheme.themeSource, 'system'); // never applied
+    assert.equal(h.sent.length, 0); // never pushed
+  }),
+);
 
-test('system theme: disposal stops the monitor and its restarts', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-  const h = createPortalHarness();
-  await bootPortalHarness(h, 1);
+test(
+  'system theme: disposal stops the monitor and its restarts',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1);
 
-  h.mod.disposeSystemTheme();
-  // The monitor's late exit must not schedule a restart (or kill-loop).
-  await h.closeChild(h.children[0]);
-  t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
-  assert.equal(h.children.length, 1);
-  assert.equal(h.nativeTheme.themeSource, 'dark');
-});
+    h.mod.disposeSystemTheme();
+    // The monitor's late exit must not schedule a restart (or kill-loop).
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 1);
+    assert.equal(h.nativeTheme.themeSource, 'dark');
+  }),
+);
+
+// --- Omarchy palette: replacement vs. an in-flight initial read ----------------
+// The renderer treats ANY pushed payload as definitive OS-theme discovery, so
+// the initial palette read failing during a theme-directory replacement must
+// neither publish nor settle the lookup gate: a released isDark-only payload
+// mid-replacement would let required-mode persistence overwrite the saved
+// preference before the replacement's palette arrives.
+
+test(
+  'omarchy palette: a replacement read supersedes a failing in-flight initial read',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness({
+      omarchyDirs: new Set([STATE_DIR, themeDirOf(STATE_DIR)]),
+    });
+    h.mod.initSystemTheme({ getWin: () => h.win });
+    await h.settle(); // the which-gdbus probe auto-resolves; the startup read registers (index 0)
+    h.execCalls[0].resolve({ stdout: '(<uint32 1>,)' }); // dark
+    await h.settle(); // applies dark → 'updated' push (held: palette lookup outstanding); monitor #1 + reconcile read (index 1)
+    h.execCalls[1].resolve({ stdout: '(<uint32 1>,)' }); // monitor #1 reconcile: no change
+    await h.settle();
+    assert.equal(h.children.length, 1);
+    assert.equal(h.sent.length, 0); // isDark-only pushes are withheld while the lookup is outstanding
+
+    // The debounced initial palette read starts and stalls on colors.toml.
+    t.mock.timers.tick(OMARCHY_REREAD_DEBOUNCE_MS);
+    assert.equal(h.pendingPaletteReads.length, 1);
+
+    // The theme directory is replaced mid-read: the parent watch rebinds and
+    // schedules the replacement read, superseding the in-flight initial one.
+    h.parentEvents.find((e) => e.dir === STATE_DIR).listener();
+
+    // The stale initial read completes with a failure: no settle (the withheld
+    // isDark-only push stays withheld), no publish.
+    h.pendingPaletteReads[0].reject(new Error('colors.toml vanished'));
+    await h.settle();
+    assert.equal(h.sent.length, 0);
+
+    // The replacement read completes with a palette: it publishes and settles.
+    t.mock.timers.tick(OMARCHY_REREAD_DEBOUNCE_MS);
+    h.pendingPaletteReads[1].resolve(TOKYO_NIGHT);
+    await h.settle(); // palette parsed; the theme.name read registers
+    assert.equal(h.pendingPaletteReads.length, 3);
+    h.pendingPaletteReads[2].reject(new Error('no theme.name')); // unnamed palette
+    await h.settle(); // publishes → the palette push awaits its Hyprland rounding read
+    // Both the publish request and the superseding release queued a rounding
+    // read; resolve them in order — the publish's completion is discarded (a
+    // newer request generation owns the renderer), the release delivers.
+    const roundingCalls = h.execCalls.filter((c) => c.command.startsWith('hyprctl'));
+    assert.ok(roundingCalls.length >= 1);
+    for (const call of roundingCalls) {
+      call.resolve({ stdout: '{"int": 8}' });
+      await h.settle();
+    }
+    assert.equal(h.sent.length, 1);
+    assert.equal(h.sent[0].payload.background, '#1a1b26');
+    assert.equal(h.sent[0].payload.foreground, '#a9b1d6');
+    assert.equal(h.sent[0].payload.cornerRadius, 8);
+  }),
+);
+
+// A buffered scheme line between disposal and close: readline stays attached
+// until the child closes, and the stub kill never closes it, so the line
+// surfaces after the child reference is already dropped.
+
+test(
+  'portal monitor: a buffered scheme line between disposal and close must not act',
+  withLinuxPlatform(async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+    const h = createPortalHarness();
+    await bootPortalHarness(h, 1); // dark; monitor #1 alive and reconciled
+    assert.equal(h.nativeTheme.themeSource, 'dark');
+    assert.equal(h.sent.length, 1);
+
+    h.mod.disposeSystemTheme();
+    // An opposite-mode signal surfacing after disposal must be dead-lettered:
+    // no themeSource write (which would also re-push via 'updated'), no
+    // backoff reset, no reconciliation-generation bump.
+    await h.writeLine(h.children[0], gdbusSignalLine(2)); // light
+    assert.equal(h.nativeTheme.themeSource, 'dark');
+    assert.equal(h.sent.length, 1);
+
+    // The monitor's eventual close must not resurrect restarts either.
+    await h.closeChild(h.children[0]);
+    t.mock.timers.tick(PORTAL_MONITOR_RESTART_DELAY_MS);
+    assert.equal(h.children.length, 1);
+  }),
+);

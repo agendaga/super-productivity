@@ -78,8 +78,13 @@ const omarchyParentWatchers = new Map<string, FSWatcher>();
 const omarchyWatchers = new Map<string, OmarchyWatcherEntry>();
 // Monotonic guard for omarchy palette reads: reads and publishes are async,
 // so a completion older than the newest read must not publish a stale
-// palette. Kept separate from the pusher's request generation on purpose —
-// a readiness push must never invalidate an in-flight palette read.
+// palette. Bumped both when a read starts and when a new one is scheduled
+// (scheduleOmarchyReread): a read in flight across a theme-directory
+// replacement is superseded before the replacement's read has even started,
+// and its missing-file/invalid-content completion must neither publish nor
+// settle the initial-lookup gate. Kept separate from the pusher's request
+// generation on purpose — a readiness push must never invalidate an
+// in-flight palette read.
 let omarchyReadSeq = 0;
 
 // --- Initial palette lookup gate (Linux) ------------------------------------
@@ -411,6 +416,11 @@ const startPortalMonitor = (): void => {
   if (child.stdout) {
     lines = createInterface({ input: child.stdout });
     lines.on('line', (line: string) => {
+      // Readline stays attached until the child closes: a scheme line
+      // buffered in stdout can surface after disposal (the child reference
+      // is already dropped, the kill is still in flight). Only the live
+      // monitor of a running app may act on its output.
+      if (isDisposed || portalMonitorChild !== child) return;
       if (!line.includes(PORTAL_KEY) || !line.includes(PORTAL_APPEARANCE_NS)) {
         return;
       }
@@ -574,6 +584,11 @@ const stopOmarchyWatcher = (dir: string): void => {
 const scheduleOmarchyReread = (dir: string): void => {
   const entry = omarchyWatchers.get(dir);
   if (!entry) return;
+  // Scheduling supersedes every outstanding read (see omarchyReadSeq): the
+  // debounce window can span a theme-directory replacement, so a read that
+  // is already in flight must not publish — or settle the initial-lookup
+  // gate — over the replacement's read.
+  omarchyReadSeq++;
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = setTimeout(() => {
     entry.timer = undefined;

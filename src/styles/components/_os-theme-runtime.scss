@@ -194,10 +194,7 @@ body.is-match-system-theme.isDarkTheme:before {
 // dark: a translucent overlay through the ink channel, like the rest of the
 // sheet; light: the opaque #d0d0d0 — ink lifted ~78% of the way to white).
 // D1's `--input-bg` is the exception: 'transparent' is mode-independent and
-// the class-prefixed form out-specifics both base declarations. The overlay
-// supporting-text tokens follow the ink: their containers ride the container
-// rung below, and a palette without a foreground keeps the base ink, which is
-// exactly what `var(--ink)` resolves to there.
+// the class-prefixed form out-specifics both base declarations.
 body.is-match-system-theme.os-has-surface,
 body.is-match-system-theme.os-has-ink {
   --ink-on-channel: 0, 0, 0;
@@ -207,8 +204,6 @@ body.is-match-system-theme.os-has-ink {
   // class-prefixed form out-specifics the base sheet's per-mode `body` /
   // `body.isDarkTheme` declarations in both modes.
   --input-bg: transparent;
-  --mat-snack-bar-supporting-text-color: var(--ink);
-  --mat-tooltip-supporting-text-color: var(--ink);
 }
 
 body.is-match-system-theme.os-has-surface.isDarkTheme,
@@ -313,6 +308,13 @@ body.is-match-system-theme.os-has-surface {
   // (`--mat-snack-bar-button-color`) is accent-derived
   // (var(--palette-primary-300)/600) and stays palette-driven.
   --mat-snack-bar-container-color: var(--os-container-color);
+  // The supporting text is paired with its container, not with the ink
+  // payload: Material inverts the snack bar (white container in dark mode),
+  // so remapping the text under `os-has-ink` alone would put light OS ink on
+  // that white container for a foreground-without-background palette.
+  // `var(--ink)` is correct in both directions — with a foreground it is the
+  // OS ink; without one it is the base mode's ink.
+  --mat-snack-bar-supporting-text-color: var(--ink);
 
   // Tooltip containers are Material literals (#424242 at isDarkTheme / white)
   // deliberately left out until now; they sit on the recessed rung
@@ -324,6 +326,10 @@ body.is-match-system-theme.os-has-surface {
   // (standard notes, the side-panel schedule events, the slightly-lighter
   // rung) move onto the surface rungs.
   --mat-tooltip-container-color: var(--bg-darker);
+  // Same container pairing as the snack bar: the tooltip container is
+  // inverted too (white in dark mode), so its supporting text remaps only
+  // together with the container.
+  --mat-tooltip-supporting-text-color: var(--ink);
   --task-detail-bg: var(--card-bg);
   --task-detail-bg-hover: color-mix(
     in srgb,
