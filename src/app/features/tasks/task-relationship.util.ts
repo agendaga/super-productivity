@@ -1,4 +1,4 @@
-import { nanoid } from 'nanoid';
+import { nanoid, urlAlphabet } from 'nanoid';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
 import { T } from '../../t.const';
 
@@ -122,13 +122,81 @@ export const getCanonicalTaskRelationship = (
  * holder (`getCanonicalTaskRelationship`). That lets create-and-link ride on
  * the created task's add op — one op, one entity. IDs are opaque; only their
  * deterministic code-unit ordering matters.
+ *
+ * The nano-ID draws are capped: past a few unsuccessful ones the fallback
+ * derives a below-source ID deterministically instead of re-rolling forever
+ * (a Nano ID has roughly even odds of sorting below a fixed source, so an
+ * unbounded loop is bounded in expectation but not in law).
  */
 export const createRelatedTaskId = (sourceTaskId: string): string => {
-  let id = nanoid();
-  while (id >= sourceTaskId) {
-    id = nanoid();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const id = nanoid();
+    if (id < sourceTaskId) return id;
   }
-  return id;
+  return deriveBelowSourceId(sourceTaskId);
+};
+
+/**
+ * The Nano ID alphabet, sorted by code unit. The derived IDs reuse only these
+ * characters, and walking it *sorted* is what makes "one step down" mean
+ * "sorts below" under the code-unit comparison the canonical holder rule uses
+ * (the raw Nano alphabet is not code-unit-ordered).
+ */
+const SORTED_NANO_ALPHABET = [...new Set(urlAlphabet)].sort().join('');
+const LOWEST_NANO_CHAR = SORTED_NANO_ALPHABET[0];
+const HIGHEST_NANO_CHAR = SORTED_NANO_ALPHABET[SORTED_NANO_ALPHABET.length - 1];
+
+/**
+ * Fallback IDs already handed out, so a repeated create-and-link from one
+ * source cannot derive the same ID twice when the random draws keep failing.
+ * Only fallback IDs are tracked: random draws are unique like any other Nano ID.
+ */
+const usedFallbackIds = new Set<string>();
+
+/**
+ * Deterministically derives an ID that sorts below `sourceTaskId`: walk the
+ * source's own characters from the end, and at the first position that has a
+ * Nano character below it, step that character one down the sorted alphabet
+ * while filling everything after it with the alphabet's highest character.
+ * Later positions are free once an earlier one sorts strictly lower, so the
+ * result is the immediate same-length predecessor.
+ *
+ * Positions holding the lowest Nano character (or a character below the
+ * alphabet entirely) cannot step down, so the walk continues to the left of
+ * them. When no position can step down, the source is already the lowest
+ * same-length ID and the walk shortens it instead — a prefix sorts below its
+ * extensions. The walk is bounded by the source's length in both directions.
+ * Exported for the boundary specs; `createRelatedTaskId` is the entry point.
+ */
+export const deriveBelowSourceId = (sourceTaskId: string): string => {
+  for (let cut = sourceTaskId.length; cut >= 1; cut--) {
+    const base = sourceTaskId.slice(0, cut);
+    for (let position = cut - 1; position >= 0; position--) {
+      const code = base.charCodeAt(position);
+      if (code <= LOWEST_NANO_CHAR.charCodeAt(0)) continue;
+      let nextIndex = SORTED_NANO_ALPHABET.length - 1;
+      while (SORTED_NANO_ALPHABET.charCodeAt(nextIndex) >= code) nextIndex--;
+      const candidate =
+        base.slice(0, position) +
+        SORTED_NANO_ALPHABET[nextIndex] +
+        HIGHEST_NANO_CHAR.repeat(cut - 1 - position);
+      if (!usedFallbackIds.has(candidate)) {
+        usedFallbackIds.add(candidate);
+        return candidate;
+      }
+      // Collision with a previous fallback: skip it by continuing the walk.
+    }
+    // Every position of this length is at the alphabet's lowest: nothing below
+    // exists here. The prefix itself is the next ID below the source — but only
+    // a strict one; the full-length base is the source, not below it.
+    if (cut < sourceTaskId.length && !usedFallbackIds.has(base)) {
+      usedFallbackIds.add(base);
+      return base;
+    }
+  }
+  // Unreachable for real IDs: it would take every position of every length
+  // holding the alphabet's lowest character with all prefixes handed out.
+  throw new Error(`createRelatedTaskId: no ID sorts below "${sourceTaskId}"`);
 };
 
 /**
