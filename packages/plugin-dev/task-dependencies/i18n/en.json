@@ -38,7 +38,6 @@
     "UNBLOCKED_ONE": "Now unblocked: {{title}}",
     "UNBLOCKED_MANY": "{{count}} tasks are now unblocked",
     "SHOW": "Show",
-    "DONE_WHILE_BLOCKED": "Completed while still blocked by {{count}} open task(s)",
     "CYCLE": "Not added: this would make the tasks wait on each other",
     "SELECT_TASK_FIRST": "Select a task first",
     "ERROR": "Could not update task dependencies"

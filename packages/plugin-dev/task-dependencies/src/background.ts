@@ -1,8 +1,9 @@
 /**
  * Background script (plugin.js). Runs in the host page once per plugin load:
  * registers the context-menu entry, the task-detail block and the shortcut,
- * and reacts to task completion (calm notices) and deletion (link cleanup).
- * The Gantt view and the detail block UI live in the iframe (src/ui/).
+ * and reacts to task completion (an unblocked notice) and deletion (link
+ * cleanup). The Gantt view and the detail block UI live in the iframe
+ * (src/ui/).
  */
 import type {
   PluginAPI,
@@ -10,12 +11,7 @@ import type {
   TaskCompletePayload,
 } from '@super-productivity/plugin-api';
 import { buildDialogHtml, readDialogForm } from './dialog';
-import {
-  getBlockerCandidates,
-  getBlocking,
-  getNewlyUnblocked,
-  getOpenBlockers,
-} from './graph';
+import { getBlockerCandidates, getBlocking, getNewlyUnblocked } from './graph';
 import { groupByProject } from './labels';
 import { addBlocker, cleanupDeletedTasks, loadAllDeps, removeBlocker } from './store';
 
@@ -81,19 +77,19 @@ const openBlockedByDialog = async (taskId: string): Promise<void> => {
   });
 };
 
-/** One calm notice per completion; the warning wins when both apply. */
+/**
+ * One calm notice naming what the completion unblocked. No open-blocker
+ * warning here: completing a blocked task is confirmed by the app's core gate
+ * (TaskBlockingService) before the action dispatches, so a warning on
+ * TASK_COMPLETE would only repeat what the user just confirmed. External
+ * completions (REST API, widget, notifications) are explicit overrides the
+ * gate deliberately does not prompt on; the TASK_COMPLETE payload carries no
+ * origin, so the plugin cannot warn only there.
+ */
 const onTaskComplete = async ({ taskId }: TaskCompletePayload): Promise<void> => {
   const deps = await loadAllDeps(api);
-  if (!deps[taskId] && !getBlocking(deps, taskId).length) return;
+  if (!getBlocking(deps, taskId).length) return;
   const tasks = await api.getTasks();
-  const openBlockers = getOpenBlockers(tasks, deps, taskId);
-  if (openBlockers.length) {
-    api.showSnack({
-      msg: t('SNACK.DONE_WHILE_BLOCKED', { count: openBlockers.length }),
-      type: 'WARNING',
-    });
-    return;
-  }
   const unblocked = getNewlyUnblocked(tasks, deps, taskId);
   if (!unblocked.length) return;
   const first = tasks.find((x) => x.id === unblocked[0]);
