@@ -567,6 +567,7 @@ describe('TaskContextMenuInnerComponent', () => {
         T.F.TASK.CMP.TOGGLE_TAGS,
         T.F.TASK.CMP.FOCUS_SESSION,
         T.F.TASK.CMP.ADD_SUB_TASK,
+        T.F.TASK.ADDITIONAL_INFO.RELATED_TASKS,
         T.F.TASK.CMP.ESTIMATE,
         T.F.TASK.CMP.MOVE_TO_OTHER_PROJECT,
         T.F.TASK.CMP.OPEN_ISSUE,

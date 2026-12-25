@@ -253,7 +253,6 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
   // silently dropped (#8617).
   readonly isAddSubtaskInputVisible = signal(false);
   readonly isSubTasksExpanded = signal(false);
-  readonly isRelatedTasksSectionExpanded = signal(false);
   // Feature toggle: while off, no relationship UI renders anywhere (the rows
   // under task titles, the card chip, this panel's Related tasks section).
   readonly isRelatedTasksEnabled = computed(
@@ -305,13 +304,13 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
     const request = this._relatedTasksSection.request();
     if (request?.taskId === task.id && this._relatedTasksSection.consume(task.id)) {
       this._handledSectionRequest = request;
-      this.isRelatedTasksSectionExpanded.set(true);
       const sectionItem = this.relatedTasksPanelElRef();
       if (!sectionItem) {
         devError('this.relatedTasksPanelElRef not ready');
         this._focusFirst();
         return true;
       }
+      sectionItem.expanded.set(true);
       // Focus scrolls the section into view and routes keyboard input through
       // the panel's item navigation; the 250ms delay lets the expansion render.
       this._scheduleTaskGuardedFocus(250, () => {

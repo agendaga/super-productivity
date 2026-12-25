@@ -485,10 +485,9 @@
   }
   @if (isRelatedTasksEnabled() && !task().parentId) {
     <task-detail-item
+      class="related-tasks-item"
       (collapseParent)="collapseParent()"
       (keyPress)="onItemKeyPress($event)"
-      [expanded]="isRelatedTasksSectionExpanded()"
-      (expandedChange)="isRelatedTasksSectionExpanded.set($event)"
       [type]="'panel'"
       #relatedTasksPanelElRef
     >
@@ -497,7 +496,9 @@
         <span>{{ T.F.TASK.ADDITIONAL_INFO.RELATED_TASKS | translate }}</span>
       </ng-container>
       <ng-container panel-content>
-        <task-related-tasks-panel [task]="task()"></task-related-tasks-panel>
+        @if (relatedTasksPanelElRef.expanded()) {
+          <task-related-tasks-panel [task]="task()"></task-related-tasks-panel>
+        }
       </ng-container>
     </task-detail-item>
   }
