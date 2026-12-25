@@ -489,6 +489,7 @@
       (collapseParent)="collapseParent()"
       (keyPress)="onItemKeyPress($event)"
       [type]="'panel'"
+      [taskId]="task().id"
       #relatedTasksPanelElRef
     >
       <ng-container panel-header>
