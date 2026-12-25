@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal, WritableSignal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { MatTooltip } from '@angular/material/tooltip';
-import { TranslateModule } from '@ngx-translate/core';
+import { provideTranslateService } from '@ngx-translate/core';
 import { createMockTask } from '../../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { Project } from '../../project/project.model';
 import { RelatedTasksSectionService } from '../related-tasks-section.service';
@@ -28,8 +28,9 @@ describe('TaskRelatedTasksComponent', () => {
     };
 
     await TestBed.configureTestingModule({
-      imports: [TaskRelatedTasksComponent, TranslateModule.forRoot()],
+      imports: [TaskRelatedTasksComponent],
       providers: [
+        provideTranslateService(),
         { provide: TaskRelationshipDisplayService, useValue: relationshipDisplay },
         { provide: RelatedTasksSectionService, useValue: { openFor } },
       ],

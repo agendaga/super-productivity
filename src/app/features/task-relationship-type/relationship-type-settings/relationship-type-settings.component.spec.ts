@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { Store } from '@ngrx/store';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { provideTranslateService, TranslateService } from '@ngx-translate/core';
 import { of } from 'rxjs';
 import { RelationshipTypeSettingsComponent } from './relationship-type-settings.component';
 import { TaskArchiveService } from '../../archive/task-archive.service';
@@ -72,12 +72,9 @@ const setup = async (
   );
 
   await TestBed.configureTestingModule({
-    imports: [
-      RelationshipTypeSettingsComponent,
-      NoopAnimationsModule,
-      TranslateModule.forRoot(),
-    ],
+    imports: [RelationshipTypeSettingsComponent, NoopAnimationsModule],
     providers: [
+      provideTranslateService(),
       {
         provide: Store,
         useValue: {

@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { TranslateModule } from '@ngx-translate/core';
+import { provideTranslateService } from '@ngx-translate/core';
 import { DialogTaskRelationshipTypeComponent } from './dialog-task-relationship-type.component';
 import { TaskRelationshipType } from '../task-relationship-type.model';
 import { T } from '../../../t.const';
@@ -26,12 +26,9 @@ const setup = async (
 }> => {
   const close = jasmine.createSpy('close');
   await TestBed.configureTestingModule({
-    imports: [
-      DialogTaskRelationshipTypeComponent,
-      NoopAnimationsModule,
-      TranslateModule.forRoot(),
-    ],
+    imports: [DialogTaskRelationshipTypeComponent, NoopAnimationsModule],
     providers: [
+      provideTranslateService(),
       {
         provide: MAT_DIALOG_DATA,
         useValue: {
