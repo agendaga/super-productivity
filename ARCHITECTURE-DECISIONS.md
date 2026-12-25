@@ -750,7 +750,10 @@ never writes blocker records: every change goes through the plugin's UI.
 
 - The gate depends on plugin-owned data: a blocker added by a second device
   lands via the plugin's synced ops, and a write still inside the plugin's
-  rate-limit window is not yet visible to the gate (one-tick staleness).
+  persistence window is not yet visible to the gate. The plugin's writes are
+  rate-limited and coalesced (`MIN_PLUGIN_PERSIST_INTERVAL_MS`, 1,000 ms), so
+  a just-written record can lag up to that interval before it commits; reads
+  always reflect the last committed state, never the plugin's pending one.
 - Core shows no blocker management UI; the plugin's own context-menu entry and
   detail block own that surface. If the plugin is removed upstream, the gate
   goes with it.
