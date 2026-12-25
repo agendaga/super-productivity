@@ -104,11 +104,18 @@ describe('TaskBulkActionService', () => {
     store = {
       dispatch: jasmine.createSpy('dispatch'),
       selectSignal: jasmine.createSpy('selectSignal').and.returnValue(entities),
-      select: jasmine
-        .createSpy('select')
-        .and.callFake((_sel: unknown, props: { id: string }) =>
-          of({ ...entities()[props.id], subTasks: [] }),
-        ),
+      select: jasmine.createSpy('select').and.callFake(
+        (
+          _sel: unknown,
+          props?: { id: string },
+          // The completion gate selects whole state slices (plugin metadata,
+          // plugin user data, task state); this mock only models by-id reads,
+          // so a slice-less read behaves like empty state.
+        ) =>
+          props?.id === undefined
+            ? of(undefined)
+            : of({ ...entities()[props.id], subTasks: [] }),
+      ),
     };
     matDialog = {
       open: jasmine
