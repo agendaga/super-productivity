@@ -12,6 +12,7 @@ import {
   MAX_TASK_ID_LENGTH,
   buildOpenTaskUrl,
   isOpenTaskUrl,
+  normalizeOpenTaskId,
 } from '../../../../electron/shared-with-frontend/open-task-url';
 import {
   TASK_DEPENDENCIES_ENTITY_ID_PREFIX,
@@ -21,6 +22,17 @@ import { MAX_PLUGIN_PERSISTENCE_KEY_LENGTH } from '../../plugins/util/plugin-per
 
 /** The lowest possible Nano ID: every character is the alphabet's first one. */
 const LOWEST_NANO_ID = '-'.repeat(21);
+
+/**
+ * The task id the copied link ACTUALLY opens on the desktop, decoded and
+ * normalized exactly as the protocol handler and the renderer's IPC payload
+ * check do (`new URL(...).searchParams.get('id')` percent-decodes, then
+ * `normalizeOpenTaskId` trims). `isOpenTaskUrl` alone accepts ids the guard
+ * then normalizes into a DIFFERENT task, so the round-trip assertion must
+ * compare this target with the generated id itself.
+ */
+const openTaskTargetFor = (id: string): string | null =>
+  normalizeOpenTaskId(new URL(buildOpenTaskUrl(id)).searchParams.get('id'));
 
 describe('getCanonicalTaskRelationship', () => {
   it('stores the source reading when the source ID sorts first', () => {
@@ -290,10 +302,13 @@ describe('createRelatedTaskId', () => {
     // normalizeOpenTaskId in the protocol handler and the renderer's IPC
     // parser) silently drops ids longer than 200 chars: the copied link
     // reports success but opening does nothing. Every generated ID must
-    // therefore survive buildOpenTaskUrl → isOpenTaskUrl.
+    // therefore survive buildOpenTaskUrl → isOpenTaskUrl — and the guard's
+    // actual normalization must return the generated id itself, not a
+    // trimmed variant of it.
     const assertOpens = (id: string): void => {
       expect(id.length).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
       expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+      expect(openTaskTargetFor(id)).toBe(id);
     };
 
     // 200 random sources, as ordinary create-and-link usage produces.
@@ -345,6 +360,7 @@ describe('createRelatedTaskId', () => {
         expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
         expect(id.length).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
         expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+        expect(openTaskTargetFor(id)).toBe(id);
         expect(id < sourceId).toBeTrue();
         expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(
           id,
@@ -378,6 +394,7 @@ describe('createRelatedTaskId', () => {
     expect(id).toBe('ticket' + '-'.repeat(12));
     expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
     expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+    expect(openTaskTargetFor(id)).toBe(id);
     expect(id < 'ticket-📌').toBeTrue();
   });
 
@@ -395,6 +412,11 @@ describe('createRelatedTaskId', () => {
     for (const id of ids) {
       expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
       expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+      // The copied link must open THIS task: the IPC target after
+      // normalization has to equal the generated ID exactly, not merely be
+      // accepted (a trimmed or otherwise transformed id could open a
+      // different, unrelated task).
+      expect(openTaskTargetFor(id)).toBe(id);
       expect(id < malformedSource).toBeTrue();
     }
   });
@@ -429,7 +451,84 @@ describe('createRelatedTaskId', () => {
       expect(id.length).toBe(MAX_RELATED_TASK_ID_LENGTH);
       expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
       expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+      expect(openTaskTargetFor(id)).toBe(id);
       expect(id < sourceId).toBeTrue();
     }
+  });
+
+  describe('open-safety under the actual IPC normalization (normalizeOpenTaskId)', () => {
+    const assertOpensToItself = (id: string): void => {
+      expect(openTaskTargetFor(id)).toBe(id);
+    };
+
+    it('forces the cut to position 0 for a leading NBSP so the ID opens to itself', () => {
+      // The reproduced defect: a cut past position 0 keeps `source[0]`, so a
+      // source beginning with '\u00A0' (reachable via the plugin host's
+      // PluginCreateTaskData.id) produced an ID that still began with it —
+      // normalizeOpenTaskId then trimmed it away and the copied link opened a
+      // DIFFERENT task (the trimmed target) or nothing, although
+      // isOpenTaskUrl accepted the URL. Only the position-0 cut — which
+      // replaces the whitespace with a Nano-alphabet character, every one of
+      // which sorts below '\u00A0' — is open-safe.
+      const sourceId = '\u00A0z';
+      const ids = Array.from({ length: 30 }, () => createRelatedTaskId(sourceId, []));
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) {
+        expect(id.startsWith('\u00A0')).toBeFalse();
+        expect(id < sourceId).toBeTrue();
+        expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(
+          id,
+        );
+        assertOpensToItself(id);
+      }
+    });
+
+    it('forces the cut to position 0 for leading U+FEFF and U+3000 too', () => {
+      // Both are trimmed by normalizeOpenTaskId (BOM and U+3000 are in the
+      // trim's WhiteSpace set) and both sit above the whole Nano alphabet in
+      // code-unit order, so as with '\u00A0' the position-0 cut is the only
+      // open-safe one — and it always has an alphabet character below.
+      for (const lead of ['\uFEFF', '\u3000']) {
+        const sourceId = `${lead}z`;
+        const ids = Array.from({ length: 30 }, () => createRelatedTaskId(sourceId, []));
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const id of ids) {
+          expect(id.startsWith(lead)).toBeFalse();
+          expect(id < sourceId).toBeTrue();
+          assertOpensToItself(id);
+        }
+      }
+    });
+
+    it('throws, naming the open-safety reason, for a leading ASCII space', () => {
+      // No Nano-alphabet character sorts below 0x20 (the alphabet's minimum
+      // is '-' at 0x2D), so the one open-safe cut (position 0) has nothing
+      // lower to replace the space with, while every prefix-keeping cut
+      // produces an ID the desktop guard trims into a different task: the id
+      // cannot be beaten below while staying open-safe.
+      expect(() => createRelatedTaskId(' z-source', [])).toThrowError(
+        /cannot be beaten below while staying open-safe/,
+      );
+    });
+
+    it('throws, naming the open-safety reason, for a leading tab', () => {
+      expect(() => createRelatedTaskId('\tz', [])).toThrowError(
+        /cannot be beaten below while staying open-safe/,
+      );
+    });
+
+    it('names the open-safety reason when a whitespace-leading source is also otherwise minimal', () => {
+      // Every other position holds the alphabet's lowest character, which on
+      // its own would read as the generic "no lower task ID within the limit"
+      // case; the whitespace lead is the more specific cause and must name
+      // itself instead of being shadowed by the length-limited message.
+      const sourceId = ` ${'-'.repeat(20)}`;
+      expect(() => createRelatedTaskId(sourceId, [])).toThrowError(
+        /cannot be beaten below while staying open-safe/,
+      );
+      expect(() => createRelatedTaskId(sourceId, [])).not.toThrowError(
+        /no lower task ID within/,
+      );
+    });
   });
 });
