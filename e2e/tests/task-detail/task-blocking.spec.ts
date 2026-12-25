@@ -1,13 +1,23 @@
 import { expect, test } from '../../fixtures/test.fixture';
 import type { Locator, Page } from '@playwright/test';
-import { enableRelatedTasks } from '../../utils/app-features';
+import {
+  enablePluginWithVerification,
+  waitForPluginAssets,
+  waitForPluginManagementInit,
+} from '../../helpers/plugin-test.helpers';
+import { flushPendingWrites } from '../../utils/waits';
 
 /**
- * Blocking is built in. Completing a task another
- * open task blocks asks first, and the user may override. Switching the rule off
- * hides the kind from the picker and skips the prompt, while links that already
- * exist stay readable.
+ * Blocking is owned by the bundled Task Dependencies plugin, core only reads
+ * its synced `deps:<taskId>` records: completing a task with an open blocker
+ * asks first, and the user may override. The spec seeds a blocker the same way
+ * the plugin writes it — through the plugin's own `persistDataSynced` API — so
+ * the whole persistence path the gate reads is exercised.
  */
+
+const PLUGIN_NAME = 'Task Dependencies & Gantt (experimental)';
+const PLUGIN_VIEW_URL = '/#/plugins/task-dependencies/index';
+const PLUGIN_IFRAME = 'plugin-index iframe';
 
 const taskByTitle = (page: Page, title: string): Locator =>
   page.locator('task').filter({
@@ -37,86 +47,90 @@ const isTaskDone = (page: Page, title: string): Promise<boolean> =>
     return task.isDone === true;
   }, title);
 
-const openTaskPanel = async (page: Page, title: string): Promise<void> => {
-  const panel = page.locator('task-detail-panel');
-  const taskTitle = panel.locator('.task-title-wrapper task-title');
-  if (!(await taskTitle.isVisible()) || !(await taskTitle.innerText()).includes(title)) {
-    const task = taskByTitle(page, title);
-    await expect(async () => {
-      await task.hover();
-      await task
-        .getByRole('button', { name: 'Show/hide task panel' })
-        .click({ timeout: 2000 });
-    }).toPass({ timeout: 15000 });
+const readTaskId = async (page: Page, title: string): Promise<string> =>
+  page.evaluate((taskTitle) => {
+    type TaskLike = { id: string; title?: string };
+    type State = { tasks?: { entities?: Record<string, TaskLike | undefined> } };
+    const store = (
+      window as unknown as {
+        __e2eTestHelpers?: {
+          store?: {
+            subscribe: (next: (state: State) => void) => { unsubscribe: () => void };
+          };
+        };
+      }
+    ).__e2eTestHelpers?.store;
+    if (!store) throw new Error('__e2eTestHelpers.store missing');
+    let state: State | undefined;
+    store.subscribe((value) => (state = value)).unsubscribe();
+    const task = Object.values(state?.tasks?.entities ?? {}).find((candidate) =>
+      candidate?.title?.includes(taskTitle),
+    );
+    if (!task) throw new Error('Expected task missing from store: ' + taskTitle);
+    return task.id;
+  }, title);
+
+const enableTaskDependenciesPlugin = async (page: Page): Promise<void> => {
+  if (!(await waitForPluginAssets(page))) {
+    throw new Error('Plugin assets not available — run `npm run prebuild`');
   }
-  const header = panel
-    .locator('mat-expansion-panel-header')
-    .filter({ hasText: 'Related tasks' });
-  await header.waitFor({ state: 'visible' });
-  if ((await header.getAttribute('aria-expanded')) !== 'true') {
-    await header.click();
+  if (!(await waitForPluginManagementInit(page))) {
+    throw new Error('Plugin management failed to initialize');
+  }
+  if (!(await enablePluginWithVerification(page, PLUGIN_NAME, 15000))) {
+    throw new Error(`Failed to enable ${PLUGIN_NAME}`);
   }
 };
 
-const linkBlockedBy = async (
+/** Writes one `deps:<taskId>` record through the plugin's own synced API. */
+const persistBlocker = async (
   page: Page,
-  blockedTitle: string,
-  blockerTitle: string,
+  blockedTaskId: string,
+  blockerTaskId: string,
 ): Promise<void> => {
-  await openTaskPanel(page, blockedTitle);
-  const panel = page.locator('task-related-tasks-panel');
-  // Read from this task: "blocked by" is the inverse reading of the built-in.
-  await panel.locator('.related-tasks-panel__type-select').selectOption('blocked by');
-  await panel.locator('select-task input').fill(blockerTitle);
-  await page.getByRole('option', { name: blockerTitle }).click();
-  await expect(
-    panel.locator('.related-tasks-panel__item').filter({ hasText: blockerTitle }),
-  ).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.goto(PLUGIN_VIEW_URL);
+  const iframe = page.locator(PLUGIN_IFRAME);
+  await iframe.waitFor({ state: 'visible', timeout: 15000 });
+  const frame = page.frameLocator(PLUGIN_IFRAME);
+  await frame.locator('body').waitFor({ state: 'visible', timeout: 15000 });
+  await frame.locator('body').evaluate(
+    async (_el, { blocked, blocker }: { blocked: string; blocker: string }) => {
+      const api = (
+        window as unknown as {
+          PluginAPI: {
+            persistDataSynced: (data: string, key?: string) => Promise<void>;
+          };
+        }
+      ).PluginAPI;
+      await api.persistDataSynced(
+        JSON.stringify({ v: 1, blockedBy: [blocker] }),
+        `deps:${blocked}`,
+      );
+    },
+    { blocked: blockedTaskId, blocker: blockerTaskId },
+  );
+  // The persistence layer rate-limits commits; give the write time to land in
+  // the store and the op-log before completing anything.
+  await page.waitForTimeout(1500);
+  await flushPendingWrites(page);
 };
 
-const openBlockingSetting = async (page: Page): Promise<void> => {
-  await page.goto('/#/config');
-  await page.waitForLoadState('networkidle');
-  await page
-    .locator('.settings-search input')
-    .fill('Ask before completing blocked tasks');
-  const results = page.locator('.mat-mdc-autocomplete-panel');
-  await expect(results).toBeVisible();
-  await results
-    .locator('mat-option')
-    .filter({ hasText: 'Ask before completing blocked tasks' })
-    .first()
-    .click();
-  await expect(page.locator('.blocked-by-toggle')).toBeVisible({ timeout: 5000 });
-};
-
-test.describe('Task blocking', () => {
+test.describe('Task blocking (via the Task Dependencies plugin)', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC' });
-
-  test('the prompt starts off when only Related tasks is enabled', async ({
-    page,
-    workViewPage,
-  }) => {
-    await workViewPage.waitForTaskList();
-    await enableRelatedTasks(page);
-    await openBlockingSetting(page);
-    await expect(
-      page.locator('.blocked-by-toggle button[role="switch"]'),
-    ).toHaveAttribute('aria-checked', 'false');
-  });
 
   test('asks before completing a blocked task and allows an override', async ({
     page,
     workViewPage,
   }) => {
     await workViewPage.waitForTaskList();
-    await enableRelatedTasks(page, { blocking: true });
+    await enableTaskDependenciesPlugin(page);
     await workViewPage.addTask('The blocker');
     await workViewPage.addTask('The blocked task');
     await expect(taskByTitle(page, 'The blocked task')).toBeVisible();
 
-    await linkBlockedBy(page, 'The blocked task', 'The blocker');
+    const blockerId = await readTaskId(page, 'The blocker');
+    const blockedId = await readTaskId(page, 'The blocked task');
+    await persistBlocker(page, blockedId, blockerId);
 
     // Cancel keeps the task open.
     await taskByTitle(page, 'The blocked task').locator('done-toggle').first().click();
@@ -141,46 +155,45 @@ test.describe('Task blocking', () => {
       .toBe(true);
   });
 
-  test('turning blocking off hides the kind and skips the prompt, keeping links', async ({
+  test('completes a task without prompting once its blocker records are gone', async ({
     page,
     workViewPage,
   }) => {
     await workViewPage.waitForTaskList();
-    await enableRelatedTasks(page, { blocking: true });
+    await enableTaskDependenciesPlugin(page);
     await workViewPage.addTask('Off blocker');
     await workViewPage.addTask('Off blocked task');
     await expect(taskByTitle(page, 'Off blocked task')).toBeVisible();
 
-    await linkBlockedBy(page, 'Off blocked task', 'Off blocker');
+    const blockerId = await readTaskId(page, 'Off blocker');
+    const blockedId = await readTaskId(page, 'Off blocked task');
+    await persistBlocker(page, blockedId, blockerId);
 
-    await openBlockingSetting(page);
-    // Material renders the switch as a button with role="switch", not an input.
-    const toggle = page.locator('.blocked-by-toggle button[role="switch"]');
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    // The plugin clears a record by writing an empty list (there is no delete
+    // for synced keys), which the gate reads as "nothing blocks this task".
+    await page.goto(PLUGIN_VIEW_URL);
+    const iframe = page.locator(PLUGIN_IFRAME);
+    await iframe.waitFor({ state: 'visible', timeout: 15000 });
+    const frame = page.frameLocator(PLUGIN_IFRAME);
+    await frame.locator('body').evaluate(async (_el, blockedTaskId: string) => {
+      const api = (
+        window as unknown as {
+          PluginAPI: {
+            persistDataSynced: (data: string, key?: string) => Promise<void>;
+          };
+        }
+      ).PluginAPI;
+      await api.persistDataSynced(
+        JSON.stringify({ v: 1, blockedBy: [] }),
+        `deps:${blockedTaskId}`,
+      );
+    }, blockedId);
+    await page.waitForTimeout(1500);
+    await flushPendingWrites(page);
 
     await page.goto('/#/tag/TODAY/tasks');
     await page.waitForLoadState('networkidle');
 
-    // The existing link is still readable, but the picker no longer offers the
-    // built-in kind: other options remain.
-    await openTaskPanel(page, 'Off blocked task');
-    const panel = page.locator('task-related-tasks-panel');
-    await expect(
-      panel.locator('.related-tasks-panel__item').filter({ hasText: 'Off blocker' }),
-    ).toBeVisible();
-    const optionValues = await panel
-      .locator('.related-tasks-panel__type-select option')
-      .evaluateAll((options) =>
-        options.map((option) => (option as HTMLOptionElement).value),
-      );
-    expect(optionValues).not.toContain('blocks');
-    expect(optionValues).not.toContain('blocked by');
-    expect(optionValues).toContain('related to');
-    await page.keyboard.press('Escape');
-
-    // Completion no longer asks.
     await taskByTitle(page, 'Off blocked task').locator('done-toggle').first().click();
     await expect(page.locator('dialog-blocked-task')).toHaveCount(0);
     await expect

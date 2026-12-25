@@ -14,11 +14,8 @@ import type { Page } from '@playwright/test';
  * Uses the `window.__e2eTestHelpers.store` hook (dev/test builds); the op-log
  * captures and syncs it exactly like a Settings toggle.
  */
-export const enableRelatedTasks = async (
-  page: Page,
-  { blocking = false } = {},
-): Promise<void> => {
-  await page.evaluate((enableBlocking) => {
+export const enableRelatedTasks = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
     type StoreLike = { dispatch: (action: unknown) => void };
     const store = (window as unknown as { __e2eTestHelpers?: { store?: StoreLike } })
       .__e2eTestHelpers?.store;
@@ -30,7 +27,6 @@ export const enableRelatedTasks = async (
       sectionKey: 'appFeatures',
       sectionCfg: {
         isRelatedTasksEnabled: true,
-        ...(enableBlocking ? { isBlockedByRelationshipsEnabled: true } : {}),
       },
       isSkipSnack: true,
       meta: {
@@ -40,5 +36,5 @@ export const enableRelatedTasks = async (
         opType: 'UPD',
       },
     });
-  }, blocking);
+  });
 };
