@@ -4460,18 +4460,18 @@ describe('taskSharedCrudMetaReducer', () => {
     describe('updateTask', () => {
       it('stores a relationship on the source task only', () => {
         const result = setRelationships(withTasks([{ id: 'a' }, { id: 'b' }]), 'a', [
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
         expect(relationshipsOf(result, 'b')).toBeUndefined();
       });
 
       it('removes a relationship that is missing from the new list', () => {
         const state = withTasks([
-          { id: 'a', relationships: [{ targetTaskId: 'b', type: 'blocks' }] },
+          { id: 'a', relationships: [{ targetTaskId: 'b', type: 'causes' }] },
           { id: 'b' },
         ]);
 
@@ -4480,12 +4480,12 @@ describe('taskSharedCrudMetaReducer', () => {
 
       it('keeps several relationships of different types to the same task', () => {
         const result = setRelationships(withTasks([{ id: 'a' }, { id: 'b' }]), 'a', [
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
           { targetTaskId: 'b', type: 'related to' },
         ]);
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
           { targetTaskId: 'b', type: 'related to' },
         ]);
       });
@@ -4493,15 +4493,15 @@ describe('taskSharedCrudMetaReducer', () => {
       it('allows the reverse of a different-typed relationship stored on the target', () => {
         const state = withTasks([
           { id: 'a' },
-          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'blocks' }] },
+          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'causes' }] },
         ]);
 
         const result = setRelationships(state, 'a', [
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
       });
 
@@ -4523,15 +4523,15 @@ describe('taskSharedCrudMetaReducer', () => {
 
         expect(
           relationshipsOf(
-            setRelationships(state, 'a', [{ targetTaskId: 'z', type: 'blocks' }]),
+            setRelationships(state, 'a', [{ targetTaskId: 'z', type: 'causes' }]),
             'a',
           ),
-        ).toEqual([{ targetTaskId: 'z', type: 'blocks' }]);
+        ).toEqual([{ targetTaskId: 'z', type: 'causes' }]);
       });
 
       it('keeps relationship creation stable on either side of subtask conversion', () => {
         const state = withTasks([{ id: 'a' }, { id: 'b' }, { id: 'p' }]);
-        const relationship = [{ targetTaskId: 'b', type: 'blocks' }] as const;
+        const relationship = [{ targetTaskId: 'b', type: 'causes' }] as const;
         const convert = TaskSharedActions.convertToSubTask({
           taskId: 'b',
           targetParentId: 'p',
@@ -4560,15 +4560,15 @@ describe('taskSharedCrudMetaReducer', () => {
       it('keeps canonical updates independent of mirrored records on the target', () => {
         const state = withTasks([
           { id: 'a' },
-          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'blocked by' }] },
+          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'caused by' }] },
         ]);
 
         const result = setRelationships(state, 'a', [
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
       });
 
@@ -4589,12 +4589,12 @@ describe('taskSharedCrudMetaReducer', () => {
 
       it('keeps only one of two identical entries in the same update', () => {
         const result = setRelationships(withTasks([{ id: 'a' }, { id: 'b' }]), 'a', [
-          { targetTaskId: 'b', type: 'blocks' },
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
       });
 
@@ -4610,7 +4610,7 @@ describe('taskSharedCrudMetaReducer', () => {
 
       it('leaves relationships untouched when the update does not change them', () => {
         const state = withTasks([
-          { id: 'a', relationships: [{ targetTaskId: 'b', type: 'blocks' }] },
+          { id: 'a', relationships: [{ targetTaskId: 'b', type: 'causes' }] },
           { id: 'b' },
         ]);
 
@@ -4622,7 +4622,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
       });
     });
@@ -4652,11 +4652,11 @@ describe('taskSharedCrudMetaReducer', () => {
 
         const result = metaReducer(
           state,
-          addWith('0-new', [{ targetTaskId: 'a', type: 'blocked by' }]),
+          addWith('0-new', [{ targetTaskId: 'a', type: 'caused by' }]),
         ) as RootState;
 
         expect(relationshipsOf(result, '0-new')).toEqual([
-          { targetTaskId: 'a', type: 'blocked by' },
+          { targetTaskId: 'a', type: 'caused by' },
         ]);
         expect(relationshipsOf(result, 'a')).toBeUndefined();
       });
@@ -4664,7 +4664,7 @@ describe('taskSharedCrudMetaReducer', () => {
       it('rejects a new task linked to itself', () => {
         const result = metaReducer(
           withTasks([{ id: 'a' }]),
-          addWith('new', [{ targetTaskId: 'new', type: 'blocks' }]),
+          addWith('new', [{ targetTaskId: 'new', type: 'causes' }]),
         ) as RootState;
 
         expect(relationshipsOf(result, 'new')).toEqual([]);
@@ -4675,11 +4675,11 @@ describe('taskSharedCrudMetaReducer', () => {
 
         const result = metaReducer(
           state,
-          addWith('a-new', [{ targetTaskId: 'z', type: 'blocks' }], 'p'),
+          addWith('a-new', [{ targetTaskId: 'z', type: 'causes' }], 'p'),
         ) as RootState;
 
         expect(relationshipsOf(result, 'a-new')).toEqual([
-          { targetTaskId: 'z', type: 'blocks' },
+          { targetTaskId: 'z', type: 'causes' },
         ]);
       });
 
@@ -4693,7 +4693,7 @@ describe('taskSharedCrudMetaReducer', () => {
               id: '0-new',
               projectId: 'project1',
               tagIds: [],
-              relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+              relationships: [{ targetTaskId: 'a', type: 'caused by' }],
             }),
             workContextId: 'project1',
             workContextType: WorkContextType.PROJECT,
@@ -4706,7 +4706,7 @@ describe('taskSharedCrudMetaReducer', () => {
           '0-new',
         );
         expect(relationshipsOf(result, '0-new')).toEqual([
-          { targetTaskId: 'a', type: 'blocked by' },
+          { targetTaskId: 'a', type: 'caused by' },
         ]);
         expect(relationshipsOf(result, 'a')).toBeUndefined();
       });
@@ -4718,7 +4718,7 @@ describe('taskSharedCrudMetaReducer', () => {
           {
             id: 'a',
             relationships: [
-              { targetTaskId: 'b', type: 'blocks' },
+              { targetTaskId: 'b', type: 'causes' },
               { targetTaskId: 'c', type: 'related to' },
             ],
           },
@@ -4734,7 +4734,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
           { targetTaskId: 'c', type: 'related to' },
         ]);
         expect(
@@ -4748,7 +4748,7 @@ describe('taskSharedCrudMetaReducer', () => {
         const state = withTasks([
           { id: 'p', subTaskIds: ['c'] },
           { id: 'c', parentId: 'p' },
-          { id: 'a', relationships: [{ targetTaskId: 'c', type: 'blocks' }] },
+          { id: 'a', relationships: [{ targetTaskId: 'c', type: 'causes' }] },
         ]);
 
         const result = metaReducer(
@@ -4762,7 +4762,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'c', type: 'blocks' },
+          { targetTaskId: 'c', type: 'causes' },
         ]);
       });
 
@@ -4771,9 +4771,9 @@ describe('taskSharedCrudMetaReducer', () => {
           {
             id: 'a',
             relationships: [
-              { targetTaskId: 'b', type: 'blocks' },
+              { targetTaskId: 'b', type: 'causes' },
               { targetTaskId: 'c', type: 'causes' },
-              { targetTaskId: 'd', type: 'blocks' },
+              { targetTaskId: 'd', type: 'causes' },
             ],
           },
           { id: 'b' },
@@ -4787,9 +4787,9 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(result, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
           { targetTaskId: 'c', type: 'causes' },
-          { targetTaskId: 'd', type: 'blocks' },
+          { targetTaskId: 'd', type: 'causes' },
         ]);
       });
 
@@ -4802,7 +4802,7 @@ describe('taskSharedCrudMetaReducer', () => {
               { targetTaskId: 'c', type: 'related to' },
             ],
           },
-          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'blocks' }] },
+          { id: 'b', relationships: [{ targetTaskId: 'a', type: 'causes' }] },
           { id: 'c' },
         ]);
         const deletedTaskSnapshot = state[TASK_FEATURE_NAME].entities['b'] as Task;
@@ -4829,7 +4829,7 @@ describe('taskSharedCrudMetaReducer', () => {
           }),
         ) as RootState;
         expect(relationshipsOf(restored, 'b')).toEqual([
-          { targetTaskId: 'a', type: 'blocks' },
+          { targetTaskId: 'a', type: 'causes' },
         ]);
       });
 
@@ -4837,7 +4837,7 @@ describe('taskSharedCrudMetaReducer', () => {
         const target = createMockTask({ id: 'b' });
         const source = createMockTask({
           id: 'a',
-          relationships: [{ targetTaskId: 'b', type: 'blocks' }],
+          relationships: [{ targetTaskId: 'b', type: 'causes' }],
         });
         const state = withTasks([source, target]);
 
@@ -4849,7 +4849,7 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(deleted, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
         expect(
           selectRelatedTasks.projector(deleted[TASK_FEATURE_NAME], { taskId: 'a' }),
@@ -4865,18 +4865,18 @@ describe('taskSharedCrudMetaReducer', () => {
         ) as RootState;
 
         expect(relationshipsOf(restored, 'a')).toEqual([
-          { targetTaskId: 'b', type: 'blocks' },
+          { targetTaskId: 'b', type: 'causes' },
         ]);
         expect(
           selectRelatedTasks
             .projector(restored[TASK_FEATURE_NAME], { taskId: 'a' })
             .map(({ task: linkedTask, type }) => [linkedTask.id, type]),
-        ).toEqual([['b', 'blocks']]);
+        ).toEqual([['b', 'causes']]);
       });
 
       it('leaves other tasks untouched when nothing points at the deleted task', () => {
         const state = withTasks([
-          { id: 'a', relationships: [{ targetTaskId: 'c', type: 'blocks' }] },
+          { id: 'a', relationships: [{ targetTaskId: 'c', type: 'causes' }] },
           { id: 'b' },
           { id: 'c' },
         ]);
@@ -4904,7 +4904,7 @@ describe('taskSharedCrudMetaReducer', () => {
           {
             id: 'a',
             relationships: [
-              { targetTaskId: 'c', type: 'blocks' },
+              { targetTaskId: 'c', type: 'causes' },
               { targetTaskId: 'p', type: 'causes' },
             ],
           },
@@ -4921,11 +4921,11 @@ describe('taskSharedCrudMetaReducer', () => {
 
         expect(replayed).toEqual(first);
         expect(relationshipsOf(first, 'a')).toEqual([
-          { targetTaskId: 'c', type: 'blocks' },
+          { targetTaskId: 'c', type: 'causes' },
           { targetTaskId: 'p', type: 'causes' },
         ]);
         expect(relationshipsOf(state, 'a')).toEqual([
-          { targetTaskId: 'c', type: 'blocks' },
+          { targetTaskId: 'c', type: 'causes' },
           { targetTaskId: 'p', type: 'causes' },
         ]);
       });

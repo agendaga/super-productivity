@@ -8,10 +8,13 @@ import { TaskSharedActions } from '../../../root-store/meta/task-shared.actions'
 import { setCurrentTask, toggleStart, unsetCurrentTask } from './task.actions';
 import { selectTaskFeatureState } from './task.selectors';
 import {
-  selectAppFeaturesConfig,
   selectConfigFeatureState,
   selectTasksConfig,
 } from '../../config/store/global-config.reducer';
+import { PluginUserData } from '../../../plugins/plugin-persistence.model';
+import { selectPluginMetadataFeatureState } from '../../../plugins/store/plugin-metadata.reducer';
+import { selectPluginUserDataFeatureState } from '../../../plugins/store/plugin-user-data.reducer';
+import { TASK_DEPENDENCIES_PLUGIN_ID } from '../../../plugins/util/task-dependencies-data.util';
 import { DEFAULT_TASK, Task, TaskState } from '../task.model';
 import { WorkContextService } from '../../work-context/work-context.service';
 import { LOCAL_ACTIONS } from '../../../util/local-actions.token';
@@ -40,6 +43,12 @@ describe('TaskInternalEffects', () => {
     projectId: 'project-1',
     created: Date.now(),
     ...partial,
+  });
+
+  /** One plugin record as the Task Dependencies plugin stores it. */
+  const depsEntry = (taskId: string, blockedBy: readonly string[]): PluginUserData => ({
+    id: `${TASK_DEPENDENCIES_PLUGIN_ID}:deps:${taskId}`,
+    data: JSON.stringify({ v: 1, blockedBy: [...blockedBy] }),
   });
 
   const createTaskState = (
@@ -114,8 +123,12 @@ describe('TaskInternalEffects', () => {
             },
             { selector: selectTaskFeatureState, value: createTaskState([]) },
             {
-              selector: selectAppFeaturesConfig,
-              value: DEFAULT_GLOBAL_CONFIG.appFeatures,
+              selector: selectPluginUserDataFeatureState,
+              value: [],
+            },
+            {
+              selector: selectPluginMetadataFeatureState,
+              value: [{ id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: false }],
             },
             { selector: selectConfigFeatureState, value: createConfigState() },
             { selector: selectTodayTaskIds, value: [] },
@@ -392,12 +405,6 @@ describe('TaskInternalEffects', () => {
       const parentTask = createTask('parent', {
         subTaskIds: ['sub1', 'sub2'],
         isDone: false,
-        relationships: [
-          {
-            targetTaskId: 'blocker',
-            type: 'blocked by',
-          },
-        ],
       });
       const subTask1 = createTask('sub1', { parentId: 'parent', isDone: true });
       const subTask2 = createTask('sub2', { parentId: 'parent', isDone: true });
@@ -413,11 +420,12 @@ describe('TaskInternalEffects', () => {
         selectTaskFeatureState,
         createTaskState([parentTask, subTask1, subTask2, blocker]),
       );
-      store.overrideSelector(selectAppFeaturesConfig, {
-        ...DEFAULT_GLOBAL_CONFIG.appFeatures,
-        isRelatedTasksEnabled: true,
-        isBlockedByRelationshipsEnabled: true,
-      });
+      store.overrideSelector(selectPluginUserDataFeatureState, [
+        depsEntry(parentTask.id, ['blocker']),
+      ]);
+      store.overrideSelector(selectPluginMetadataFeatureState, [
+        { id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true },
+      ]);
       store.refreshState();
 
       let emitted = false;

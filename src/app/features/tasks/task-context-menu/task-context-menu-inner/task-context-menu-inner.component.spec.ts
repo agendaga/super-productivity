@@ -22,7 +22,10 @@ import {
   selectTaskByIdWithSubTaskData,
   selectTaskFeatureState,
 } from '../../store/task.selectors';
-import { selectAppFeaturesConfig } from '../../../config/store/global-config.reducer';
+import { PluginUserData } from '../../../../plugins/plugin-persistence.model';
+import { selectPluginMetadataFeatureState } from '../../../../plugins/store/plugin-metadata.reducer';
+import { selectPluginUserDataFeatureState } from '../../../../plugins/store/plugin-user-data.reducer';
+import { TASK_DEPENDENCIES_PLUGIN_ID } from '../../../../plugins/util/task-dependencies-data.util';
 import { TaskSharedActions } from '../../../../root-store/meta/task-shared.actions';
 import { DateService } from '../../../../core/date/date.service';
 import { getDbDateStr } from '../../../../util/get-db-date-str';
@@ -35,7 +38,6 @@ import { Tag } from '../../../tag/tag.model';
 import { DEFAULT_TASK, Task, TaskWithSubTasks } from '../../task.model';
 import { stateOf } from '../../task.test-helper';
 import { createMockTask } from '../../../../root-store/meta/task-shared-meta-reducers/test-utils';
-import { AppFeaturesConfig } from '../../../config/global-config.model';
 import { By } from '@angular/platform-browser';
 import { MatMenu } from '@angular/material/menu';
 import { TaskDuplicateService } from '../../task-duplicate.service';
@@ -211,6 +213,10 @@ describe('TaskContextMenuInnerComponent', () => {
       projectId: 'project-current',
     } as Task;
     store = TestBed.inject(MockStore);
+    // The completion gate reads the Task Dependencies plugin's state; mock
+    // defaults mean the plugin is off, so completions never prompt here.
+    store.overrideSelector(selectPluginUserDataFeatureState, []);
+    store.overrideSelector(selectPluginMetadataFeatureState, []);
   });
 
   afterEach(() => {
@@ -1213,20 +1219,30 @@ describe('TaskContextMenuInnerComponent', () => {
     });
 
     describe('with a blocker (#13)', () => {
+      /** One plugin record as the Task Dependencies plugin stores it. */
+      const depsEntry = (
+        taskId: string,
+        blockedBy: readonly string[],
+      ): PluginUserData => ({
+        id: `${TASK_DEPENDENCIES_PLUGIN_ID}:deps:${taskId}`,
+        data: JSON.stringify({ v: 1, blockedBy: [...blockedBy] }),
+      });
+
       const setupBlocked = (dialogResult: boolean): jasmine.Spy => {
         const blocker = createMockTask({
           id: 'blocker',
           title: 'The blocker',
-          relationships: [{ targetTaskId: component.task.id, type: 'blocks' }],
         });
         store.overrideSelector(
           selectTaskFeatureState,
           stateOf([blocker, component.task as Task]),
         );
-        store.overrideSelector(selectAppFeaturesConfig, {
-          isRelatedTasksEnabled: true,
-          isBlockedByRelationshipsEnabled: true,
-        } as AppFeaturesConfig);
+        store.overrideSelector(selectPluginUserDataFeatureState, [
+          depsEntry(component.task.id, ['blocker']),
+        ]);
+        store.overrideSelector(selectPluginMetadataFeatureState, [
+          { id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true },
+        ]);
         return (TestBed.inject(MatDialog).open = jasmine
           .createSpy('open')
           .and.returnValue({ afterClosed: () => of(dialogResult) }));
@@ -1302,10 +1318,10 @@ describe('TaskContextMenuInnerComponent', () => {
 
       it('finishes an unblocked task without prompting', () => {
         store.overrideSelector(selectTaskFeatureState, stateOf([component.task as Task]));
-        store.overrideSelector(selectAppFeaturesConfig, {
-          isRelatedTasksEnabled: true,
-          isBlockedByRelationshipsEnabled: true,
-        } as AppFeaturesConfig);
+        store.overrideSelector(selectPluginUserDataFeatureState, []);
+        store.overrideSelector(selectPluginMetadataFeatureState, [
+          { id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true },
+        ]);
         const dialogOpen = (TestBed.inject(MatDialog).open = jasmine.createSpy('open'));
 
         component.setWontDo();

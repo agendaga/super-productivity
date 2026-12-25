@@ -54,7 +54,10 @@ import { SnackService } from '../../../core/snack/snack.service';
 import { T } from '../../../t.const';
 import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
 import { selectAllTagIds } from '../../tag/store/tag.reducer';
-import { selectAppFeaturesConfig } from '../../config/store/global-config.reducer';
+import { PluginUserData } from '../../../plugins/plugin-persistence.model';
+import { selectPluginMetadataFeatureState } from '../../../plugins/store/plugin-metadata.reducer';
+import { selectPluginUserDataFeatureState } from '../../../plugins/store/plugin-user-data.reducer';
+import { TASK_DEPENDENCIES_PLUGIN_ID } from '../../../plugins/util/task-dependencies-data.util';
 import { AddTaskBarComponent } from '../../tasks/add-task-bar/add-task-bar.component';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
@@ -957,7 +960,7 @@ describe('BoardPanelComponent - drop()', () => {
     currentIndex: opts.currentIndex ?? 0,
   });
 
-  const setup = async (tasks: TaskCopy[], appFeatures: unknown = {}): Promise<void> => {
+  const setup = async (tasks: TaskCopy[], deps: PluginUserData[] = []): Promise<void> => {
     actions$ = new ReplaySubject(1);
     dispatchSpy = jasmine.createSpy('dispatch');
     scheduleForSpy = jasmine.createSpy('scheduleFor').and.resolveTo();
@@ -966,22 +969,28 @@ describe('BoardPanelComponent - drop()', () => {
 
     const storeMock = {
       // The list layout builds rows from the task entities; the blocked-task
-      // gate reads the same state plus the feature switches.
+      // gate reads that state plus the plugin's synced blocker records.
       selectSignal: (selector: unknown) =>
         selector === selectTaskFeatureState
           ? signal({
               ids: tasks.map((task) => task.id),
               entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
             })
-          : selector === selectAppFeaturesConfig
-            ? signal(appFeatures)
-            : storeSignal(selector, existingTagIds),
+          : storeSignal(selector, existingTagIds),
       select: (selectorFn: any, props?: { id: string }) => {
         if (selectorFn === selectUnarchivedProjects)
           return of([{ id: 'p1', backlogTaskIds: [] }]);
         if (selectorFn === selectAllTasksInActiveProjects) return of(tasks);
         if (selectorFn === selectTaskById)
           return of(tasks.find((task) => task.id === props?.id));
+        if (selectorFn === selectTaskFeatureState)
+          return of({
+            ids: tasks.map((task) => task.id),
+            entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
+          });
+        if (selectorFn === selectPluginUserDataFeatureState) return of(deps);
+        if (selectorFn === selectPluginMetadataFeatureState)
+          return of([{ id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true }]);
         return of([]);
       },
       pipe: () => ({ toPromise: () => Promise.resolve(undefined) }),
@@ -1340,25 +1349,25 @@ describe('BoardPanelComponent - drop()', () => {
         taskDoneState: BoardPanelCfgTaskDoneState.Done,
       }) as BoardPanelCfg;
 
+    /** One plugin record as the Task Dependencies plugin stores it. */
+    const depsEntry = (taskId: string, blockedBy: readonly string[]): PluginUserData => ({
+      id: `${TASK_DEPENDENCIES_PLUGIN_ID}:deps:${taskId}`,
+      data: JSON.stringify({ v: 1, blockedBy: [...blockedBy] }),
+    });
+
     const blockedPair = (): TaskCopy[] => [
-      mkTask({
-        id: 'blocker',
-        relationships: [{ targetTaskId: 'waiting', type: 'blocks' }],
-      }),
+      mkTask({ id: 'blocker' }),
       mkTask({ id: 'waiting' }),
     ];
+    const blockedPairDeps = [depsEntry('waiting', ['blocker'])];
 
-    const blockedFeatures = {
-      isRelatedTasksEnabled: true,
-      isBlockedByRelationshipsEnabled: true,
-    };
     const dialogAnswering = (answer: boolean): jasmine.Spy =>
       (TestBed.inject(MatDialog).open = jasmine
         .createSpy('open')
         .and.returnValue({ afterClosed: () => of(answer) }));
 
     it('does not complete a blocked task or move it when the user declines', async () => {
-      await setup(blockedPair(), blockedFeatures);
+      await setup(blockedPair(), blockedPairDeps);
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(false);
@@ -1371,7 +1380,7 @@ describe('BoardPanelComponent - drop()', () => {
     });
 
     it('completes a blocked task dropped into a Done panel once confirmed', async () => {
-      await setup(blockedPair(), blockedFeatures);
+      await setup(blockedPair(), blockedPairDeps);
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(true);
@@ -1390,7 +1399,7 @@ describe('BoardPanelComponent - drop()', () => {
     });
 
     it('completes an unblocked task dropped into a Done panel without prompting', async () => {
-      await setup([mkTask({ id: 'solo' })], blockedFeatures);
+      await setup([mkTask({ id: 'solo' })]);
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(false);
@@ -1408,16 +1417,13 @@ describe('BoardPanelComponent - drop()', () => {
     // A relationship lives on the lower-id endpoint, so the holder sorts
     // below the tasks it blocks.
     const twoBlockedCards = (): TaskCopy[] => [
-      mkTask({
-        id: 'e1',
-        title: 'The blocker',
-        relationships: [
-          { targetTaskId: 'w1', type: 'blocks' },
-          { targetTaskId: 'w2', type: 'blocks' },
-        ],
-      }),
+      mkTask({ id: 'blocker', title: 'The blocker' }),
       mkTask({ id: 'w1' }),
       mkTask({ id: 'w2' }),
+    ];
+    const twoBlockedCardsDeps = [
+      depsEntry('w1', ['blocker']),
+      depsEntry('w2', ['blocker']),
     ];
 
     for (const change of ['reopen', 'destroy'] as const) {
@@ -1426,7 +1432,7 @@ describe('BoardPanelComponent - drop()', () => {
         async () => {
           const tasks = twoBlockedCards();
           tasks[2] = { ...tasks[2], isDone: true };
-          await setup(tasks, blockedFeatures);
+          await setup(tasks, twoBlockedCardsDeps);
           fixture.componentRef.setInput('panelCfg', donePanel());
           fixture.detectChanges();
           const open = (TestBed.inject(MatDialog).open = jasmine
@@ -1446,7 +1452,7 @@ describe('BoardPanelComponent - drop()', () => {
     }
 
     it('asks once for a multi-card move completing two blocked tasks and applies all on confirm', async () => {
-      await setup(twoBlockedCards(), blockedFeatures);
+      await setup(twoBlockedCards(), twoBlockedCardsDeps);
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(true);
@@ -1470,7 +1476,7 @@ describe('BoardPanelComponent - drop()', () => {
     });
 
     it('applies nothing when the one multi-card gate is declined', async () => {
-      await setup(twoBlockedCards(), blockedFeatures);
+      await setup(twoBlockedCards(), twoBlockedCardsDeps);
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(false);
@@ -1484,14 +1490,8 @@ describe('BoardPanelComponent - drop()', () => {
 
     it('completes a blocker and its blocked task in one move without prompting', async () => {
       await setup(
-        [
-          mkTask({
-            id: 'w1',
-            relationships: [{ targetTaskId: 'w2', type: 'blocks' }],
-          }),
-          mkTask({ id: 'w2' }),
-        ],
-        blockedFeatures,
+        [mkTask({ id: 'w1' }), mkTask({ id: 'w2' })],
+        [depsEntry('w2', ['w1'])],
       );
       fixture.componentRef.setInput('panelCfg', donePanel());
       fixture.detectChanges();
@@ -1510,7 +1510,7 @@ describe('BoardPanelComponent - drop()', () => {
     });
 
     it('still asks once on the single-task add path and applies nothing on a decline', async () => {
-      await setup(blockedPair(), blockedFeatures);
+      await setup(blockedPair(), blockedPairDeps);
       fixture.componentRef.setInput('panelCfg', donePanel(['waiting']));
       fixture.detectChanges();
       const dialogOpen = dialogAnswering(false);

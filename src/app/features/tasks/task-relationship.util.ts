@@ -1,4 +1,3 @@
-import { AppFeaturesConfig } from '../config/global-config.model';
 import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
 import { T } from '../../t.const';
@@ -73,10 +72,6 @@ export const getInverseTaskRelationshipType = (
   switch (type) {
     case 'related to':
       return 'related to';
-    case 'blocks':
-      return 'blocked by';
-    case 'blocked by':
-      return 'blocks';
     case 'causes':
       return 'caused by';
     case 'caused by':
@@ -125,9 +120,8 @@ export const getCanonicalTaskRelationship = (
  * Generates the ID for a task created together with a relationship, biased to
  * sort below `sourceTaskId` so the created task is the canonical relationship
  * holder (`getCanonicalTaskRelationship`). That lets create-and-link ride on
- * the created task's add op — one op, one entity ("source blocks new" stores
- * as new "blocked by" source). IDs are opaque; only their deterministic
- * code-unit ordering matters.
+ * the created task's add op — one op, one entity. IDs are opaque; only their
+ * deterministic code-unit ordering matters.
  */
 export const createRelatedTaskId = (sourceTaskId: string): string => {
   let id = nanoid();
@@ -145,10 +139,6 @@ export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): str
   switch (type) {
     case 'related to':
       return T.F.TASK.RELATED_TASKS.TYPE_RELATED_TO;
-    case 'blocks':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKS;
-    case 'blocked by':
-      return T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY;
     case 'causes':
       return T.F.TASK.RELATED_TASKS.TYPE_CAUSES;
     case 'caused by':
@@ -303,46 +293,3 @@ export const getRelatedTasks = (taskState: TaskState, taskId: string): RelatedTa
 
   return result;
 };
-
-export const BLOCKING_TASK_RELATIONSHIP_TYPE = 'blocks';
-
-export const getBlockingTasksForMany = (
-  state: TaskState,
-  taskIds: readonly string[],
-): Task[] => {
-  const pending = new Set(taskIds);
-  const blockers = new Map<string, Task>();
-  for (const id of state.ids) {
-    const holder = state.entities[id];
-    if (!holder || holder.parentId) continue;
-    for (const link of holder.relationships ?? []) {
-      if (link.type !== BLOCKING_TASK_RELATIONSHIP_TYPE && link.type !== 'blocked by')
-        continue;
-      const target = state.entities[link.targetTaskId];
-      if (!target || target.parentId) continue;
-      const forward = link.type === BLOCKING_TASK_RELATIONSHIP_TYPE;
-      const blocker = forward ? holder : target;
-      if (
-        pending.has(forward ? target.id : holder.id) &&
-        !pending.has(blocker.id) &&
-        !blocker.isDone
-      )
-        blockers.set(blocker.id, blocker);
-    }
-  }
-  return [...blockers.values()];
-};
-
-export const getBlockingTasks = (state: TaskState, taskId: string): Task[] =>
-  getBlockingTasksForMany(state, [taskId]);
-/**
- * The one enablement predicate for the blocking rule: related tasks on, and
- * the `blocked by` switch on. Lives beside `getBlockingTasks` — the rule
- * it gates — so the service and the auto-complete effect share one source and
- * neither has to import an `@Injectable` service module.
- */
-export const isTaskBlockingEnabled = (
-  features: AppFeaturesConfig | undefined | null,
-): boolean =>
-  features?.isRelatedTasksEnabled === true &&
-  features?.isBlockedByRelationshipsEnabled === true;
