@@ -329,4 +329,107 @@ describe('createRelatedTaskId', () => {
     );
     expect(() => createRelatedTaskId(sourceId, [])).toThrowError(/desktop task-link/);
   });
+
+  it('keeps emoji sources well-formed: every ID encodes, opens, sorts below and is unique', () => {
+    // A cut between the halves of a surrogate pair used to leave the kept
+    // prefix ending on an unpaired high surrogate: `encodeURIComponent` in
+    // buildOpenTaskUrl then threw URIError and the copied task link was dead.
+    // Only code-point-boundary cuts are eligible (wellFormedCutPositions), so
+    // every ID for a source containing an emoji — mid-string, at the very
+    // end, or two consecutive — stays well-formed UTF-16.
+    const sources = ['ticket-📌-blocked', 'ticket-📌', '📌📌'];
+    for (const sourceId of sources) {
+      const ids = Array.from({ length: 30 }, () => createRelatedTaskId(sourceId, []));
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) {
+        expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
+        expect(id.length).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
+        expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+        expect(id < sourceId).toBeTrue();
+        expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(
+          id,
+        );
+      }
+    }
+  });
+
+  it('constructs the exact, well-formed ID the external reproduction expects on the deterministic seam', () => {
+    // Mirrors the externally verified reproduction: the seam's first draw
+    // selects the LAST eligible position. Before the fix the low half of the
+    // '📌' pair was still "eligible", the kept prefix ended on an unpaired
+    // high surrogate and buildOpenTaskUrl threw URIError on the constructed
+    // ID. Now the pair's low half is not a cut boundary: the last eligible
+    // position is the pair's start, whose cut is well-formed and opens.
+    let first = true;
+    const random = (maxExclusive: number): number => {
+      if (first) {
+        first = false;
+        return maxExclusive - 1;
+      }
+      return 0;
+    };
+
+    const id = createRelatedTaskId('ticket-📌', [], random);
+
+    // 'ticket-' is kept, the pair's start moves down to the alphabet's lowest
+    // character ('-', the first of the 64 alphabet chars below the surrogate)
+    // and the minimum suffix of that same character follows (the seam draws 0
+    // everywhere, so the suffix length lands on MIN_SUFFIX_CHARS).
+    expect(id).toBe('ticket' + '-'.repeat(12));
+    expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
+    expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+    expect(id < 'ticket-📌').toBeTrue();
+  });
+
+  it('drops a lone surrogate instead of copying it into a malformed ID', () => {
+    // A source that is itself malformed UTF-16 (e.g. via the plugin host,
+    // which preserves any PluginCreateTaskData.id) must not spread the
+    // malformation: cutting after the lone low surrogate would strand it in
+    // the kept prefix, so only cuts up to its position are eligible and the
+    // generated ID stays well-formed.
+    const malformedSource = 'a' + String.fromCharCode(0xdc00) + 'b';
+    const ids = Array.from({ length: 20 }, () =>
+      createRelatedTaskId(malformedSource, []),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
+      expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+      expect(id < malformedSource).toBeTrue();
+    }
+  });
+
+  it('throws precisely when the emoji pair starts past the cap budget and nothing below is decrementable', () => {
+    // '📌' occupies positions 190–191 of this 199-char source: its pair start
+    // would be the first decrementable position, but the minimum suffix no
+    // longer fits there (190 + 1 + 10 > 200); its low half is additionally
+    // not a code-point boundary; everything before it already holds the
+    // alphabet's lowest character and every later position is over the cap.
+    // No lower desktop-usable ID exists → loud throw.
+    const sourceId = '-'.repeat(190) + '📌' + 'z'.repeat(7);
+    expect(sourceId.length).toBe(199);
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(
+      /no lower task ID within/,
+    );
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(/desktop task-link/);
+  });
+
+  it('decrements the pair start when it is the last position within the cap budget', () => {
+    // '📌' starts at position 189, the last position whose minimum suffix
+    // still fits (189 + 1 + 10 = 200). The cut before the pair keeps the
+    // well-formed all-dash prefix; the pair's halves are replaced by the
+    // moved-down alphabet character and the suffix, so the ID stays
+    // well-formed, opens and is exactly at the cap.
+    const sourceId = '-'.repeat(189) + '📌' + 'z'.repeat(8);
+    expect(sourceId.length).toBe(199);
+    const ids = Array.from({ length: 20 }, () => createRelatedTaskId(sourceId, []));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(id.startsWith('-'.repeat(189))).toBeTrue();
+      expect(id.length).toBe(MAX_RELATED_TASK_ID_LENGTH);
+      expect(decodeURIComponent(encodeURIComponent(id))).toBe(id);
+      expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+      expect(id < sourceId).toBeTrue();
+    }
+  });
 });
