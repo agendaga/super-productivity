@@ -199,6 +199,17 @@ const nanoCharsBelow = (ch: string): readonly string[] => {
 };
 
 /**
+ * True when `ch` is a character `String.prototype.trim` removes (the Unicode
+ * WhiteSpace and LineTerminator sets: tab, LF, VT, FF, CR, space, NBSP \u00A0,
+ * U+1680, U+2000–U+200A, LS/PS \u2028/\u2029, U+202F, U+205F, U+3000 and the
+ * BOM \uFEFF). A single character trims to the empty string exactly when it
+ * belongs to one of those sets, so this mirrors — character for character —
+ * what `normalizeOpenTaskId` (the desktop task-link guard) strips from the
+ * decoded id before navigation.
+ */
+const isTrimmableByTrim = (ch: string): boolean => ch.trim() === '';
+
+/**
  * True when `value` contains no unpaired surrogate (well-formed UTF-16).
  * `encodeURIComponent` throws `URIError` on such strings, so a task ID that
  * is not well-formed is a dead desktop task link.
@@ -281,8 +292,13 @@ const randomIntBelow = (maxExclusive: number): number => {
  * (see MAX_RELATED_TASK_ID_LENGTH) — and only cuts on a code-point boundary
  * that keep the kept prefix free of lone surrogates (see
  * wellFormedCutPositions): a cut inside a surrogate pair would leave the ID
- * malformed UTF-16, on which the desktop link's `encodeURIComponent` throws.
- * The first differing
+ * malformed UTF-16, on which the desktop link's `encodeURIComponent` throws —
+ * and only cuts whose ID survives `normalizeOpenTaskId` unchanged: the guard
+ * trims the decoded id before navigation, so for a source whose FIRST
+ * character is trimmable whitespace only the cut at position 0 (which
+ * replaces that character with a Nano-alphabet character, never trimmable)
+ * produces an ID the copied link opens as itself; every other cut keeps
+ * `source[0]` and would normalize to a different task (or none). The first differing
  * position is the moved-down one, so the result is strictly below the source.
  * The random position, character and suffix make it freshly random per call — independent sessions mint
  * different IDs for the same source, so a losing create-and-link cannot be
@@ -302,18 +318,23 @@ const randomIntBelow = (maxExclusive: number): number => {
  * throw fires when NO position both admits a lower character and leaves room
  * for the minimum suffix within `MAX_RELATED_TASK_ID_LENGTH` — a cut that
  * would leave the ID malformed UTF-16 is not a position in this sense (see
- * wellFormedCutPositions), but it can never be the sole reason a source
- * admits nothing: an excluded cut always sits one position away from a valid,
- * decrementable one. That happens in
- * two cases: the source is the lexicographically minimal possible ID (every
- * position already holds the alphabet's lowest character in code-unit order),
- * or the source is minimal up to the cap — its first
- * `MAX_RELATED_TASK_ID_LENGTH - MIN_SUFFIX_CHARS` positions all hold the
- * alphabet's lowest character, so every decrementable position would push the
- * constructed ID past the length limit. In both cases no lower ID exists
- * within the limit, no task is created, and the error is loud and actionable
- * instead of a silently missing task or an ID the desktop link guard, the
- * sync server or the plugin host would reject.
+ * wellFormedCutPositions), and — for a whitespace-leading source — neither is
+ * any cut past position 0 (open-safety, see the body), which leaves position
+ * 0 as that source's only candidate. The throw fires when no candidate
+ * remains; the error names the specific cause, most specific first: the
+ * source begins with a character
+ * `normalizeOpenTaskId` trims away AND no Nano-alphabet character sorts below
+ * it (every prefix-keeping ID would open as a different task, while the
+ * position-0 cut has nothing lower to replace the character with — the id
+ * cannot be beaten below while staying open-safe); the source is the
+ * lexicographically minimal possible ID (every position already holds the
+ * alphabet's lowest character in code-unit order); or the source is minimal
+ * up to the cap — its first `MAX_RELATED_TASK_ID_LENGTH - MIN_SUFFIX_CHARS`
+ * positions all hold the alphabet's lowest character, so every decrementable
+ * position would push the constructed ID past the length limit. In all cases
+ * no lower open-safe ID exists within the limit, no task is created, and the
+ * error is loud and actionable instead of a silently missing task or an ID
+ * the desktop link guard, the sync server or the plugin host would reject.
  * `random` is a test seam for the collision specs.
  */
 export const createRelatedTaskId = (
@@ -324,6 +345,19 @@ export const createRelatedTaskId = (
   const usedIds =
     existingTaskIds instanceof Set ? existingTaskIds : new Set(existingTaskIds);
 
+  // Open-safety: `normalizeOpenTaskId` (the desktop task-link guard, enforced
+  // by both the protocol handler and the renderer's IPC payload check) trims
+  // the decoded id before navigation. For every cut past position 0 the
+  // constructed ID's first character is `source[0]` — when that is trimmable,
+  // the copied link normalizes to a DIFFERENT task (or none). Only the cut at
+  // position 0, which replaces `source[0]` with a Nano-alphabet character
+  // (never trimmable), can be open-safe for a whitespace-leading source — and
+  // it is always well-formed: it drops `source[0]` whole, leading surrogate
+  // pair or lone surrogate included (see wellFormedCutPositions, which always
+  // admits position 0).
+  const lead = sourceTaskId[0];
+  const leadIsTrimmable = lead !== undefined && isTrimmableByTrim(lead);
+
   const decrementablePositions: { index: number; below: readonly string[] }[] = [];
   // Only cuts that keep the ID well-formed UTF-16 are eligible (see
   // wellFormedCutPositions): a cut between the halves of a surrogate pair
@@ -332,6 +366,9 @@ export const createRelatedTaskId = (
   const validCuts = wellFormedCutPositions(sourceTaskId);
   for (let index = 0; index < sourceTaskId.length; index++) {
     if (!validCuts.has(index)) continue;
+    // Open-safety (see above): for a whitespace-leading source only the cut
+    // at position 0 produces an ID `normalizeOpenTaskId` leaves unchanged.
+    if (leadIsTrimmable && index > 0) continue;
     const below = nanoCharsBelow(sourceTaskId[index]);
     if (
       below.length > 0 &&
@@ -343,6 +380,26 @@ export const createRelatedTaskId = (
     }
   }
   if (decrementablePositions.length === 0) {
+    // Order the reasons most specific first: the whitespace lead is a distinct
+    // cause (the id cannot be beaten below while staying open-safe) and must
+    // name itself even when the source is also otherwise minimal, which on
+    // its own would read as one of the two length-limited cases below.
+    if (
+      lead !== undefined &&
+      isTrimmableByTrim(lead) &&
+      nanoCharsBelow(lead).length === 0
+    ) {
+      throw new Error(
+        `createRelatedTaskId: "${sourceTaskId}" starts with a character the ` +
+          `desktop task-link guard (normalizeOpenTaskId) trims away, and no ` +
+          `Nano-alphabet character sorts below it: an ID keeping any prefix ` +
+          `of the source would begin with that character and normalize to a ` +
+          `different task (or none), while the only open-safe cut (position ` +
+          `0, replacing the character with a lower one) has nothing lower to ` +
+          `replace it with — the id cannot be beaten below while staying ` +
+          `open-safe; no task was created.`,
+      );
+    }
     throw new Error(
       `createRelatedTaskId: "${sourceTaskId}" admits no lower task ID within ` +
         `the ${MAX_RELATED_TASK_ID_LENGTH}-character limit set by the ` +
