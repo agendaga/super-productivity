@@ -1,4 +1,5 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
+import { nanoid } from 'nanoid';
 import { stateOf } from './task.test-helper';
 import {
   createRelatedTaskId,
@@ -94,19 +95,67 @@ describe('createRelatedTaskId', () => {
     }
   });
 
-  it('regenerates when a draw collides with an existing task instead of losing it', () => {
-    // The `draw` seam makes the collision deterministic: the first draw sorts
-    // below the source but is already taken by an existing task, the second
-    // sorts above it, and only the third is acceptable.
-    const existing = new Set(['taken-id']);
-    const draws = ['taken-id', 'z'.repeat(21), '0-fresh-id'];
-    let drawIndex = 0;
+  it('succeeds via the last position when every earlier position is at the alphabet bottom', () => {
+    // Only the last character can move down, so the constructed ID keeps the
+    // all-lowest prefix and decrements the final position. The suffix is
+    // topped up (see MIN_SUFFIX_CHARS), so repeated calls still mint distinct
+    // IDs instead of handing every session the same single lower character.
+    const sourceId = '-'.repeat(20) + 'z';
+    const ids = Array.from({ length: 10 }, () => createRelatedTaskId(sourceId, []));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(id < sourceId).toBeTrue();
+      expect(id.startsWith('-'.repeat(20))).toBeTrue();
+      expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(id);
+    }
+  });
 
-    const id = createRelatedTaskId('zz-source', existing, () => draws[drawIndex++]);
+  it('sustains 50 successive creations, each using the previous result as its source', () => {
+    // Rejection sampling failed here 97% of the time for chains of ten: once
+    // the source sits low in the Nano alphabet, almost no random draw sorts
+    // below it. Constructing one decrementable position per call keeps every
+    // step admissible.
+    let sourceId = nanoid();
+    const taken = new Set<string>();
+    for (let i = 0; i < 50; i++) {
+      const id = createRelatedTaskId(sourceId, taken);
+      expect(id < sourceId).toBeTrue();
+      taken.add(id);
+      sourceId = id;
+    }
+  });
 
-    expect(drawIndex).toBe(3);
-    expect(id).toBe('0-fresh-id');
-    expect(id < 'zz-source').toBeTrue();
+  it('produces admissible, unique IDs across 200 random sources', () => {
+    const sources = Array.from({ length: 200 }, () => nanoid());
+    const ids = sources.map((sourceId) => createRelatedTaskId(sourceId, []));
+
+    expect(new Set(ids).size).toBe(ids.length);
+    sources.forEach((sourceId, i) => {
+      expect(ids[i] < sourceId).toBeTrue();
+      expect(getCanonicalTaskRelationship(sourceId, ids[i], 'causes').holderTaskId).toBe(
+        ids[i],
+      );
+    });
+  });
+
+  it('regenerates when a constructed ID collides with an existing task instead of losing it', () => {
+    // The `random` seam makes the collision deterministic: the same scripted
+    // stream mints the same candidate both times, so the second call's first
+    // construction collides with the existing task and must regenerate (fresh
+    // position, character and suffix) instead of returning an ID whose add
+    // would be silently swallowed by `addOne`.
+    const sourceId = '-'.repeat(19) + 'zz';
+    const makeScriptedRandom = () => {
+      let next = 0;
+      return (maxExclusive: number) => next++ % maxExclusive;
+    };
+
+    const first = createRelatedTaskId(sourceId, [], makeScriptedRandom());
+    const existing = new Set([first]);
+    const id = createRelatedTaskId(sourceId, existing, makeScriptedRandom());
+
+    expect(id).not.toBe(first);
+    expect(id < sourceId).toBeTrue();
     expect(existing.has(id)).toBeFalse();
   });
 
@@ -123,10 +172,12 @@ describe('createRelatedTaskId', () => {
     for (const id of ids) expect(id < sourceId).toBeTrue();
   });
 
-  it('throws a loud, actionable error when no draw can sort below the source', () => {
-    // The lowest possible Nano ID: every Nano draw sorts at or above it, so
-    // re-rolling cannot help. The old deterministic fallback silently crafted
-    // shortened IDs here; now the failure is loud and no task is lost.
-    expect(() => createRelatedTaskId(LOWEST_NANO_ID, [])).toThrowError(/exhausted 100/);
+  it('throws a loud, actionable error when no lower ID exists at all', () => {
+    // The lowest possible Nano ID: every position already holds the alphabet's
+    // lowest character in code-unit order, so nothing can be constructed below
+    // it. The failure is loud and no task is lost.
+    expect(() => createRelatedTaskId(LOWEST_NANO_ID, [])).toThrowError(
+      /no lower ID exists/,
+    );
   });
 });
