@@ -17,7 +17,9 @@ the rest of your data; the plugin makes no network requests.
   the blocked task is planned to start before or on the last day of its open blocker. Click or
   press Enter on a task name to open it.
 - When you complete a task, one calm notice tells you which tasks it unblocked
-  (with a **Show** action), or warns if the task itself was still blocked.
+  (with a **Show** action). Completing a blocked task itself is confirmed by
+  the app before it happens (core completion gate), so the plugin adds no
+  warning of its own.
 
 ## Gantt rules
 
@@ -50,8 +52,10 @@ record.
 
 ## Known limits
 
-- No "blocked" badge in task lists, and completing a blocked task can't be
-  prevented — the plugin can only warn afterwards (plugin API limits).
+- No "blocked" badge in task lists. Completing a blocked task is confirmed by
+  the app itself (the core gate reads the plugin's records); the plugin API
+  can't prevent completion, so the plugin doesn't warn about blockers on
+  completion either.
 - No drag-to-reschedule in the Gantt (v1 is read-only).
 - Restoring a task from "Recently deleted" does not restore its links (undo
   right after deleting does). Links are also kept if the app closes or the

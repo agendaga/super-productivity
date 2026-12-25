@@ -38,7 +38,6 @@
     "UNBLOCKED_ONE": "Nicht mehr blockiert: {{title}}",
     "UNBLOCKED_MANY": "{{count}} Aufgaben sind nicht mehr blockiert",
     "SHOW": "Anzeigen",
-    "DONE_WHILE_BLOCKED": "Erledigt, obwohl noch {{count}} offene Aufgabe(n) blockieren",
     "CYCLE": "Nicht hinzugefügt: Die Aufgaben würden aufeinander warten",
     "SELECT_TASK_FIRST": "Wähle zuerst eine Aufgabe aus",
     "ERROR": "Abhängigkeiten konnten nicht aktualisiert werden"
