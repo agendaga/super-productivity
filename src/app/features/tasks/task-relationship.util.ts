@@ -198,6 +198,57 @@ const nanoCharsBelow = (ch: string): readonly string[] => {
   return NANO_CHARS.slice(0, count);
 };
 
+/**
+ * True when `value` contains no unpaired surrogate (well-formed UTF-16).
+ * `encodeURIComponent` throws `URIError` on such strings, so a task ID that
+ * is not well-formed is a dead desktop task link.
+ */
+const isWellFormedUtf16 = (value: string): boolean => {
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xdc00 && unit <= 0xdfff) return false; // unpaired low surrogate
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      // High surrogate: well-formed only when the next unit is its low half.
+      if (!(value.charCodeAt(i + 1) >= 0xdc00 && value.charCodeAt(i + 1) <= 0xdfff)) {
+        return false;
+      }
+      i++; // the pair was consumed whole
+    }
+  }
+  return true;
+};
+
+/**
+ * The positions where cutting `source` keeps the kept prefix well-formed
+ * UTF-16, precomputed once per call by walking code points
+ * (`String.prototype.codePointAt`): a cut at `index` keeps
+ * `source.slice(0, index)` and rewrites everything after it into
+ * Nano-alphabet ASCII, so the constructed ID can dangle a surrogate only
+ * through the kept prefix. A cut between the halves of a surrogate pair would
+ * leave the prefix ending on an unpaired high surrogate — on which
+ * `encodeURIComponent` (buildOpenTaskUrl) throws — so those positions are not
+ * cut boundaries here. A source that already contains a lone surrogate is
+ * truncated at it: cuts up to its position keep it out of the prefix, and
+ * every later cut would strand it inside the prefix.
+ */
+const wellFormedCutPositions = (source: string): Set<number> => {
+  const cuts = new Set<number>([0]);
+  let index = 0;
+  while (index < source.length) {
+    const codePoint = source.codePointAt(index)!;
+    if (codePoint >= 0xd800 && codePoint <= 0xdfff) {
+      // Lone surrogate: a full pair is reported as one value above 0xffff, so
+      // a value inside the surrogate range is unpaired. Cutting here drops it
+      // from the kept prefix; every later cut would strand it.
+      cuts.add(index);
+      return cuts;
+    }
+    index += codePoint > 0xffff ? 2 : 1;
+    cuts.add(index);
+  }
+  return cuts;
+};
+
 /** Uniform random integer in `[0, maxExclusive)` from the platform CSPRNG. */
 const randomIntBelow = (maxExclusive: number): number => {
   const random = new Uint32Array(1);
@@ -227,7 +278,11 @@ const randomIntBelow = (maxExclusive: number): number => {
  * leave room for the minimum suffix within that cap are eligible — the cap
  * exists because a related task's ID must stay usable in the desktop
  * task-link URL, on the SuperSync wire and inside the plugin's record keys
- * (see MAX_RELATED_TASK_ID_LENGTH) — and the first differing
+ * (see MAX_RELATED_TASK_ID_LENGTH) — and only cuts on a code-point boundary
+ * that keep the kept prefix free of lone surrogates (see
+ * wellFormedCutPositions): a cut inside a surrogate pair would leave the ID
+ * malformed UTF-16, on which the desktop link's `encodeURIComponent` throws.
+ * The first differing
  * position is the moved-down one, so the result is strictly below the source.
  * The random position, character and suffix make it freshly random per call — independent sessions mint
  * different IDs for the same source, so a losing create-and-link cannot be
@@ -245,7 +300,11 @@ const randomIntBelow = (maxExclusive: number): number => {
  * dropping the new task. The construction terminates whenever any position is
  * decrementable — for a real Nano source that is always the case. The loud
  * throw fires when NO position both admits a lower character and leaves room
- * for the minimum suffix within `MAX_RELATED_TASK_ID_LENGTH`. That happens in
+ * for the minimum suffix within `MAX_RELATED_TASK_ID_LENGTH` — a cut that
+ * would leave the ID malformed UTF-16 is not a position in this sense (see
+ * wellFormedCutPositions), but it can never be the sole reason a source
+ * admits nothing: an excluded cut always sits one position away from a valid,
+ * decrementable one. That happens in
  * two cases: the source is the lexicographically minimal possible ID (every
  * position already holds the alphabet's lowest character in code-unit order),
  * or the source is minimal up to the cap — its first
@@ -266,7 +325,13 @@ export const createRelatedTaskId = (
     existingTaskIds instanceof Set ? existingTaskIds : new Set(existingTaskIds);
 
   const decrementablePositions: { index: number; below: readonly string[] }[] = [];
+  // Only cuts that keep the ID well-formed UTF-16 are eligible (see
+  // wellFormedCutPositions): a cut between the halves of a surrogate pair
+  // would leave the kept prefix ending on an unpaired high surrogate, and
+  // `buildOpenTaskUrl`'s `encodeURIComponent` would throw on the copied link.
+  const validCuts = wellFormedCutPositions(sourceTaskId);
   for (let index = 0; index < sourceTaskId.length; index++) {
+    if (!validCuts.has(index)) continue;
     const below = nanoCharsBelow(sourceTaskId[index]);
     if (
       below.length > 0 &&
@@ -299,6 +364,19 @@ export const createRelatedTaskId = (
       MIN_SUFFIX_CHARS + random(maxSuffixLength - MIN_SUFFIX_CHARS + 1);
     for (let i = 0; i < suffixLength; i++) {
       candidate += NANO_CHARS[random(NANO_CHARS.length)];
+    }
+    // Belt and braces: the eligibility rule already guarantees a well-formed
+    // candidate — the kept prefix ends on a code-point boundary and contains
+    // no lone surrogate, the moved-down character and the suffix are
+    // Nano-alphabet ASCII — but the guarantee is what keeps the desktop task
+    // link's `encodeURIComponent` from throwing, so it is asserted instead of
+    // trusted. Do not replace this with a try/catch around encodeURIComponent:
+    // this fires before any ID leaves the generator.
+    if (!isWellFormedUtf16(candidate)) {
+      throw new Error(
+        `createRelatedTaskId: constructed the malformed UTF-16 ID "${candidate}" ` +
+          `below "${sourceTaskId}"; no task was created.`,
+      );
     }
     if (!usedIds.has(candidate)) return candidate;
   }
