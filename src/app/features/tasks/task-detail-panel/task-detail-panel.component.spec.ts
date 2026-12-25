@@ -13,6 +13,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { DateTimeFormatService } from '../../../core/date-time-format/date-time-format.service';
 import { Store } from '@ngrx/store';
 import { MentionConfigService } from '../mention-config.service';
+import { By } from '@angular/platform-browser';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { TranslateService, provideTranslateService } from '@ngx-translate/core';
 import { MarkdownModule } from 'ngx-markdown';
@@ -307,39 +308,40 @@ describe('TaskDetailPanelComponent', () => {
 
   describe('related tasks panel', () => {
     const relatedItem = (): HTMLElement =>
+      fixture.nativeElement.querySelector(
+        'task-detail-item.related-tasks-item',
+      ) as HTMLElement;
+    const isExpanded = (): boolean =>
       (
-        fixture.nativeElement.querySelector('task-related-tasks-panel') as HTMLElement
-      ).closest('task-detail-item') as HTMLElement;
+        fixture.debugElement.query(By.css('task-detail-item.related-tasks-item'))
+          .componentInstance as { expanded(): boolean }
+      ).expanded();
 
     it('sits directly below the subtask panel', () => {
-      const subTaskItem = relatedItem().previousElementSibling as HTMLElement;
+      const subTaskGroup = relatedItem().previousElementSibling as HTMLElement;
 
-      expect(subTaskItem.tagName.toLowerCase()).toBe('task-detail-item');
-      expect(subTaskItem.textContent).toContain(T.F.TASK.ADDITIONAL_INFO.SUB_TASKS_EMPTY);
+      expect(subTaskGroup.tagName.toLowerCase()).toBe('div');
+      expect(subTaskGroup.textContent).toContain(
+        T.F.TASK.ADDITIONAL_INFO.SUB_TASKS_EMPTY,
+      );
     });
 
     it('starts collapsed', () => {
-      const panel = relatedItem().querySelector('mat-expansion-panel') as HTMLElement;
-
-      expect(panel.classList).not.toContain('mat-expanded');
+      expect(isExpanded()).toBeFalse();
     });
 
     it('expands when a related-task row requests this task', () => {
       TestBed.inject(RelatedTasksSectionService).requestOpen('test-task-id');
       fixture.detectChanges();
 
-      const panel = relatedItem().querySelector('mat-expansion-panel') as HTMLElement;
-
-      expect(panel.classList).toContain('mat-expanded');
+      expect(isExpanded()).toBeTrue();
     });
 
     it('stays collapsed for a request belonging to another task', () => {
       TestBed.inject(RelatedTasksSectionService).requestOpen('some-other-task');
       fixture.detectChanges();
 
-      const panel = relatedItem().querySelector('mat-expansion-panel') as HTMLElement;
-
-      expect(panel.classList).not.toContain('mat-expanded');
+      expect(isExpanded()).toBeFalse();
     });
 
     it('is not shown for a subtask, whose relationships are hidden from display', () => {
