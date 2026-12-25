@@ -494,7 +494,6 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   isDragOver: boolean = false;
   isDragReady = signal(false);
   private _dragReadyTimeout: number | undefined;
-  private _doneAnimationTimeout: number | undefined;
   private _touchListenerCleanups: (() => void)[] = [];
   ShowSubTasksMode: typeof HideSubTasksMode = HideSubTasksMode;
   isFirstLineHover: boolean = false;
@@ -1374,15 +1373,11 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
 
   toggleTaskDone(): void {
     if (!this._multiSelect.isTouchSelectionMode()) this._multiSelect.clear();
-    window.clearTimeout(this._doneAnimationTimeout);
-
     const { id, isDone } = this.task();
     const toggle = (): void => {
       this.focusNext(true, true);
-      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-        id,
-        isDone,
-        (v) => this.showDoneAnimation.set(v),
+      this._taskService.toggleDoneWithAnimation(id, isDone, (v) =>
+        this.showDoneAnimation.set(v),
       );
     };
     if (isDone) toggle();

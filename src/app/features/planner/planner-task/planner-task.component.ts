@@ -169,7 +169,6 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   showDoneAnimation = signal(false);
   showUndoneAnimation = signal(false);
   isDragReady = signal(false);
-  private _doneAnimationTimeout?: number;
   private _dragReadyTimeout?: number;
   private _touchListenerCleanups: (() => void)[] = [];
 
@@ -893,13 +892,10 @@ export class PlannerTaskComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   toggleTaskDone(): void {
-    window.clearTimeout(this._doneAnimationTimeout);
     const { id, isDone } = this.task();
     const toggle = (): void => {
-      this._doneAnimationTimeout = this._taskService.toggleDoneWithAnimation(
-        id,
-        isDone,
-        (v) => this.showDoneAnimation.set(v),
+      this._taskService.toggleDoneWithAnimation(id, isDone, (v) =>
+        this.showDoneAnimation.set(v),
       );
     };
     if (isDone) toggle();
