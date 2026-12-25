@@ -7,6 +7,7 @@ import {
   TASK_DEPENDENCIES_ENTITY_ID_PREFIX,
 } from '../../plugins/util/task-dependencies-data.util';
 import { MAX_PLUGIN_PERSISTENCE_KEY_LENGTH } from '../../plugins/util/plugin-persistence-key.util';
+import { MAX_TASK_ID_LENGTH } from '../../../../electron/shared-with-frontend/open-task-url';
 
 export interface RelatedTask {
   task: Task;
@@ -144,26 +145,51 @@ const MIN_SUFFIX_CHARS = 10;
 
 /**
  * The longest ID `createRelatedTaskId` may construct. A related task's ID has
- * to keep working everywhere a task ID is used, and two bounds apply:
+ * to keep working everywhere a task ID is used, and three budgets apply:
  *
+ * - Desktop "Copy task link": the Electron open-task URL guard
+ *   (`MAX_TASK_ID_LENGTH` in electron/shared-with-frontend/open-task-url.ts,
+ *   enforced by `normalizeOpenTaskId` in both the protocol handler and the
+ *   renderer's IPC payload check) accepts ids of at most 200 characters. A
+ *   longer ID is copied as a link that reports success but silently fails to
+ *   open.
  * - The SuperSync server rejects any entity id longer than
  *   `SUPER_SYNC_MAX_ENTITY_ID_LENGTH` (255) on the wire with
  *   `INVALID_ENTITY_ID`. The bundled Task Dependencies plugin stores one
  *   record per blocked task at entity id `task-dependencies:deps:<taskId>`,
  *   so a task ID that becomes a record's entity id shares that 255-char
- *   budget with the record's 23-char prefix.
+ *   budget with the record's 23-char prefix (232 for the task ID).
  * - The plugin passes `deps:<taskId>` as its persistence key, and the host
  *   rejects persistence keys longer than `MAX_PLUGIN_PERSISTENCE_KEY_LENGTH`
  *   (256) — `deps:` (5 chars) leaves 251 for the task ID.
  *
- * The smaller bound (232) is the one that applies; without it, a chain of
- * create-and-links grows its IDs until a minted ID is rejected by the server
- * or the plugin's write throws.
+ * The smallest budget (200, the desktop task-link limit) is the one that
+ * applies; without it, a chain of create-and-links grows its IDs until a
+ * minted ID is rejected by the desktop link guard, the sync server, or the
+ * plugin's write throws.
  */
+const DESKTOP_OPEN_TASK_URL_ID_BUDGET = MAX_TASK_ID_LENGTH;
+const SYNC_WIRE_ID_BUDGET =
+  SUPER_SYNC_MAX_ENTITY_ID_LENGTH - TASK_DEPENDENCIES_ENTITY_ID_PREFIX.length;
+const PLUGIN_PERSISTENCE_KEY_ID_BUDGET =
+  MAX_PLUGIN_PERSISTENCE_KEY_LENGTH - DEPS_STORE_KEY_PREFIX.length;
+
 export const MAX_RELATED_TASK_ID_LENGTH = Math.min(
-  SUPER_SYNC_MAX_ENTITY_ID_LENGTH - TASK_DEPENDENCIES_ENTITY_ID_PREFIX.length,
-  MAX_PLUGIN_PERSISTENCE_KEY_LENGTH - DEPS_STORE_KEY_PREFIX.length,
+  DESKTOP_OPEN_TASK_URL_ID_BUDGET,
+  SYNC_WIRE_ID_BUDGET,
+  PLUGIN_PERSISTENCE_KEY_ID_BUDGET,
 );
+
+/** The budget name for the throw message: which limit actually binds. */
+const bindingBudgetName = (): string => {
+  if (MAX_RELATED_TASK_ID_LENGTH === DESKTOP_OPEN_TASK_URL_ID_BUDGET) {
+    return 'desktop task-link';
+  }
+  if (MAX_RELATED_TASK_ID_LENGTH === SYNC_WIRE_ID_BUDGET) {
+    return 'sync wire';
+  }
+  return 'plugin persistence-key';
+};
 
 /** The Nano-alphabet characters sorting strictly below `ch` by code unit. */
 const nanoCharsBelow = (ch: string): readonly string[] => {
@@ -199,8 +225,9 @@ const randomIntBelow = (maxExclusive: number): number => {
  * what the length cap still allows, which adds entropy while keeping every
  * constructed ID within `MAX_RELATED_TASK_ID_LENGTH`. Only positions that
  * leave room for the minimum suffix within that cap are eligible — the cap
- * exists because a related task's ID must stay usable on the SuperSync wire
- * and inside the plugin's record keys (see there) — and the first differing
+ * exists because a related task's ID must stay usable in the desktop
+ * task-link URL, on the SuperSync wire and inside the plugin's record keys
+ * (see MAX_RELATED_TASK_ID_LENGTH) — and the first differing
  * position is the moved-down one, so the result is strictly below the source.
  * The random position, character and suffix make it freshly random per call — independent sessions mint
  * different IDs for the same source, so a losing create-and-link cannot be
@@ -226,7 +253,8 @@ const randomIntBelow = (maxExclusive: number): number => {
  * alphabet's lowest character, so every decrementable position would push the
  * constructed ID past the length limit. In both cases no lower ID exists
  * within the limit, no task is created, and the error is loud and actionable
- * instead of a silently missing task or an ID the server would reject.
+ * instead of a silently missing task or an ID the desktop link guard, the
+ * sync server or the plugin host would reject.
  * `random` is a test seam for the collision specs.
  */
 export const createRelatedTaskId = (
@@ -252,11 +280,13 @@ export const createRelatedTaskId = (
   if (decrementablePositions.length === 0) {
     throw new Error(
       `createRelatedTaskId: "${sourceTaskId}" admits no lower task ID within ` +
-        `the ${MAX_RELATED_TASK_ID_LENGTH}-character limit: every position that ` +
+        `the ${MAX_RELATED_TASK_ID_LENGTH}-character limit set by the ` +
+        `${bindingBudgetName()} budget: every position that ` +
         `could move down within the Nano alphabet would leave no room for the ` +
         `minimum random suffix (or is already at the alphabet's lowest ` +
-        `character), so any lower ID would exceed the limit and be rejected on ` +
-        `the sync wire; no task was created.`,
+        `character), so any lower ID would exceed the limit and be rejected ` +
+        `by the desktop task-link guard, the sync wire or the plugin's ` +
+        `persistence key; no task was created.`,
     );
   }
 
