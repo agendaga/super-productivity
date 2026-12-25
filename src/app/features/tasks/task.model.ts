@@ -82,17 +82,14 @@ export interface IssueFieldsForTask {
 export type TaskPriority = 1 | 2 | 3;
 
 /**
- * Relationship type as stored on one end: `blocks`/`causes`/`related to` are the
- * forward readings, `blocked by`/`caused by` the inverse readings used when the
- * same relationship is read from the other endpoint (see GLOSSARY.md).
+ * Relationship type as stored on one end: `causes`/`related to` are the
+ * forward readings, `caused by` the inverse reading used when the same
+ * relationship is read from the other endpoint. Blocking is not a relationship
+ * kind: it is owned by the bundled Task Dependencies plugin (see
+ * ARCHITECTURE-DECISIONS.md), and `task.relationships` only holds the
+ * informational kinds.
  */
-export const TASK_RELATIONSHIP_TYPES = [
-  'related to',
-  'blocks',
-  'blocked by',
-  'causes',
-  'caused by',
-] as const;
+export const TASK_RELATIONSHIP_TYPES = ['related to', 'causes', 'caused by'] as const;
 export type TaskRelationshipType = (typeof TASK_RELATIONSHIP_TYPES)[number];
 
 export interface TaskRelationship {

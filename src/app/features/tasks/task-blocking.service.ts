@@ -1,26 +1,37 @@
-import { DestroyRef, inject, Injectable, Signal } from '@angular/core';
+import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
-import { map, Observable, of } from 'rxjs';
-import { AppFeaturesConfig } from '../config/global-config.model';
-import { selectAppFeaturesConfig } from '../config/store/global-config.reducer';
+import { Observable, combineLatest, of } from 'rxjs';
+import { map, switchMap, take } from 'rxjs/operators';
+import { PluginUserData } from '../../plugins/plugin-persistence.model';
+import { selectPluginMetadataFeatureState } from '../../plugins/store/plugin-metadata.reducer';
+import { selectPluginUserDataFeatureState } from '../../plugins/store/plugin-user-data.reducer';
+import {
+  TASK_DEPENDENCIES_PLUGIN_ID,
+  decodeBlockersRecord,
+  taskIdFromDependencyEntityId,
+} from '../../plugins/util/task-dependencies-data.util';
 import {
   DialogBlockedTaskComponent,
   DialogBlockedTaskData,
 } from './dialog-blocked-task/dialog-blocked-task.component';
 import { selectTaskFeatureState } from './store/task.selectors';
-import { TaskState } from './task.model';
-import { getBlockingTasksForMany, isTaskBlockingEnabled } from './task-relationship.util';
+import { Task, TaskState } from './task.model';
+
+const EMPTY_BLOCKERS: ReadonlyMap<string, readonly Task[]> = new Map();
 
 /**
  * The one place that answers "may this task be completed?" for user intents.
  *
- * Being blocked is derived from the stored relationships plus the blocker's
- * done state (`getBlockingTasks`); nothing is persisted, so there is no new op,
- * conflict or replay path. The rule is active only while related tasks are
- * enabled and the `blocked by` switch is on. Turning the switch off hides the
- * kind from the picker and stops the prompt, but existing links stay readable.
+ * Blocking data is owned by the bundled Task Dependencies plugin: its synced
+ * `deps:<taskId>` records name each task's blockers, and core only reads them
+ * (see ARCHITECTURE-DECISIONS.md). A blocker counts as open while its task
+ * exists in the task state and is not done — an archived or deleted blocker is
+ * gone from the state, which is the same "resolved" reading the plugin's
+ * `getOpenBlockers` makes. Nothing is persisted here, so there is no new op,
+ * conflict or replay path. The rule is active only while the plugin is enabled;
+ * disabling the plugin turns the prompt off without touching its stored data.
  *
  * Completion paths that are not an in-app decision (Android widget or
  * notification, local REST API, app URI, reminder notification) intentionally
@@ -34,15 +45,21 @@ export class TaskBlockingService {
   private readonly _store = inject(Store);
   private readonly _matDialog = inject(MatDialog);
   // Selected lazily: the gate is injected by many task components, and reading
-  // a selector is only needed once a completion actually asks. This keeps the
-  // service constructible in setups that provide a narrow Store substitute.
-  private _taskState?: Signal<TaskState>;
-  private _appFeatures?: Signal<AppFeaturesConfig | undefined>;
+  // the selectors is only needed once a completion actually asks. This keeps
+  // the service constructible in setups that provide a narrow Store substitute.
+  private _openBlockers$?: Observable<ReadonlyMap<string, readonly Task[]>>;
 
-  /** Whether the blocking rule and the built-in picker option are active. */
-  isEnabled(): boolean {
-    this._appFeatures ??= this._store.selectSignal(selectAppFeaturesConfig);
-    return isTaskBlockingEnabled(this._appFeatures());
+  /**
+   * taskId → the tasks that still block it, derived from the plugin's synced
+   * records plus the task state. Emits an empty map while the plugin is
+   * disabled. The per-entry decode is synchronous for plain records (the
+   * common case — blocker lists are tiny) and asynchronous for compressed
+   * ones, so consumers must not assume same-tick emission beyond the sources
+   * they already treat as live.
+   */
+  get openBlockersByTaskId$(): Observable<ReadonlyMap<string, readonly Task[]>> {
+    this._openBlockers$ ??= this._buildOpenBlockers$();
+    return this._openBlockers$;
   }
 
   /**
@@ -83,21 +100,100 @@ export class TaskBlockingService {
    * completing it and its blocked task together is one intent, not a warning.
    */
   confirmCompleteMany(taskIds: readonly string[]): Observable<boolean> {
-    if (!this.isEnabled()) return of(true);
+    return this.openBlockersByTaskId$.pipe(
+      take(1),
+      switchMap((openBlockers) => {
+        const inBatch = new Set(taskIds);
+        const titles: string[] = [];
+        const named = new Set<string>();
+        for (const taskId of taskIds) {
+          for (const blocker of openBlockers.get(taskId) ?? []) {
+            if (inBatch.has(blocker.id) || named.has(blocker.id)) continue;
+            named.add(blocker.id);
+            titles.push(blocker.title);
+          }
+        }
+        if (titles.length === 0) return of(true);
 
-    this._taskState ??= this._store.selectSignal(selectTaskFeatureState);
-    const blockers = getBlockingTasksForMany(this._taskState(), taskIds);
-    if (blockers.length === 0) return of(true);
+        return this._matDialog
+          .open<DialogBlockedTaskComponent, DialogBlockedTaskData, boolean>(
+            DialogBlockedTaskComponent,
+            {
+              data: { blockers: titles },
+            },
+          )
+          .afterClosed()
+          .pipe(map((isConfirmed) => isConfirmed === true));
+      }),
+    );
+  }
 
-    return this._matDialog
-      .open<DialogBlockedTaskComponent, DialogBlockedTaskData, boolean>(
-        DialogBlockedTaskComponent,
-        {
-          data: { blockers: blockers.map((task) => task.title) },
-        },
-      )
-      .afterClosed()
-      .pipe(map((isConfirmed) => isConfirmed === true));
+  private _buildOpenBlockers$(): Observable<ReadonlyMap<string, readonly Task[]>> {
+    const isPluginEnabled$ = this._store.select(selectPluginMetadataFeatureState).pipe(
+      // A narrow store substitute may hold no plugin state at all; read it
+      // as "plugin disabled" instead of throwing inside the gate.
+      map(
+        (metadata) =>
+          !!metadata?.some(
+            (entry) => entry.id === TASK_DEPENDENCIES_PLUGIN_ID && entry.isEnabled,
+          ),
+      ),
+    );
+    const blockersByTaskId$ = this._store.select(selectPluginUserDataFeatureState).pipe(
+      switchMap((entries) => this._decodeRecords$(entries ?? [])),
+      map((records) => {
+        const blockersByTaskId = new Map<string, readonly string[]>();
+        for (const [taskId, blockedBy] of records) {
+          if (blockedBy.length) blockersByTaskId.set(taskId, blockedBy);
+        }
+        return blockersByTaskId;
+      }),
+    );
+
+    return combineLatest([
+      isPluginEnabled$,
+      blockersByTaskId$,
+      this._store.select(selectTaskFeatureState),
+    ]).pipe(
+      map(([isPluginEnabled, blockersByTaskId, taskState]) =>
+        isPluginEnabled
+          ? this._openBlockersOf(blockersByTaskId, taskState)
+          : EMPTY_BLOCKERS,
+      ),
+    );
+  }
+
+  /** One decoded record per deps entry, synchronous while none is compressed. */
+  private _decodeRecords$(
+    entries: PluginUserData[],
+  ): Observable<(readonly [string, readonly string[]])[]> {
+    const records: (readonly [string, Observable<readonly string[]>])[] = [];
+    for (const entry of entries) {
+      const taskId = taskIdFromDependencyEntityId(entry.id);
+      if (taskId) records.push([taskId, decodeBlockersRecord(entry.data)] as const);
+    }
+    if (records.length === 0) return of([]);
+    return combineLatest(
+      records.map(([taskId, blockedBy$]) =>
+        blockedBy$.pipe(map((blockedBy) => [taskId, blockedBy] as const)),
+      ),
+    );
+  }
+
+  private _openBlockersOf(
+    blockersByTaskId: ReadonlyMap<string, readonly string[]>,
+    taskState: TaskState,
+  ): ReadonlyMap<string, readonly Task[]> {
+    const entities = taskState?.entities ?? {};
+    const openBlockers = new Map<string, readonly Task[]>();
+    for (const [taskId, blockedBy] of blockersByTaskId) {
+      if (!entities[taskId]) continue;
+      const open = blockedBy
+        .map((blockerId) => entities[blockerId])
+        .filter((blocker): blocker is Task => !!blocker && !blocker.isDone);
+      if (open.length) openBlockers.set(taskId, open);
+    }
+    return openBlockers;
   }
 }
 

@@ -230,7 +230,7 @@ describe('PlannerTaskComponent', () => {
         },
         {
           task: makeTask({ id: 'y' }),
-          type: 'blocks',
+          type: 'causes',
         },
       ]);
       const { fixture } = create(makeTask());

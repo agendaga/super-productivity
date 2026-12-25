@@ -1,11 +1,9 @@
-import { GlobalConfigService } from '../../../config/global-config.service';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
   input,
-  linkedSignal,
   signal,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -61,23 +59,11 @@ export class TaskRelatedTasksPanelComponent {
   readonly task = input.required<Task>();
 
   readonly T = T;
-  private readonly _features = inject(GlobalConfigService).appFeatures;
-  readonly linkableTypes = computed(() =>
-    TASK_RELATIONSHIP_TYPES.filter(
-      (type) =>
-        this._features()?.isBlockedByRelationshipsEnabled === true ||
-        (type !== 'blocks' && type !== 'blocked by'),
-    ),
-  );
+  /** Every stored kind is informational and linkable; blocking lives in the
+   * Task Dependencies plugin, which manages its blockers elsewhere. */
+  readonly linkableTypes = TASK_RELATIONSHIP_TYPES;
   readonly typeLabelKeyOf = getTaskRelationshipTypeLabelKey;
-  readonly selectedType = linkedSignal<
-    readonly TaskRelationshipType[],
-    TaskRelationshipType
-  >({
-    source: this.linkableTypes,
-    computation: (types, previous) =>
-      previous && types.includes(previous.value) ? previous.value : 'related to',
-  });
+  readonly selectedType = signal<TaskRelationshipType>('related to');
   // Bumping the key re-creates the picker after a pick, which clears its typed text.
   private readonly _pickerRemountKey = signal(0);
   readonly pickerRemountKeys = computed(() => [this._pickerRemountKey()]);
@@ -137,7 +123,7 @@ export class TaskRelatedTasksPanelComponent {
 
   onTypeChange(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
-    const type = this.linkableTypes().find((allowed) => allowed === value);
+    const type = this.linkableTypes.find((allowed) => allowed === value);
     if (type) {
       this.selectedType.set(type);
     }
@@ -174,8 +160,7 @@ export class TaskRelatedTasksPanelComponent {
     const task = this.task();
     // Create-and-link is one op on one entity: the created task's ID is
     // generated up front, biased to sort below this task's so the created task
-    // is the canonical holder, and the relationship rides on the add op
-    // ("source blocks new" stores as new "blocked by" source).
+    // is the canonical holder, and the relationship rides on the add op.
     const newTaskId = createRelatedTaskId(task.id);
     const canonical = getCanonicalTaskRelationship(
       task.id,

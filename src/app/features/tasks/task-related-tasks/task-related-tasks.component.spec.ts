@@ -59,7 +59,7 @@ describe('TaskRelatedTasksComponent', () => {
     } as Project;
     projects.set([project]);
     related.set([
-      { task: crossProject, type: 'blocked by' },
+      { task: crossProject, type: 'caused by' },
       { task: crossProject, type: 'causes' },
       { task: sameProject, type: 'related to' },
     ]);
@@ -70,7 +70,7 @@ describe('TaskRelatedTasksComponent', () => {
       fixture.nativeElement.querySelectorAll('.related-tasks__item'),
     ) as HTMLElement[];
     expect(rows).toHaveSize(2);
-    expect(rows[0].textContent).toContain(T.F.TASK.RELATED_TASKS.TYPE_BLOCKED_BY);
+    expect(rows[0].textContent).toContain(T.F.TASK.RELATED_TASKS.TYPE_CAUSED_BY);
     expect(rows[0].textContent).toContain(T.F.TASK.RELATED_TASKS.TYPE_CAUSES);
     expect(rows[0].textContent).toContain('A related task with a long title');
     expect(rows[0].querySelector('.related-tasks__project-icon')?.textContent).toContain(

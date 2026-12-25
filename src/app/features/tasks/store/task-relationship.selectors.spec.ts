@@ -16,40 +16,40 @@ const rel = (targetTaskId: string, type: TaskRelationship['type']): TaskRelation
 
 describe('selectRelatedTasks', () => {
   it('reads an outgoing relationship with its own label', () => {
-    const state = stateOf([task('a', [rel('b', 'blocks')]), task('b')]);
+    const state = stateOf([task('a', [rel('b', 'causes')]), task('b')]);
 
     const result = selectRelatedTasks.projector(state, { taskId: 'a' });
 
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocks']]);
+    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'causes']]);
   });
 
   it('reads an incoming relationship with the inverse label', () => {
-    const state = stateOf([task('a'), task('b', [rel('a', 'blocks')])]);
+    const state = stateOf([task('a'), task('b', [rel('a', 'causes')])]);
 
     const result = selectRelatedTasks.projector(state, { taskId: 'a' });
 
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocked by']]);
+    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'caused by']]);
   });
 
   it('reads a canonical relationship from either endpoint with inverse labels', () => {
-    const state = stateOf([task('a', [rel('z', 'blocked by')]), task('z')]);
+    const state = stateOf([task('a', [rel('z', 'caused by')]), task('z')]);
 
     expect(
       selectRelatedTasks
         .projector(state, { taskId: 'a' })
         .map((l) => [l.task.id, l.type]),
-    ).toEqual([['z', 'blocked by']]);
+    ).toEqual([['z', 'caused by']]);
     expect(
       selectRelatedTasks
         .projector(state, { taskId: 'z' })
         .map((l) => [l.task.id, l.type]),
-    ).toEqual([['a', 'blocks']]);
+    ).toEqual([['a', 'causes']]);
   });
 
   it('merges relationships stored on both ends, each read from the given task', () => {
     const state = stateOf([
       task('a', [rel('b', 'causes')]),
-      task('b', [rel('a', 'blocks')]),
+      task('b', [rel('a', 'causes')]),
       task('c', [rel('a', 'related to')]),
     ]);
 
@@ -58,29 +58,29 @@ describe('selectRelatedTasks', () => {
 
     expect(fromA.map((l) => [l.task.id, l.type])).toEqual([
       ['b', 'causes'],
-      ['b', 'blocked by'],
+      ['b', 'caused by'],
       ['c', 'related to'],
     ]);
     expect(fromB.map((l) => [l.task.id, l.type])).toEqual([
-      ['a', 'blocks'],
+      ['a', 'causes'],
       ['a', 'caused by'],
     ]);
   });
 
   it('shows the same fact once when both ends store it', () => {
     const state = stateOf([
-      task('a', [rel('b', 'blocks')]),
-      task('b', [rel('a', 'blocked by')]),
+      task('a', [rel('b', 'causes')]),
+      task('b', [rel('a', 'caused by')]),
     ]);
 
     const result = selectRelatedTasks.projector(state, { taskId: 'a' });
 
-    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'blocks']]);
+    expect(result.map((l) => [l.task.id, l.type])).toEqual([['b', 'causes']]);
   });
 
   it('filters dangling target ids', () => {
     const state = stateOf([
-      task('a', [rel('gone', 'blocks'), rel('b', 'causes')]),
+      task('a', [rel('gone', 'causes'), rel('b', 'causes')]),
       task('b'),
     ]);
 
@@ -90,28 +90,28 @@ describe('selectRelatedTasks', () => {
   });
 
   it('omits archived-style targets without changing the stored relationship', () => {
-    const source = task('a', [rel('old', 'blocks')]);
+    const source = task('a', [rel('old', 'causes')]);
     const state = stateOf([source]);
 
     expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
-    expect(source.relationships).toEqual([rel('old', 'blocks')]);
+    expect(source.relationships).toEqual([rel('old', 'causes')]);
   });
 
   it('hides relationships in both panels while either endpoint is a subtask', () => {
     const state = stateOf([
-      task('a', [rel('b', 'blocks')]),
+      task('a', [rel('b', 'causes')]),
       task('b', undefined, { parentId: 'parent' }),
       task('parent', undefined, { subTaskIds: ['b'] }),
     ]);
 
     expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
     expect(selectRelatedTasks.projector(state, { taskId: 'b' })).toEqual([]);
-    expect(state.entities.a?.relationships).toEqual([rel('b', 'blocks')]);
+    expect(state.entities.a?.relationships).toEqual([rel('b', 'causes')]);
   });
 
   it('shows the relationship again after the subtask is promoted', () => {
     const promotedState = stateOf([
-      task('a', [rel('b', 'blocks')]),
+      task('a', [rel('b', 'causes')]),
       task('b'),
       task('parent', undefined, { subTaskIds: [] }),
     ]);
@@ -120,16 +120,16 @@ describe('selectRelatedTasks', () => {
       selectRelatedTasks
         .projector(promotedState, { taskId: 'a' })
         .map((l) => [l.task.id, l.type]),
-    ).toEqual([['b', 'blocks']]);
+    ).toEqual([['b', 'causes']]);
     expect(
       selectRelatedTasks
         .projector(promotedState, { taskId: 'b' })
         .map((l) => [l.task.id, l.type]),
-    ).toEqual([['a', 'blocked by']]);
+    ).toEqual([['a', 'caused by']]);
   });
 
   it('returns nothing for a task that is not in the state', () => {
-    const state = stateOf([task('b', [rel('a', 'blocks')])]);
+    const state = stateOf([task('b', [rel('a', 'causes')])]);
 
     expect(selectRelatedTasks.projector(state, { taskId: 'a' })).toEqual([]);
   });

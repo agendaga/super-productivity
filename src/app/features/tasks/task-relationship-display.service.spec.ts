@@ -36,7 +36,7 @@ describe('TaskRelationshipDisplayService', () => {
   it('does not traverse links before first demand or on disabled updates', () => {
     const read = jasmine
       .createSpy('relationships')
-      .and.returnValue([{ targetTaskId: 'b', type: 'blocks' }]);
+      .and.returnValue([{ targetTaskId: 'b', type: 'causes' }]);
     const a = Object.defineProperty(createMockTask({ id: 'a' }), 'relationships', {
       get: read,
     });
@@ -67,7 +67,7 @@ describe('TaskRelationshipDisplayService', () => {
     // Stored on the higher-ID end: the read side merges it for both ends.
     const b = createMockTask({
       id: 'b',
-      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+      relationships: [{ targetTaskId: 'a', type: 'caused by' }],
     });
     const service = setup([a, b]);
 
@@ -99,12 +99,12 @@ describe('TaskRelationshipDisplayService', () => {
 
     const bWithLink = createMockTask({
       id: 'b',
-      relationships: [{ targetTaskId: 'a', type: 'blocked by' }],
+      relationships: [{ targetTaskId: 'a', type: 'caused by' }],
     });
     taskState.set(stateOf([a, bWithLink]));
     TestBed.flushEffects();
 
     expect(aSignal().length).toBe(1);
-    expect(aSignal()[0].type).toBe('blocks');
+    expect(aSignal()[0].type).toBe('causes');
   });
 });
