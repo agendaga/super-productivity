@@ -687,7 +687,7 @@ display.
   one entity's op.
 - **Strip-and-restore was implemented here first and reverted.** Removing
   pointing-at entries in the delete meta-reducer (as originally specified in the
-  relationships ticket) broke undo: the stripped entries lived on *other* tasks
+  relationships ticket) broke undo: the stripped entries lived on _other_ tasks
   and nothing recorded them for the restore. Doing it right means extending the
   synced undo payload with per-task stripped entries and re-proving convergence.
 - **The cleanup would not even be a guarantee.** A concurrent device whose
@@ -713,6 +713,63 @@ display.
 - A deterministic sweep/compaction op for dangling entries is built (then the
   cost line above changes)
 - The delete flow changes shape (e.g. delete becomes a declared multi-entity op)
+
+---
+
+### 13. Blocking Is Owned by the Task Dependencies Plugin; the Gate Only Reads It
+
+**Status**: ✅ Active (recorded 2026-12)
+
+**Decision**: The blocker relationship ("A is blocked by B") is stored by the
+bundled Task Dependencies plugin in its synced plugin user data — one record
+per blocked task at entity id `task-dependencies:deps:<taskId>` holding the
+versioned JSON `{"v":1,"blockedBy":[…]}`. `task.relationships` carries only the
+informational kinds (`related to`, `causes`, `caused by`). The core completion
+gate (`TaskBlockingService`) reads the plugin's records reactively — decode via
+the plugin-data codec, treat a blocker as open while its task exists in the
+task state and is not done — and fires only while the plugin is enabled. Core
+never writes blocker records: every change goes through the plugin's UI.
+
+**Rationale**:
+
+- Upstream has shipped the plugin since v20.3.0. A second, core-owned blocker
+  graph would split the data across two stores with no bridge, and every
+  plugin improvement (cycle prevention, delete cleanup, Gantt) would need a
+  core twin. Reading keeps one graph and one writer.
+- The gate's "resolved" semantics mirror the plugin's `getOpenBlockers`
+  exactly: an archived or deleted blocker is simply absent from the task
+  state, so no sync bookkeeping for blocker lifecycle exists core-side.
+- Completing while blocked stays a user decision (confirm dialog, override),
+  not a hard stop — the plugin cannot prevent completion, and the gate does
+  not pretend to. It also suppresses the auto-complete of a parent whose
+  subtasks are all done while the parent itself is blocked.
+- Disabling the plugin turns the prompt off without touching stored data;
+  no migration path exists or is needed.
+
+**Accepted costs**:
+
+- The gate depends on plugin-owned data: a blocker added by a second device
+  lands via the plugin's synced ops, and a write still inside the plugin's
+  rate-limit window is not yet visible to the gate (one-tick staleness).
+- Core shows no blocker management UI; the plugin's own context-menu entry and
+  detail block own that surface. If the plugin is removed upstream, the gate
+  goes with it.
+
+**Key Files**:
+
+- [`task-dependencies-data.util.ts`](src/app/plugins/util/task-dependencies-data.util.ts) —
+  entity-id prefix, record parse, decode
+- [`task-blocking.service.ts`](src/app/features/tasks/task-blocking.service.ts) —
+  the gate and the open-blockers stream
+- [`task-internal.effects.ts`](src/app/features/tasks/store/task-internal.effects.ts) —
+  auto-complete suppression reads the same stream
+- [`packages/plugin-dev/task-dependencies`](packages/plugin-dev/task-dependencies) —
+  the writer (`graph.ts` holds the record format)
+
+**When to Update This Pattern**:
+
+- The plugin's record format changes version (the `v` field)
+- Blocker management moves into core (then this record retires)
 
 ---
 
