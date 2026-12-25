@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Component, input, output, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { Store } from '@ngrx/store';
-import { TranslateModule } from '@ngx-translate/core';
+import { provideTranslateService } from '@ngx-translate/core';
 import { of } from 'rxjs';
 import { NavigateToTaskService } from '../../../../core-ui/navigate-to-task/navigate-to-task.service';
 import { TaskService } from '../../task.service';
@@ -94,8 +94,9 @@ describe('TaskRelatedTasksPanelComponent', () => {
     mockNavigate = jasmine.createSpyObj('NavigateToTaskService', ['navigate']);
 
     await TestBed.configureTestingModule({
-      imports: [TaskRelatedTasksPanelComponent, TranslateModule.forRoot()],
+      imports: [TaskRelatedTasksPanelComponent],
       providers: [
+        provideTranslateService(),
         { provide: Store, useValue: mockStore },
         { provide: GlobalConfigService, useValue: { appFeatures: features } },
         { provide: TaskService, useValue: mockTaskService },

@@ -1829,7 +1829,6 @@ describe('ConflictResolutionService', () => {
           entityId: SIBLING_ID,
           localOps,
           remoteOps,
-          suggestedResolution: 'manual',
         });
 
         for (const reverse of [false, true]) {
@@ -8461,7 +8460,6 @@ describe('ConflictResolutionService', () => {
         entityId: 'type-a',
         localOps: [localDelete],
         remoteOps: [remoteRename],
-        suggestedResolution: 'manual',
       } satisfies EntityConflict) as Operation[];
 
       const recreated = extractActionPayload(converted.payload);
