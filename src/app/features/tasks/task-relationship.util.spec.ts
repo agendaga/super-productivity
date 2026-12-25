@@ -8,7 +8,16 @@ import {
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
-import { TASK_DEPENDENCIES_ENTITY_ID_PREFIX } from '../../plugins/util/task-dependencies-data.util';
+import {
+  MAX_TASK_ID_LENGTH,
+  buildOpenTaskUrl,
+  isOpenTaskUrl,
+} from '../../../../electron/shared-with-frontend/open-task-url';
+import {
+  TASK_DEPENDENCIES_ENTITY_ID_PREFIX,
+  DEPS_STORE_KEY_PREFIX,
+} from '../../plugins/util/task-dependencies-data.util';
+import { MAX_PLUGIN_PERSISTENCE_KEY_LENGTH } from '../../plugins/util/plugin-persistence-key.util';
 
 /** The lowest possible Nano ID: every character is the alphabet's first one. */
 const LOWEST_NANO_ID = '-'.repeat(21);
@@ -186,12 +195,13 @@ describe('createRelatedTaskId', () => {
     );
   });
 
-  it('caps every constructed ID within the SuperSync entity-ID wire limit', () => {
+  it('caps every constructed ID within the overall task-ID limit', () => {
     // A 255-char ID is a valid task ID on the wire, but a related task minted
     // from it used to inherit the source's length and then grow: the old
     // construction sized the suffix from the source, so 21/500 draws from a
-    // valid 255-char source produced oversized IDs the server rejects with
-    // INVALID_ENTITY_ID.
+    // valid 255-char source produced oversized IDs. The cap (now the smallest
+    // of the desktop task-link, sync wire and plugin persistence-key budgets)
+    // keeps every constructed ID usable everywhere a task ID is used.
     const sourceId = nanoid(255);
     expect(sourceId.length).toBe(255);
     expect(sourceId.length).toBeLessThanOrEqual(SUPER_SYNC_MAX_ENTITY_ID_LENGTH);
@@ -205,21 +215,26 @@ describe('createRelatedTaskId', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('mirrors the server rule: the limit leaves room for the plugin record key on the wire', () => {
+  it('mirrors all three budgets: desktop task link, sync wire and plugin persistence key', () => {
     // The mirror of packages/super-sync-server …/validation.service.ts: an
     // entity id longer than SUPER_SYNC_MAX_ENTITY_ID_LENGTH is rejected with
-    // INVALID_ENTITY_ID, and a related task's ID must also fit inside the
-    // Task Dependencies plugin's per-task record entity id
-    // (`task-dependencies:deps:<taskId>`) plus its persistence key
-    // (`deps:<taskId>`). The cap must therefore be the smallest of those
-    // budgets, never the raw wire limit.
+    // INVALID_ENTITY_ID; a related task's ID must also fit inside the Task
+    // Dependencies plugin's per-task record entity id
+    // (`task-dependencies:deps:<taskId>`) and its persistence key
+    // (`deps:<taskId>`), and inside the desktop "Copy task link" guard
+    // (MAX_TASK_ID_LENGTH in electron/shared-with-frontend/open-task-url.ts,
+    // enforced by the protocol handler and the renderer's IPC parser). The
+    // cap must be the smallest of those budgets, never the raw wire limit.
+    expect(MAX_RELATED_TASK_ID_LENGTH).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
     expect(MAX_RELATED_TASK_ID_LENGTH).toBeLessThanOrEqual(
       SUPER_SYNC_MAX_ENTITY_ID_LENGTH,
     );
     expect(
       MAX_RELATED_TASK_ID_LENGTH + TASK_DEPENDENCIES_ENTITY_ID_PREFIX.length,
     ).toBeLessThanOrEqual(SUPER_SYNC_MAX_ENTITY_ID_LENGTH);
-    expect(MAX_RELATED_TASK_ID_LENGTH).toBeLessThan(255);
+    expect(MAX_RELATED_TASK_ID_LENGTH + DEPS_STORE_KEY_PREFIX.length).toBeLessThanOrEqual(
+      MAX_PLUGIN_PERSISTENCE_KEY_LENGTH,
+    );
   });
 
   it('stays within the limit across a 24-step chain that always decrements the last eligible position', () => {
@@ -254,15 +269,64 @@ describe('createRelatedTaskId', () => {
   });
 
   it('throws a loud, actionable error when the only decrementable positions exceed the limit', () => {
-    // The source is minimal up to the limit: its first 222 positions hold the
-    // alphabet's lowest character, and every later decrementable position
-    // would push the constructed ID past the length cap (its minimum suffix
-    // no longer fits). No lower ID within the limit exists, so the failure is
-    // loud instead of minting an ID the sync server would reject.
+    // The source is minimal up to the limit: its first 190 positions hold the
+    // alphabet's lowest character (that is cap(200) − MIN_SUFFIX_CHARS(10)),
+    // so every position eligible for the minimum suffix is already at the
+    // alphabet's bottom, and every later decrementable position would push
+    // the constructed ID past the length cap (its minimum suffix no longer
+    // fits). No lower ID within the limit exists, so the failure is loud
+    // instead of minting an ID the sync server would reject.
     const sourceId = '-'.repeat(222) + 'z'.repeat(33);
     expect(sourceId.length).toBe(255);
     expect(() => createRelatedTaskId(sourceId, [])).toThrowError(
       /no lower task ID within/,
     );
+    // The message names the binding budget so the limit's origin is actionable.
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(/desktop task-link/);
+  });
+
+  it('round-trips generated IDs through the desktop "Copy task link" URL path', () => {
+    // The desktop open-task guard (MAX_TASK_ID_LENGTH, enforced by
+    // normalizeOpenTaskId in the protocol handler and the renderer's IPC
+    // parser) silently drops ids longer than 200 chars: the copied link
+    // reports success but opening does nothing. Every generated ID must
+    // therefore survive buildOpenTaskUrl → isOpenTaskUrl.
+    const assertOpens = (id: string): void => {
+      expect(id.length).toBeLessThanOrEqual(MAX_TASK_ID_LENGTH);
+      expect(isOpenTaskUrl(buildOpenTaskUrl(id))).toBeTrue();
+    };
+
+    // 200 random sources, as ordinary create-and-link usage produces.
+    const randomIds = Array.from({ length: 200 }, () =>
+      createRelatedTaskId(nanoid(), []),
+    );
+    randomIds.forEach(assertOpens);
+
+    // A 50-step successive chain, each child the next source.
+    let sourceId = nanoid();
+    const chainIds: string[] = [];
+    for (let i = 0; i < 50; i++) {
+      const id = createRelatedTaskId(sourceId, chainIds);
+      chainIds.push(id);
+      sourceId = id;
+    }
+    chainIds.forEach(assertOpens);
+    expect(new Set(chainIds).size).toBe(chainIds.length);
+  });
+
+  it('throws loudly for a source at the previous cap that no longer admits a lower desktop-usable ID', () => {
+    // A 232-char source — the cap before the desktop budget joined — whose
+    // first 190 positions hold the alphabet's lowest character: with the
+    // tighter 200-char cap every position that could move down while keeping
+    // the minimum suffix either is already at the alphabet's bottom or would
+    // overshoot the desktop limit. No lower ID exists within the limit, so
+    // the failure is loud (create-and-link is refused) instead of producing a
+    // copied link that silently fails to open.
+    const sourceId = '-'.repeat(190) + 'z'.repeat(42);
+    expect(sourceId.length).toBe(232);
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(
+      /no lower task ID within/,
+    );
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(/desktop task-link/);
   });
 });

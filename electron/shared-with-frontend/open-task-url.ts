@@ -10,8 +10,13 @@ export const OPEN_TASK_PROTOCOL_ACTION = 'open-task';
  * Task ids are nanoids (21 chars), but older data and imports carry other
  * shapes, so this is a sanity cap against a garbage payload rather than a
  * format check.
+ *
+ * Exported so ID-producing frontend code can keep generated ids within the
+ * length this guard accepts — a longer id is copied as a link that reports
+ * success but silently fails to open (`normalizeOpenTaskId` drops it in both
+ * the main-process handler and the renderer's IPC payload check).
  */
-const MAX_TASK_ID_LENGTH = 200;
+export const MAX_TASK_ID_LENGTH = 200;
 
 export const buildOpenTaskUrl = (taskId: string): string =>
   `superproductivity://${OPEN_TASK_PROTOCOL_ACTION}?id=${encodeURIComponent(taskId)}`;
