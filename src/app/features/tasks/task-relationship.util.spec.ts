@@ -2,7 +2,6 @@ import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/
 import { stateOf } from './task.test-helper';
 import {
   createRelatedTaskId,
-  deriveBelowSourceId,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
@@ -66,63 +65,68 @@ describe('createRelatedTaskId', () => {
   it('generates an ID that sorts below the source, making the created task the holder', () => {
     const sourceId = 'a-large-source-id';
     for (let i = 0; i < 20; i++) {
-      const id = createRelatedTaskId(sourceId);
+      const id = createRelatedTaskId(sourceId, []);
       expect(id < sourceId).toBeTrue();
       expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(id);
     }
   });
 
-  it('stays below the lowest possible source, where no Nano draw can sort lower', () => {
-    // The lowest Nano ID sorts above or equal to every Nano ID, so the random
-    // draws always miss and the deterministic fallback has to produce the ID.
-    for (let i = 0; i < 5; i++) {
-      expect(createRelatedTaskId(LOWEST_NANO_ID) < LOWEST_NANO_ID).toBeTrue();
+  it('mints fresh, distinct IDs for identical inputs, as independent sessions would', () => {
+    // The old deterministic fallback derived the same ID for the same source
+    // in every session and on every device, so one of two create-and-links
+    // was silently swallowed by `addOne`. Generation is stateless and freshly
+    // random: two independent call sequences with identical arguments (fresh
+    // module graph, same source, same existing ids) must still get different,
+    // usable IDs.
+    const sourceId = 'a-large-source-id';
+    const firstSession = Array.from({ length: 20 }, () =>
+      createRelatedTaskId(sourceId, []),
+    );
+    const secondSession = Array.from({ length: 20 }, () =>
+      createRelatedTaskId(sourceId, []),
+    );
+    const all = [...firstSession, ...secondSession];
+
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) {
+      expect(id < sourceId).toBeTrue();
+      expect(getCanonicalTaskRelationship(sourceId, id, 'causes').holderTaskId).toBe(id);
     }
   });
 
-  it('mints distinct IDs across repeated creations from one source', () => {
-    // The fallback is deterministic, so the walk has to skip the IDs previous
-    // create-and-link calls already took from the same source.
-    const ids = Array.from({ length: 5 }, () => createRelatedTaskId(LOWEST_NANO_ID));
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-});
+  it('regenerates when a draw collides with an existing task instead of losing it', () => {
+    // The `draw` seam makes the collision deterministic: the first draw sorts
+    // below the source but is already taken by an existing task, the second
+    // sorts above it, and only the third is acceptable.
+    const existing = new Set(['taken-id']);
+    const draws = ['taken-id', 'z'.repeat(21), '0-fresh-id'];
+    let drawIndex = 0;
 
-describe('deriveBelowSourceId', () => {
-  it('walks the source one Nano character down at its last steppable position', () => {
-    expect(deriveBelowSourceId('z'.repeat(21))).toBe('z'.repeat(20) + 'y');
-    expect(deriveBelowSourceId('a'.repeat(21))).toBe('a'.repeat(20) + '_');
-    expect(deriveBelowSourceId('0'.repeat(21))).toBe('0'.repeat(20) + '-');
-  });
+    const id = createRelatedTaskId('zz-source', existing, () => draws[drawIndex++]);
 
-  it('steps down at an earlier position when the trailing ones are at the bottom', () => {
-    // The trailing `-` cannot go lower, so the walk continues left of it and
-    // fills the freed positions with the alphabet's highest character.
-    expect(deriveBelowSourceId('b' + '-'.repeat(20))).toBe('a' + 'z'.repeat(20));
+    expect(drawIndex).toBe(3);
+    expect(id).toBe('0-fresh-id');
+    expect(id < 'zz-source').toBeTrue();
+    expect(existing.has(id)).toBeFalse();
   });
 
-  it('shortens a source that is the lowest same-length ID', () => {
-    // Nothing sorts below the all-lowest ID at its own length; a prefix does.
-    expect(deriveBelowSourceId('-'.repeat(3))).toBe('--');
-  });
+  it('sustains 30+ successive creations from one source without a hang or throw', () => {
+    const sourceId = 'a-source';
+    const taken = new Set<string>();
+    const ids = Array.from({ length: 40 }, () => {
+      const id = createRelatedTaskId(sourceId, taken);
+      taken.add(id);
+      return id;
+    });
 
-  it('keeps repeated derivations distinct by skipping what was already handed out', () => {
-    // A fresh source, so this test does not depend on which IDs earlier tests
-    // already took from other sources (jasmine runs specs in random order).
-    const sourceId = 'v'.repeat(21);
-    const ids = Array.from({ length: 4 }, () => deriveBelowSourceId(sourceId));
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id < sourceId).toBeTrue();
   });
 
-  it('keeps repeated derivations from the lowest source distinct, too', () => {
-    // Exact values depend on which IDs earlier callers already took from this
-    // source, so assert the invariants the walk guarantees instead.
-    const ids = Array.from({ length: 4 }, () => deriveBelowSourceId(LOWEST_NANO_ID));
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ids) {
-      expect(LOWEST_NANO_ID.startsWith(id)).toBeTrue();
-      expect(id.length).toBeLessThan(LOWEST_NANO_ID.length);
-    }
+  it('throws a loud, actionable error when no draw can sort below the source', () => {
+    // The lowest possible Nano ID: every Nano draw sorts at or above it, so
+    // re-rolling cannot help. The old deterministic fallback silently crafted
+    // shortened IDs here; now the failure is loud and no task is lost.
+    expect(() => createRelatedTaskId(LOWEST_NANO_ID, [])).toThrowError(/exhausted 100/);
   });
 });

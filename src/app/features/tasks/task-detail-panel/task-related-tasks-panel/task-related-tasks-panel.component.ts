@@ -158,10 +158,15 @@ export class TaskRelatedTasksPanelComponent {
 
   onPickerCreate(request: { title: string; projectId: string | null }): void {
     const task = this.task();
-    // Create-and-link is one op on one entity: the created task's ID is
-    // generated up front, biased to sort below this task's so the created task
-    // is the canonical holder, and the relationship rides on the add op.
-    const newTaskId = createRelatedTaskId(task.id);
+    // Create-and-link is one op on one entity: the created task's ID is drawn
+    // fresh up front, below this task's so the created task is the canonical
+    // holder, and checked against the CURRENT task ids so a colliding ID is
+    // regenerated here instead of being silently swallowed by the add. The
+    // relationship rides on the add op.
+    const newTaskId = createRelatedTaskId(
+      task.id,
+      this._allTasks().map((candidate) => candidate.id),
+    );
     const canonical = getCanonicalTaskRelationship(
       task.id,
       newTaskId,
