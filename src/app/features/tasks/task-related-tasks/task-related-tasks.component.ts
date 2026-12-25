@@ -19,6 +19,12 @@ interface RelatedTaskRow {
   project?: Project;
 }
 
+interface RelatedTaskRowView extends RelatedTaskRow {
+  typeLabelKeys: string[];
+}
+
+const EMPTY_ROWS: RelatedTaskRowView[] = [];
+
 @Component({
   selector: 'task-related-tasks',
   templateUrl: './task-related-tasks.component.html',
@@ -32,12 +38,14 @@ export class TaskRelatedTasksComponent {
 
   readonly task = input.required<Task>();
 
-  readonly rows = computed(() => {
+  readonly rows = computed((): readonly RelatedTaskRowView[] => {
     const task = this.task();
     const relatedTasks = this._relationshipDisplay.relatedTasksForTask(task.id)();
-    const projectsById = new Map(
-      this._relationshipDisplay.projects().map((project) => [project.id, project]),
-    );
+    // Rows without relationships are the common case in long lists: stop
+    // before any grouping or project lookup work.
+    if (relatedTasks.length === 0) return EMPTY_ROWS;
+
+    const projectsById = this._relationshipDisplay.projectsById();
     const grouped = new Map<string, RelatedTaskRow>();
 
     for (const related of relatedTasks) {
