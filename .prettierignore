@@ -10,3 +10,7 @@ docs/public/.meta
 .prettierignore
 packages/super-sync-server/public/simplewebauthn-browser.min.js
 packages/super-sync-server/helm
+# The generator (tools/generate-repeat-reminder-fixtures.mjs) owns this file's
+# formatting: its --check compares against JSON.stringify byte-for-byte, and a
+# prettier pass collapses short arrays and breaks that comparison.
+android/app/src/test/resources/repeat-reminder-fixtures.json
