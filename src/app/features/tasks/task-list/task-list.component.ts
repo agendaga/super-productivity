@@ -754,6 +754,7 @@ export class TaskListComponent implements OnDestroy {
         targetListData,
         orderedIds,
       );
+      this._taskViewCustomizerService.setSort(DEFAULT_OPTIONS.sort);
     } else {
       const move = (): void => {
         this._move(

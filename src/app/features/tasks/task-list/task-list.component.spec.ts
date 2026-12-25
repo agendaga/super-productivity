@@ -1471,6 +1471,29 @@ describe('TaskListComponent', () => {
       );
     });
 
+    it('resets sorting after a successful drop into a subtask list', async () => {
+      const resetSort = spyOn(TestBed.inject(TaskViewCustomizerService), 'setSort');
+
+      await component.drop(
+        dropEvent({
+          previous: {
+            listId: 'PARENT',
+            listModelId: 'UNDONE',
+            filteredTasks: [{ id: 't1' }],
+          },
+          target: {
+            listId: 'SUB',
+            listModelId: 'p1',
+            filteredTasks: [{ id: 's1' }, { id: 's2' }],
+          },
+          dragged: { id: 't1', parentId: null },
+          currentIndex: 1,
+        }),
+      );
+
+      expect(resetSort).toHaveBeenCalledTimes(1);
+    });
+
     it('completes nothing when the completion gate declines an open task dropped into DONE', async () => {
       const taskBlockingService = TestBed.inject(TaskBlockingService);
       const resetSort = spyOn(TestBed.inject(TaskViewCustomizerService), 'setSort');
