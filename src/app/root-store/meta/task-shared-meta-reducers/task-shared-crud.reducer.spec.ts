@@ -11,6 +11,7 @@ import {
   TaskWithSubTasks,
 } from '../../../features/tasks/task.model';
 import { selectRelatedTasks } from '../../../features/tasks/store/task-relationship.selectors';
+import { createRelatedTaskId } from '../../../features/tasks/task-relationship.util';
 import { Tag } from '../../../features/tag/tag.model';
 import { Project } from '../../../features/project/project.model';
 import { WorkContextType } from '../../../features/work-context/work-context.model';
@@ -4709,6 +4710,29 @@ describe('taskSharedCrudMetaReducer', () => {
           { targetTaskId: 'a', type: 'caused by' },
         ]);
         expect(relationshipsOf(result, 'a')).toBeUndefined();
+      });
+
+      it('keeps every task when 30+ create-and-link tasks chain from one source', () => {
+        // Each created ID is checked against the ids already in task state
+        // (createRelatedTaskId's `existingTaskIds`), so a chain of creates
+        // from one source can neither collide with an existing task nor hit
+        // the old deterministic fallback's silent-loss / exhaustion modes.
+        let state = withTasks([{ id: 'a' }]);
+        const taken = new Set<string>(['a']);
+        for (let i = 0; i < 30; i++) {
+          const id = createRelatedTaskId('a', taken);
+          taken.add(id);
+
+          state = metaReducer(
+            state,
+            addWith(id, [{ targetTaskId: 'a', type: 'caused by' }]),
+          ) as RootState;
+
+          expect(state[TASK_FEATURE_NAME].entities[id]).toBeDefined();
+          expect(relationshipsOf(state, id)).toEqual([
+            { targetTaskId: 'a', type: 'caused by' },
+          ]);
+        }
       });
     });
 

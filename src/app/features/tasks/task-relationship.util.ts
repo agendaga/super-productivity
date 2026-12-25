@@ -1,4 +1,4 @@
-import { nanoid, urlAlphabet } from 'nanoid';
+import { nanoid } from 'nanoid';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
 import { T } from '../../t.const';
 
@@ -117,86 +117,46 @@ export const getCanonicalTaskRelationship = (
 };
 
 /**
- * Generates the ID for a task created together with a relationship, biased to
- * sort below `sourceTaskId` so the created task is the canonical relationship
- * holder (`getCanonicalTaskRelationship`). That lets create-and-link ride on
- * the created task's add op — one op, one entity. IDs are opaque; only their
+ * Generates the ID for a task created together with a relationship, drawn so
+ * it sorts below `sourceTaskId` and the created task becomes the canonical
+ * relationship holder (`getCanonicalTaskRelationship`). That keeps
+ * create-and-link a one-op, one-entity change: the relationship fact lives on
+ * the created task's entity, so the add op carries it to every client no
+ * matter which order the ops replay in — the write path would need a second
+ * write to the existing source task otherwise. IDs are opaque; only their
  * deterministic code-unit ordering matters.
  *
- * The nano-ID draws are capped: past a few unsuccessful ones the fallback
- * derives a below-source ID deterministically instead of re-rolling forever
- * (a Nano ID has roughly even odds of sorting below a fixed source, so an
- * unbounded loop is bounded in expectation but not in law).
+ * Every candidate is a FRESH Nano-ID draw — there is no deterministic
+ * fallback. A deterministic below-source derivation would hand the same ID to
+ * independent sessions and devices for the same source, and the losing
+ * create would be silently swallowed by `taskAdapter.addOne` (which retains
+ * the existing entity). `existingTaskIds` must be the ids of the CURRENT task
+ * state so an ID already taken by any task — here or on another client — is
+ * regenerated before dispatch instead of silently dropping the new task.
+ * Roughly half the draws sort below a given source and a Nano-ID collision is
+ * astronomically unlikely, so the 100-draw cap is a bound, not a budget; when
+ * it fires (a source at the very bottom of the Nano alphabet — e.g. crafted
+ * or legacy data — admits no lower Nano ID at all), the error is loud and
+ * actionable instead of a silently missing task. `draw` is a test seam for
+ * the collision specs.
  */
-export const createRelatedTaskId = (sourceTaskId: string): string => {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const id = nanoid();
-    if (id < sourceTaskId) return id;
+export const createRelatedTaskId = (
+  sourceTaskId: string,
+  existingTaskIds: ReadonlySet<string> | readonly string[],
+  draw: () => string = nanoid,
+): string => {
+  const usedIds =
+    existingTaskIds instanceof Set ? existingTaskIds : new Set(existingTaskIds);
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const id = draw();
+    if (id < sourceTaskId && !usedIds.has(id)) return id;
   }
-  return deriveBelowSourceId(sourceTaskId);
-};
-
-/**
- * The Nano ID alphabet, sorted by code unit. The derived IDs reuse only these
- * characters, and walking it *sorted* is what makes "one step down" mean
- * "sorts below" under the code-unit comparison the canonical holder rule uses
- * (the raw Nano alphabet is not code-unit-ordered).
- */
-const SORTED_NANO_ALPHABET = [...new Set(urlAlphabet)].sort().join('');
-const LOWEST_NANO_CHAR = SORTED_NANO_ALPHABET[0];
-const HIGHEST_NANO_CHAR = SORTED_NANO_ALPHABET[SORTED_NANO_ALPHABET.length - 1];
-
-/**
- * Fallback IDs already handed out, so a repeated create-and-link from one
- * source cannot derive the same ID twice when the random draws keep failing.
- * Only fallback IDs are tracked: random draws are unique like any other Nano ID.
- */
-const usedFallbackIds = new Set<string>();
-
-/**
- * Deterministically derives an ID that sorts below `sourceTaskId`: walk the
- * source's own characters from the end, and at the first position that has a
- * Nano character below it, step that character one down the sorted alphabet
- * while filling everything after it with the alphabet's highest character.
- * Later positions are free once an earlier one sorts strictly lower, so the
- * result is the immediate same-length predecessor.
- *
- * Positions holding the lowest Nano character (or a character below the
- * alphabet entirely) cannot step down, so the walk continues to the left of
- * them. When no position can step down, the source is already the lowest
- * same-length ID and the walk shortens it instead — a prefix sorts below its
- * extensions. The walk is bounded by the source's length in both directions.
- * Exported for the boundary specs; `createRelatedTaskId` is the entry point.
- */
-export const deriveBelowSourceId = (sourceTaskId: string): string => {
-  for (let cut = sourceTaskId.length; cut >= 1; cut--) {
-    const base = sourceTaskId.slice(0, cut);
-    for (let position = cut - 1; position >= 0; position--) {
-      const code = base.charCodeAt(position);
-      if (code <= LOWEST_NANO_CHAR.charCodeAt(0)) continue;
-      let nextIndex = SORTED_NANO_ALPHABET.length - 1;
-      while (SORTED_NANO_ALPHABET.charCodeAt(nextIndex) >= code) nextIndex--;
-      const candidate =
-        base.slice(0, position) +
-        SORTED_NANO_ALPHABET[nextIndex] +
-        HIGHEST_NANO_CHAR.repeat(cut - 1 - position);
-      if (!usedFallbackIds.has(candidate)) {
-        usedFallbackIds.add(candidate);
-        return candidate;
-      }
-      // Collision with a previous fallback: skip it by continuing the walk.
-    }
-    // Every position of this length is at the alphabet's lowest: nothing below
-    // exists here. The prefix itself is the next ID below the source — but only
-    // a strict one; the full-length base is the source, not below it.
-    if (cut < sourceTaskId.length && !usedFallbackIds.has(base)) {
-      usedFallbackIds.add(base);
-      return base;
-    }
-  }
-  // Unreachable for real IDs: it would take every position of every length
-  // holding the alphabet's lowest character with all prefixes handed out.
-  throw new Error(`createRelatedTaskId: no ID sorts below "${sourceTaskId}"`);
+  throw new Error(
+    `createRelatedTaskId: exhausted 100 fresh ID draws without finding an ID ` +
+      `that sorts below "${sourceTaskId}" and is unused. A source ID at the ` +
+      `very bottom of the Nano alphabet (crafted or legacy data) admits no ` +
+      `lower ID; no task was created.`,
+  );
 };
 
 /**
