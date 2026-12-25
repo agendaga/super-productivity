@@ -7,6 +7,14 @@ export const SUPER_SYNC_MAX_CLIENT_ID_LENGTH = 255;
 export const SUPER_SYNC_MAX_OPS_PER_UPLOAD = 100;
 export const SUPER_SYNC_MAX_ENTITY_IDS_PER_OP = 1000;
 
+/**
+ * Maximum length of one entity id on the SuperSync wire. The server's
+ * validation enforces this for `entityId` and every `entityIds` element
+ * (sync/services/validation.service.ts, `INVALID_ENTITY_ID`), so client code
+ * that constructs entity ids must stay within it.
+ */
+export const SUPER_SYNC_MAX_ENTITY_ID_LENGTH = 255;
+
 export const SUPER_SYNC_OP_TYPES = [
   'CRT',
   'UPD',

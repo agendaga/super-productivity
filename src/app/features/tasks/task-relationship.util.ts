@@ -1,6 +1,12 @@
 import { urlAlphabet } from 'nanoid';
+import { SUPER_SYNC_MAX_ENTITY_ID_LENGTH } from '@sp/shared-schema';
 import { Task, TaskRelationship, TaskRelationshipType, TaskState } from './task.model';
 import { T } from '../../t.const';
+import {
+  DEPS_STORE_KEY_PREFIX,
+  TASK_DEPENDENCIES_ENTITY_ID_PREFIX,
+} from '../../plugins/util/task-dependencies-data.util';
+import { MAX_PLUGIN_PERSISTENCE_KEY_LENGTH } from '../../plugins/util/plugin-persistence-key.util';
 
 export interface RelatedTask {
   task: Task;
@@ -136,6 +142,29 @@ const NANO_CHARS: readonly string[] = [...urlAlphabet].sort();
  */
 const MIN_SUFFIX_CHARS = 10;
 
+/**
+ * The longest ID `createRelatedTaskId` may construct. A related task's ID has
+ * to keep working everywhere a task ID is used, and two bounds apply:
+ *
+ * - The SuperSync server rejects any entity id longer than
+ *   `SUPER_SYNC_MAX_ENTITY_ID_LENGTH` (255) on the wire with
+ *   `INVALID_ENTITY_ID`. The bundled Task Dependencies plugin stores one
+ *   record per blocked task at entity id `task-dependencies:deps:<taskId>`,
+ *   so a task ID that becomes a record's entity id shares that 255-char
+ *   budget with the record's 23-char prefix.
+ * - The plugin passes `deps:<taskId>` as its persistence key, and the host
+ *   rejects persistence keys longer than `MAX_PLUGIN_PERSISTENCE_KEY_LENGTH`
+ *   (256) — `deps:` (5 chars) leaves 251 for the task ID.
+ *
+ * The smaller bound (232) is the one that applies; without it, a chain of
+ * create-and-links grows its IDs until a minted ID is rejected by the server
+ * or the plugin's write throws.
+ */
+export const MAX_RELATED_TASK_ID_LENGTH = Math.min(
+  SUPER_SYNC_MAX_ENTITY_ID_LENGTH - TASK_DEPENDENCIES_ENTITY_ID_PREFIX.length,
+  MAX_PLUGIN_PERSISTENCE_KEY_LENGTH - DEPS_STORE_KEY_PREFIX.length,
+);
+
 /** The Nano-alphabet characters sorting strictly below `ch` by code unit. */
 const nanoCharsBelow = (ch: string): readonly string[] => {
   let count = 0;
@@ -166,9 +195,14 @@ const randomIntBelow = (maxExclusive: number): number => {
  * kept, and every position after it is filled with fresh random alphabet
  * characters — topped up to `MIN_SUFFIX_CHARS` when the position is at the
  * end, because a shorter suffix could not carry Nano-scale per-call entropy
- * (see there). The first differing position is the moved-down one, so the
- * result is strictly below the source, and the random position, character and
- * suffix make it freshly random per call — independent sessions mint
+ * (see there). The suffix LENGTH is drawn uniformly between that minimum and
+ * what the length cap still allows, which adds entropy while keeping every
+ * constructed ID within `MAX_RELATED_TASK_ID_LENGTH`. Only positions that
+ * leave room for the minimum suffix within that cap are eligible — the cap
+ * exists because a related task's ID must stay usable on the SuperSync wire
+ * and inside the plugin's record keys (see there) — and the first differing
+ * position is the moved-down one, so the result is strictly below the source.
+ * The random position, character and suffix make it freshly random per call — independent sessions mint
  * different IDs for the same source, so a losing create-and-link cannot be
  * silently swallowed by `taskAdapter.addOne` (which retains the existing
  * entity). A deterministic below-source derivation would hand the same ID to
@@ -182,12 +216,18 @@ const randomIntBelow = (maxExclusive: number): number => {
  * already taken by any task — here or on another client — is regenerated
  * (fresh position, character and suffix) before dispatch instead of silently
  * dropping the new task. The construction terminates whenever any position is
- * decrementable — for a real Nano source that is always the case — and the
- * loud throw fires only when the source is the lexicographically minimal
- * possible ID (every position already holds the alphabet's lowest character
- * in code-unit order), where no lower ID exists at all; then no task is
- * created and the error is loud and actionable instead of a silently missing
- * task. `random` is a test seam for the collision specs.
+ * decrementable — for a real Nano source that is always the case. The loud
+ * throw fires when NO position both admits a lower character and leaves room
+ * for the minimum suffix within `MAX_RELATED_TASK_ID_LENGTH`. That happens in
+ * two cases: the source is the lexicographically minimal possible ID (every
+ * position already holds the alphabet's lowest character in code-unit order),
+ * or the source is minimal up to the cap — its first
+ * `MAX_RELATED_TASK_ID_LENGTH - MIN_SUFFIX_CHARS` positions all hold the
+ * alphabet's lowest character, so every decrementable position would push the
+ * constructed ID past the length limit. In both cases no lower ID exists
+ * within the limit, no task is created, and the error is loud and actionable
+ * instead of a silently missing task or an ID the server would reject.
+ * `random` is a test seam for the collision specs.
  */
 export const createRelatedTaskId = (
   sourceTaskId: string,
@@ -200,13 +240,23 @@ export const createRelatedTaskId = (
   const decrementablePositions: { index: number; below: readonly string[] }[] = [];
   for (let index = 0; index < sourceTaskId.length; index++) {
     const below = nanoCharsBelow(sourceTaskId[index]);
-    if (below.length > 0) decrementablePositions.push({ index, below });
+    if (
+      below.length > 0 &&
+      // Keep the whole construction within the length limit: the minimum
+      // suffix must still fit after this position (see MAX_RELATED_TASK_ID_LENGTH).
+      index + 1 + MIN_SUFFIX_CHARS <= MAX_RELATED_TASK_ID_LENGTH
+    ) {
+      decrementablePositions.push({ index, below });
+    }
   }
   if (decrementablePositions.length === 0) {
     throw new Error(
-      `createRelatedTaskId: "${sourceTaskId}" is the lexicographically minimal ` +
-        `possible task ID — no position admits a Nano-alphabet character ` +
-        `sorting below it, so no lower ID exists; no task was created.`,
+      `createRelatedTaskId: "${sourceTaskId}" admits no lower task ID within ` +
+        `the ${MAX_RELATED_TASK_ID_LENGTH}-character limit: every position that ` +
+        `could move down within the Nano alphabet would leave no room for the ` +
+        `minimum random suffix (or is already at the alphabet's lowest ` +
+        `character), so any lower ID would exceed the limit and be rejected on ` +
+        `the sync wire; no task was created.`,
     );
   }
 
@@ -214,7 +264,9 @@ export const createRelatedTaskId = (
     const { index, below } =
       decrementablePositions[random(decrementablePositions.length)];
     let candidate = sourceTaskId.slice(0, index) + below[random(below.length)];
-    const suffixLength = Math.max(sourceTaskId.length - index - 1, MIN_SUFFIX_CHARS);
+    const maxSuffixLength = MAX_RELATED_TASK_ID_LENGTH - index - 1;
+    const suffixLength =
+      MIN_SUFFIX_CHARS + random(maxSuffixLength - MIN_SUFFIX_CHARS + 1);
     for (let i = 0; i < suffixLength; i++) {
       candidate += NANO_CHARS[random(NANO_CHARS.length)];
     }

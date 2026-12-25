@@ -13,7 +13,11 @@ import {
   sanitizeVectorClock,
   validatePayload,
 } from '../sync.types';
-import { ENTITY_TYPES, SUPER_SYNC_MAX_ENTITY_IDS_PER_OP } from '@sp/shared-schema';
+import {
+  ENTITY_TYPES,
+  SUPER_SYNC_MAX_ENTITY_ID_LENGTH,
+  SUPER_SYNC_MAX_ENTITY_IDS_PER_OP,
+} from '@sp/shared-schema';
 import { Logger } from '../../logger';
 
 /**
@@ -116,7 +120,10 @@ export class ValidationService {
       };
     }
     if (op.entityId !== undefined && op.entityId !== null) {
-      if (typeof op.entityId !== 'string' || op.entityId.length > 255) {
+      if (
+        typeof op.entityId !== 'string' ||
+        op.entityId.length > SUPER_SYNC_MAX_ENTITY_ID_LENGTH
+      ) {
         return {
           valid: false,
           error: 'Invalid entityId format or length',
@@ -149,7 +156,11 @@ export class ValidationService {
         };
       }
       for (const id of op.entityIds) {
-        if (typeof id !== 'string' || id.length > 255 || id.trim().length === 0) {
+        if (
+          typeof id !== 'string' ||
+          id.length > SUPER_SYNC_MAX_ENTITY_ID_LENGTH ||
+          id.trim().length === 0
+        ) {
           return {
             valid: false,
             error: 'Invalid entityIds element: must be a non-empty string <= 255 chars',

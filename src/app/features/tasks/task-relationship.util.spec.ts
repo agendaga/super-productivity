@@ -1,11 +1,14 @@
 import { createMockTask } from '../../root-store/meta/task-shared-meta-reducers/test-utils';
 import { nanoid } from 'nanoid';
+import { SUPER_SYNC_MAX_ENTITY_ID_LENGTH } from '@sp/shared-schema';
 import { stateOf } from './task.test-helper';
 import {
+  MAX_RELATED_TASK_ID_LENGTH,
   createRelatedTaskId,
   getCanonicalTaskRelationship,
   getRelatedTasksByTaskId,
 } from './task-relationship.util';
+import { TASK_DEPENDENCIES_ENTITY_ID_PREFIX } from '../../plugins/util/task-dependencies-data.util';
 
 /** The lowest possible Nano ID: every character is the alphabet's first one. */
 const LOWEST_NANO_ID = '-'.repeat(21);
@@ -114,12 +117,14 @@ describe('createRelatedTaskId', () => {
     // Rejection sampling failed here 97% of the time for chains of ten: once
     // the source sits low in the Nano alphabet, almost no random draw sorts
     // below it. Constructing one decrementable position per call keeps every
-    // step admissible.
+    // step admissible — and within the ID length limit, so a long chain can
+    // never mint an ID the sync server rejects.
     let sourceId = nanoid();
     const taken = new Set<string>();
     for (let i = 0; i < 50; i++) {
       const id = createRelatedTaskId(sourceId, taken);
       expect(id < sourceId).toBeTrue();
+      expect(id.length).toBeLessThanOrEqual(MAX_RELATED_TASK_ID_LENGTH);
       taken.add(id);
       sourceId = id;
     }
@@ -177,7 +182,87 @@ describe('createRelatedTaskId', () => {
     // lowest character in code-unit order, so nothing can be constructed below
     // it. The failure is loud and no task is lost.
     expect(() => createRelatedTaskId(LOWEST_NANO_ID, [])).toThrowError(
-      /no lower ID exists/,
+      /no lower task ID within/,
+    );
+  });
+
+  it('caps every constructed ID within the SuperSync entity-ID wire limit', () => {
+    // A 255-char ID is a valid task ID on the wire, but a related task minted
+    // from it used to inherit the source's length and then grow: the old
+    // construction sized the suffix from the source, so 21/500 draws from a
+    // valid 255-char source produced oversized IDs the server rejects with
+    // INVALID_ENTITY_ID.
+    const sourceId = nanoid(255);
+    expect(sourceId.length).toBe(255);
+    expect(sourceId.length).toBeLessThanOrEqual(SUPER_SYNC_MAX_ENTITY_ID_LENGTH);
+
+    const ids = Array.from({ length: 500 }, () => createRelatedTaskId(sourceId, []));
+
+    for (const id of ids) {
+      expect(id.length).toBeLessThanOrEqual(MAX_RELATED_TASK_ID_LENGTH);
+      expect(id < sourceId).toBeTrue();
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('mirrors the server rule: the limit leaves room for the plugin record key on the wire', () => {
+    // The mirror of packages/super-sync-server …/validation.service.ts: an
+    // entity id longer than SUPER_SYNC_MAX_ENTITY_ID_LENGTH is rejected with
+    // INVALID_ENTITY_ID, and a related task's ID must also fit inside the
+    // Task Dependencies plugin's per-task record entity id
+    // (`task-dependencies:deps:<taskId>`) plus its persistence key
+    // (`deps:<taskId>`). The cap must therefore be the smallest of those
+    // budgets, never the raw wire limit.
+    expect(MAX_RELATED_TASK_ID_LENGTH).toBeLessThanOrEqual(
+      SUPER_SYNC_MAX_ENTITY_ID_LENGTH,
+    );
+    expect(
+      MAX_RELATED_TASK_ID_LENGTH + TASK_DEPENDENCIES_ENTITY_ID_PREFIX.length,
+    ).toBeLessThanOrEqual(SUPER_SYNC_MAX_ENTITY_ID_LENGTH);
+    expect(MAX_RELATED_TASK_ID_LENGTH).toBeLessThan(255);
+  });
+
+  it('stays within the limit across a 24-step chain that always decrements the last eligible position', () => {
+    // The old construction grew unboundedly here: choosing the LAST
+    // decrementable position for 24 successive creations produced 261 chars.
+    // The cap makes every position that would overshoot the limit ineligible,
+    // and the suffix stops at what remains of the budget.
+    const pickLast = (maxExclusive: number): number => maxExclusive - 1;
+    let sourceId = nanoid();
+    for (let i = 0; i < 24; i++) {
+      const id = createRelatedTaskId(sourceId, [], pickLast);
+      expect(id.length).toBeLessThanOrEqual(MAX_RELATED_TASK_ID_LENGTH);
+      expect(id < sourceId).toBeTrue();
+      sourceId = id;
+    }
+  });
+
+  it('keeps a 50-step random chain within the limit, below source and unique', () => {
+    let sourceId = nanoid();
+    const taken = new Set<string>();
+    const ids: string[] = [];
+    for (let i = 0; i < 50; i++) {
+      const id = createRelatedTaskId(sourceId, taken);
+      expect(id.length).toBeLessThanOrEqual(MAX_RELATED_TASK_ID_LENGTH);
+      expect(id < sourceId).toBeTrue();
+      expect(taken.has(id)).toBeFalse();
+      taken.add(id);
+      ids.push(id);
+      sourceId = id;
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('throws a loud, actionable error when the only decrementable positions exceed the limit', () => {
+    // The source is minimal up to the limit: its first 222 positions hold the
+    // alphabet's lowest character, and every later decrementable position
+    // would push the constructed ID past the length cap (its minimum suffix
+    // no longer fits). No lower ID within the limit exists, so the failure is
+    // loud instead of minting an ID the sync server would reject.
+    const sourceId = '-'.repeat(222) + 'z'.repeat(33);
+    expect(sourceId.length).toBe(255);
+    expect(() => createRelatedTaskId(sourceId, [])).toThrowError(
+      /no lower task ID within/,
     );
   });
 });
