@@ -751,9 +751,17 @@ never writes blocker records: every change goes through the plugin's UI.
 - The gate depends on plugin-owned data: a blocker added by a second device
   lands via the plugin's synced ops, and a write still inside the plugin's
   persistence window is not yet visible to the gate. The plugin's writes are
-  rate-limited and coalesced (`MIN_PLUGIN_PERSIST_INTERVAL_MS`, 1,000 ms), so
-  a just-written record can lag up to that interval before it commits; reads
-  always reflect the last committed state, never the plugin's pending one.
+  rate-limited and coalesced (`MIN_PLUGIN_PERSIST_INTERVAL_MS`, 1,000 ms as
+  the coalescing interval), so a just-written record can lag up to that
+  interval before it commits; reads always reflect the last committed state,
+  never the plugin's pending one. Latency beyond the interval is possible
+  after the commit too: payloads past the plugin-data codec's compression
+  threshold are stored compressed and decode asynchronously, and dispatch
+  adds its own delay, so a committed record is not reflected in the gate's
+  graph until its decode resolves. The gate treats that in-flight window as
+  "graph unknown" and fails safe — completion confirmation waits it out and
+  the auto-complete suppression holds off, so the gate never silently
+  authorizes on a graph that predates a record already in state.
 - Core shows no blocker management UI; the plugin's own context-menu entry and
   detail block own that surface. If the plugin is removed upstream, the gate
   goes with it.

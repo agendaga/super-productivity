@@ -19,7 +19,9 @@ the rest of your data; the plugin makes no network requests.
 - When you complete a task, one calm notice tells you which tasks it unblocked
   (with a **Show** action). Completing a blocked task itself is confirmed by
   the app before it happens (core completion gate), so the plugin adds no
-  warning of its own.
+  warning of its own. The gate covers the in-app completion paths (task
+  detail, context menu, keyboard); explicit override paths without a dialog
+  surface complete without asking — see Known limits.
 
 ## Gantt rules
 
@@ -55,7 +57,17 @@ record.
 - No "blocked" badge in task lists. Completing a blocked task is confirmed by
   the app itself (the core gate reads the plugin's records); the plugin API
   can't prevent completion, so the plugin doesn't warn about blockers on
-  completion either.
+  completion either. The gate's confirmation covers in-app completion paths
+  only; these explicit overrides complete without asking: the local REST API
+  task PATCH
+  (`src/app/features/tasks/local-rest-api-task-routes.service.ts`), the
+  Android widget checkbox (`src/app/features/widget/store/widget.effects.ts`),
+  the Android notification action
+  (`src/app/features/android/android-notification-action.service.ts`), app
+  URI task actions
+  (`src/app/features/tasks/app-uri-actions/app-uri-task-actions.service.ts`),
+  and the reminder notification's "Done" action
+  (`src/app/features/reminder/reminder.module.ts`).
 - No drag-to-reschedule in the Gantt (v1 is read-only).
 - Restoring a task from "Recently deleted" does not restore its links (undo
   right after deleting does). Links are also kept if the app closes or the
