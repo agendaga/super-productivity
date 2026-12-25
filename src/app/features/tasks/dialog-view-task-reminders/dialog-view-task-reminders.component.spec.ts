@@ -1,12 +1,6 @@
 import { TaskBlockingService } from '../task-blocking.service';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
-import {
-  ComponentFixture,
-  fakeAsync,
-  flush,
-  TestBed,
-  tick,
-} from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
   MatDialog,

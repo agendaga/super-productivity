@@ -15,7 +15,6 @@ import {
 import { unique } from '../../../util/unique';
 import { TaskBulkActionService } from '../../tasks/task-bulk-action.service';
 import { TaskBlockingService } from '../../tasks/task-blocking.service';
-import { getCalendarDateForDueDay } from '../boards.util';
 import { dateStrToUtcDate } from '../../../util/date-str-to-utc-date';
 import { getDeadlineAutoPlanFields } from '../../tasks/util/get-deadline-auto-plan-fields';
 import { DateService } from '../../../core/date/date.service';
