@@ -52,13 +52,13 @@ export class TaskInternalEffects {
         this._taskBlocking.openBlockersByTaskId$,
       ),
       filter(
-        ([{ task }, tasksCfg, state]) =>
+        ([{ task }, tasksCfg, state, openBlockers]) =>
           !!tasksCfg &&
           tasksCfg.isAutoMarkParentAsDone &&
           !!task.changes.isDone &&
           !!state.entities[task.id as string]?.parentId,
       ),
-      filter(([action, , state, openBlockersByTaskId]) => {
+      filter(([action, , state, openBlockers]) => {
         const task = state.entities[action.task.id];
         if (!task || !task.parentId) {
           return false;
@@ -69,7 +69,14 @@ export class TaskInternalEffects {
         if (parent.isDone) {
           return false;
         }
-        if ((openBlockersByTaskId.get(parent.id)?.length ?? 0) > 0) {
+        // While a blocker record is still decoding the graph is unknown;
+        // acting on it could complete a parent whose blocker is already in
+        // state. Fail safe: suppress, the user completes it explicitly and
+        // that path asks first (TaskBlockingService).
+        if (!openBlockers.isSettled) {
+          return false;
+        }
+        if ((openBlockers.openBlockers.get(parent.id)?.length ?? 0) > 0) {
           return false;
         }
         const subTasks = parent.subTaskIds.map((id) => state.entities[id] as Task);

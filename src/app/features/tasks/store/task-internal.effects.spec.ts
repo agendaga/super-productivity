@@ -14,7 +14,12 @@ import {
 import { PluginUserData } from '../../../plugins/plugin-persistence.model';
 import { selectPluginMetadataFeatureState } from '../../../plugins/store/plugin-metadata.reducer';
 import { selectPluginUserDataFeatureState } from '../../../plugins/store/plugin-user-data.reducer';
-import { TASK_DEPENDENCIES_PLUGIN_ID } from '../../../plugins/util/task-dependencies-data.util';
+import {
+  DEPS_STORE_KEY_PREFIX,
+  TASK_DEPENDENCIES_PLUGIN_ID,
+} from '../../../plugins/util/task-dependencies-data.util';
+import { encodeForPersist } from '../../../plugins/util/plugin-data-codec';
+import { OpenBlockersSnapshot, TaskBlockingService } from '../task-blocking.service';
 import { DEFAULT_TASK, Task, TaskState } from '../task.model';
 import { WorkContextService } from '../../work-context/work-context.service';
 import { LOCAL_ACTIONS } from '../../../util/local-actions.token';
@@ -49,6 +54,22 @@ describe('TaskInternalEffects', () => {
   const depsEntry = (taskId: string, blockedBy: readonly string[]): PluginUserData => ({
     id: `${TASK_DEPENDENCIES_PLUGIN_ID}:deps:${taskId}`,
     data: JSON.stringify({ v: 1, blockedBy: [...blockedBy] }),
+  });
+
+  /**
+   * One plugin record whose payload passes the codec's compression threshold,
+   * so it is stored `GZ1:`-compressed and decodes asynchronously.
+   */
+  const compressedDepsEntry = async (
+    taskId: string,
+    blockedBy: readonly string[],
+  ): Promise<PluginUserData> => ({
+    id: `${TASK_DEPENDENCIES_PLUGIN_ID}:${DEPS_STORE_KEY_PREFIX}${taskId}`,
+    // Padding pushes the payload past the codec's compression threshold; the
+    // parser ignores unknown fields.
+    data: await encodeForPersist(
+      JSON.stringify({ v: 1, blockedBy: [...blockedBy], pad: 'x'.repeat(1100) }),
+    ),
   });
 
   const createTaskState = (
@@ -443,6 +464,71 @@ describe('TaskInternalEffects', () => {
         expect(emitted).toBe(false);
         done();
       }, 0);
+    });
+
+    it('should NOT mark a parent done while a compressed blocker record is still decoding', async () => {
+      // The live auto-completion subscription must behave like the completion
+      // gate: while a `GZ1:` record that just landed in state is still
+      // decoding, the open-blockers graph is UNKNOWN, and acting on the stale
+      // empty graph would auto-complete a parent whose blocker is already in
+      // state (the external reproduction). Fail safe: suppress.
+      const parentTask = createTask('parent', {
+        subTaskIds: ['sub1', 'sub2'],
+        isDone: false,
+      });
+      const subTask1 = createTask('sub1', { parentId: 'parent', isDone: true });
+      const subTask2 = createTask('sub2', { parentId: 'parent', isDone: true });
+      const blocker = createTask('blocker', { isDone: false });
+
+      store.overrideSelector(
+        selectTasksConfig,
+        createTasksConfig({ isAutoMarkParentAsDone: true }),
+      );
+      store.overrideSelector(
+        selectTaskFeatureState,
+        createTaskState([parentTask, subTask1, subTask2, blocker]),
+      );
+      store.overrideSelector(selectPluginUserDataFeatureState, []);
+      store.overrideSelector(selectPluginMetadataFeatureState, [
+        { id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true },
+      ]);
+      store.refreshState();
+
+      // Tracks the same shared stream the effect reads, so the wait below is
+      // keyed to the gate's own settle signal.
+      let snapshot: OpenBlockersSnapshot | undefined;
+      TestBed.inject(TaskBlockingService).openBlockersByTaskId$.subscribe(
+        (value) => (snapshot = value),
+      );
+      expect(snapshot?.isSettled).toBeTrue();
+
+      let emitted = 0;
+      effects.onAllSubTasksDone$.subscribe(() => emitted++);
+
+      const completion = TaskSharedActions.updateTask({
+        task: { id: 'sub2', changes: { isDone: true } },
+      });
+
+      // Positive control: no blocker records, the parent auto-completes.
+      actions$.next(completion);
+      expect(emitted).toBe(1);
+
+      // A compressed blocker record for the parent lands; the next
+      // completion action arrives while the decode is still in flight.
+      const entry = await compressedDepsEntry('parent', ['blocker']);
+      store.overrideSelector(selectPluginUserDataFeatureState, [entry]);
+      store.refreshState();
+      expect(snapshot?.isSettled).toBeFalse();
+      actions$.next(completion);
+      expect(emitted).toBe(1);
+
+      // Once decoded the parent is genuinely blocked → still suppressed.
+      for (let i = 0; i < 50 && !snapshot?.isSettled; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(snapshot?.isSettled).toBeTrue();
+      actions$.next(completion);
+      expect(emitted).toBe(1);
     });
 
     it('should NOT mark parent as done when config is disabled', (done) => {
