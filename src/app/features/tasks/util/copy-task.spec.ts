@@ -27,6 +27,7 @@ const FULL_TASK: Required<TaskCopy> = {
   parentId: 'parent',
   subTaskIds: ['sub'],
   nestedUnderId: 'sibling',
+  relationships: [],
   repeatCfgId: 'repeat',
   tagIds: ['tag', 'TODAY'],
   attachments: [{ id: 'link', type: 'LINK', path: 'https://example.test' }],

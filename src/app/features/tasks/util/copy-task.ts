@@ -38,6 +38,9 @@ export const TASK_COPY_RULES: { [K in keyof Required<TaskCopy>]: CopyRule<K> } =
   parentId: 'reset',
   subTaskIds: 'reset',
   nestedUnderId: 'reset',
+  // A relationship is a fact about this specific task; a duplicate starts
+  // without the original's links.
+  relationships: 'reset',
   repeatCfgId: 'reset',
 
   notes: 'copy',
