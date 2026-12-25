@@ -337,6 +337,17 @@ describe('TaskDetailPanelComponent', () => {
       expect(isExpanded()).toBeTrue();
     });
 
+    it('collapses again when the panel switches to another task', () => {
+      TestBed.inject(RelatedTasksSectionService).requestOpen('test-task-id');
+      fixture.detectChanges();
+      expect(isExpanded()).toBeTrue();
+
+      componentRef.setInput('task', { ...MOCK_TASK, id: 'other-task-id' });
+      fixture.detectChanges();
+
+      expect(isExpanded()).toBeFalse();
+    });
+
     it('stays collapsed for a request belonging to another task', () => {
       TestBed.inject(RelatedTasksSectionService).requestOpen('some-other-task');
       fixture.detectChanges();
