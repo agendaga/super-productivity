@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { signal, WritableSignal } from '@angular/core';
+import { computed, signal, WritableSignal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { MatTooltip } from '@angular/material/tooltip';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -24,6 +24,11 @@ describe('TaskRelatedTasksComponent', () => {
     openFor = jasmine.createSpy('openFor');
     const relationshipDisplay = {
       projects,
+      projectsById: computed(() => {
+        const projectsById = new Map<string, Project>();
+        for (const project of projects()) projectsById.set(project.id, project);
+        return projectsById;
+      }),
       relatedTasksForTask: () => related,
     };
 

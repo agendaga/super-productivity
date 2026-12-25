@@ -1,6 +1,7 @@
 import { computed, effect, inject, Injectable, Signal } from '@angular/core';
 import { selectAppFeaturesConfig } from '../config/store/global-config.reducer';
 import { Store } from '@ngrx/store';
+import { Project } from '../project/project.model';
 import { selectAllProjects } from '../project/store/project.selectors';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { RelatedTask, getRelatedTasksByTaskId } from './task-relationship.util';
@@ -23,6 +24,17 @@ export class TaskRelationshipDisplayService {
   private readonly _taskState = this._store.selectSignal(selectTaskFeatureState);
 
   readonly projects = this._store.selectSignal(selectAllProjects);
+
+  /**
+   * projectId → project, memoized per project-state change. Shared by every
+   * related-tasks row so the lookup map is built once instead of once per
+   * rendered task row (the component renders once per task in long lists).
+   */
+  readonly projectsById: Signal<ReadonlyMap<string, Project>> = computed(() => {
+    const projectsById = new Map<string, Project>();
+    for (const project of this.projects()) projectsById.set(project.id, project);
+    return projectsById;
+  });
 
   private readonly _features = this._store.selectSignal(selectAppFeaturesConfig);
   private readonly _index = computed(() =>

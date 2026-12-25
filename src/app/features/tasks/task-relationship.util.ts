@@ -186,17 +186,21 @@ export const getTaskRelationshipTypeLabelKey = (type: TaskRelationshipType): str
 const isTaskRelationshipAllowed = (
   source: TaskRelationshipEndpoint,
   candidate: TaskRelationship,
-  typesReadFromSource: readonly TaskRelationshipType[],
+  typesReadFromSource: ReadonlySet<TaskRelationshipType>,
 ): boolean => {
   if (candidate.targetTaskId === source.id) return false;
-  return !typesReadFromSource.includes(candidate.type);
+  return !typesReadFromSource.has(candidate.type);
 };
+
+const NO_TYPES: ReadonlySet<TaskRelationshipType> = new Set();
 
 /**
  * Returns the relationships to store on `source`, given the ones stored now and
  * the requested list. Entries already stored are kept without re-checking, so
  * saving an unrelated change never drops a link. New entries must pass the
- * validity rule. Duplicates are dropped.
+ * validity rule. Duplicates are dropped. Duplicate and validity checks read
+ * keyed sets built once per call, not rescans of the accepted/stored lists per
+ * entry.
  */
 export const sanitizeTaskRelationships = ({
   source,
@@ -207,18 +211,32 @@ export const sanitizeTaskRelationships = ({
   stored: readonly TaskRelationship[];
   requested: readonly TaskRelationship[];
 }): TaskRelationship[] => {
+  const storedKeys = new Set(
+    stored.map((relationship) =>
+      taskRelationshipDedupeKey(relationship.targetTaskId, relationship.type),
+    ),
+  );
+  const acceptedTypesByTargetId = new Map<string, Set<TaskRelationshipType>>();
   const accepted: TaskRelationship[] = [];
 
-  requested.forEach((candidate) => {
-    if (accepted.some((relationship) => isSameRelationship(relationship, candidate))) {
-      return;
+  const addAccepted = (relationship: TaskRelationship): void => {
+    accepted.push(relationship);
+    let types = acceptedTypesByTargetId.get(relationship.targetTaskId);
+    if (!types) {
+      types = new Set();
+      acceptedTypesByTargetId.set(relationship.targetTaskId, types);
     }
+    types.add(relationship.type);
+  };
 
-    const wasStored = stored.some((relationship) =>
-      isSameRelationship(relationship, candidate),
-    );
-    if (wasStored) {
-      accepted.push({ ...candidate });
+  requested.forEach((candidate) => {
+    const acceptedTypes = acceptedTypesByTargetId.get(candidate.targetTaskId);
+    if (acceptedTypes?.has(candidate.type)) return;
+
+    if (
+      storedKeys.has(taskRelationshipDedupeKey(candidate.targetTaskId, candidate.type))
+    ) {
+      addAccepted({ ...candidate });
       return;
     }
 
@@ -229,13 +247,10 @@ export const sanitizeTaskRelationships = ({
     );
     if (canonical.holderTaskId !== source.id) return;
 
-    const typesReadFromSource: TaskRelationshipType[] = [
-      ...accepted
-        .filter((relationship) => relationship.targetTaskId === candidate.targetTaskId)
-        .map((relationship) => relationship.type),
-    ];
-    if (isTaskRelationshipAllowed(source, canonical.relationship, typesReadFromSource)) {
-      accepted.push(canonical.relationship);
+    if (
+      isTaskRelationshipAllowed(source, canonical.relationship, acceptedTypes ?? NO_TYPES)
+    ) {
+      addAccepted(canonical.relationship);
     }
   });
 
@@ -258,22 +273,33 @@ export const getUnlinkableTaskIds = ({
   candidates: readonly (TaskRelationshipEndpoint & {
     relationships?: readonly TaskRelationship[];
   })[];
-}): string[] =>
-  candidates
+}): string[] => {
+  // The source's side of the rule is keyed once per call; only the candidate's
+  // own relationships are still scanned per candidate.
+  const typesFromSourceByTargetId = new Map<string, TaskRelationshipType[]>();
+  for (const relationship of source.relationships ?? []) {
+    let types = typesFromSourceByTargetId.get(relationship.targetTaskId);
+    if (!types) {
+      types = [];
+      typesFromSourceByTargetId.set(relationship.targetTaskId, types);
+    }
+    types.push(relationship.type);
+  }
+  const sourceSubTaskIds = new Set(source.subTaskIds ?? []);
+
+  return candidates
     .filter((target) => {
       const isExcludedByHierarchy =
         !!target.parentId ||
         target.id === source.parentId ||
-        !!source.subTaskIds?.includes(target.id) ||
+        sourceSubTaskIds.has(target.id) ||
         !!target.subTaskIds?.includes(source.id);
-      const typesReadFromSource: TaskRelationshipType[] = [
-        ...(source.relationships ?? [])
-          .filter((r) => r.targetTaskId === target.id)
-          .map((r) => r.type),
+      const typesReadFromSource = new Set<TaskRelationshipType>([
+        ...(typesFromSourceByTargetId.get(target.id) ?? []),
         ...(target.relationships ?? [])
           .filter((r) => r.targetTaskId === source.id)
           .map((r) => getInverseTaskRelationshipType(r.type)),
-      ];
+      ]);
       return (
         isExcludedByHierarchy ||
         !isTaskRelationshipAllowed(
@@ -284,6 +310,7 @@ export const getUnlinkableTaskIds = ({
       );
     })
     .map((target) => target.id);
+};
 
 /**
  * Related tasks of `taskId`, merging relationships stored on the task with those

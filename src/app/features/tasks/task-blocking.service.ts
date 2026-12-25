@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
 import { Observable, combineLatest, of } from 'rxjs';
-import { map, switchMap, take } from 'rxjs/operators';
+import { map, shareReplay, switchMap, take } from 'rxjs/operators';
 import { PluginUserData } from '../../plugins/plugin-persistence.model';
 import { selectPluginMetadataFeatureState } from '../../plugins/store/plugin-metadata.reducer';
 import { selectPluginUserDataFeatureState } from '../../plugins/store/plugin-user-data.reducer';
@@ -20,6 +20,8 @@ import { selectTaskFeatureState } from './store/task.selectors';
 import { Task, TaskState } from './task.model';
 
 const EMPTY_BLOCKERS: ReadonlyMap<string, readonly Task[]> = new Map();
+/** The shape `_decodeRecords$` emits while no deps record is present. */
+const EMPTY_DECODED_RECORDS: (readonly [string, readonly string[]])[] = [];
 
 /**
  * The one place that answers "may this task be completed?" for user intents.
@@ -56,9 +58,16 @@ export class TaskBlockingService {
    * common case — blocker lists are tiny) and asynchronous for compressed
    * ones, so consumers must not assume same-tick emission beyond the sources
    * they already treat as live.
+   *
+   * The stream is shared: the auto-complete suppression effect and every
+   * completion confirmation join one pipeline, and while it has no subscriber
+   * (and while the plugin is disabled) the plugin's records are neither
+   * subscribed to nor decoded.
    */
   get openBlockersByTaskId$(): Observable<ReadonlyMap<string, readonly Task[]>> {
-    this._openBlockers$ ??= this._buildOpenBlockers$();
+    this._openBlockers$ ??= this._buildOpenBlockers$().pipe(
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
     return this._openBlockers$;
   }
 
@@ -139,8 +148,18 @@ export class TaskBlockingService {
           ),
       ),
     );
-    const blockersByTaskId$ = this._store.select(selectPluginUserDataFeatureState).pipe(
-      switchMap((entries) => this._decodeRecords$(entries ?? [])),
+
+    // The enabled flag gates the records source itself, so a disabled gate
+    // never subscribes to — or decodes — the plugin's records. Re-enabling
+    // resubscribes and reads the committed records afresh.
+    const blockersByTaskId$ = isPluginEnabled$.pipe(
+      switchMap((isPluginEnabled) =>
+        isPluginEnabled
+          ? this._store
+              .select(selectPluginUserDataFeatureState)
+              .pipe(switchMap((entries) => this._decodeRecords$(entries ?? [])))
+          : of(EMPTY_DECODED_RECORDS),
+      ),
       map((records) => {
         const blockersByTaskId = new Map<string, readonly string[]>();
         for (const [taskId, blockedBy] of records) {
