@@ -2,9 +2,21 @@ import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
+import { createSelector } from '@ngrx/store';
 import { Observable, combineLatest, of } from 'rxjs';
-import { filter, map, shareReplay, startWith, switchMap, take } from 'rxjs/operators';
-import { PluginUserData } from '../../plugins/plugin-persistence.model';
+import {
+  distinctUntilChanged,
+  filter,
+  map,
+  shareReplay,
+  startWith,
+  switchMap,
+  take,
+} from 'rxjs/operators';
+import {
+  PluginUserData,
+  PluginUserDataState,
+} from '../../plugins/plugin-persistence.model';
 import { selectPluginMetadataFeatureState } from '../../plugins/store/plugin-metadata.reducer';
 import { selectPluginUserDataFeatureState } from '../../plugins/store/plugin-user-data.reducer';
 import {
@@ -19,7 +31,7 @@ import {
 import { selectTaskFeatureState } from './store/task.selectors';
 import { Task, TaskState } from './task.model';
 
-const EMPTY_BLOCKERS: ReadonlyMap<string, readonly Task[]> = new Map();
+const NO_PLUGIN_USER_DATA: PluginUserDataState = [];
 
 /**
  * The open-blockers graph plus whether it is safe to act on. Compressed
@@ -36,7 +48,12 @@ export type OpenBlockersSnapshot =
       readonly openBlockers: ReadonlyMap<string, readonly Task[]>;
     }
   | {
-      /** A records update is still decoding; the graph is unknown. */
+      /**
+       * The graph is unknown: a records update is still decoding, or the
+       * records in state changed since the settled stage was keyed (one
+       * reducer pass can replace a record and change the tasks together, and
+       * the stage from the replaced record must not be served).
+       */
       readonly isSettled: false;
       readonly openBlockers?: never;
     };
@@ -49,6 +66,55 @@ const PENDING: OpenBlockersSnapshot = { isSettled: false };
 const isSettledSnapshot = (
   snapshot: OpenBlockersSnapshot,
 ): snapshot is Extract<OpenBlockersSnapshot, { isSettled: true }> => snapshot.isSettled;
+
+/**
+ * The three state slices the gate reads, projected from ONE composed state.
+ * A single selector emission always pairs the task state with the plugin
+ * records of the SAME reducer pass — the atomicity a `combineLatest` of
+ * per-slice selectors cannot give: within one dispatch it briefly pairs a
+ * freshly settled records stage with the PREVIOUS task state (or vice
+ * versa), and that one-tick pairing silently authorized completions while a
+ * replaced record's blocker was already open (a remote op-log hydration can
+ * update both slices in ONE reducer pass).
+ */
+export interface BlockingInputs {
+  readonly taskState: TaskState | undefined;
+  readonly pluginUserData: PluginUserDataState;
+  readonly isPluginEnabled: boolean;
+}
+
+export const selectBlockingInputs = createSelector(
+  selectTaskFeatureState,
+  selectPluginUserDataFeatureState,
+  selectPluginMetadataFeatureState,
+  (taskState, pluginUserData, pluginMetadata): BlockingInputs => ({
+    taskState,
+    // A narrow store substitute may hold no plugin state at all; read it as
+    // "no records" / "plugin disabled" instead of throwing inside the gate.
+    // The shared empty keeps the reference stable across projections, so
+    // downstream identity checks do not spuriously re-key.
+    pluginUserData: pluginUserData ?? NO_PLUGIN_USER_DATA,
+    isPluginEnabled: !!pluginMetadata?.some(
+      (entry) => entry.id === TASK_DEPENDENCIES_PLUGIN_ID && entry.isEnabled,
+    ),
+  }),
+);
+
+/** Whether two inputs carry the same records generation (and enable flag). */
+const isSameRecordsGeneration = (a: BlockingInputs, b: BlockingInputs): boolean =>
+  a.isPluginEnabled === b.isPluginEnabled && a.pluginUserData === b.pluginUserData;
+
+/**
+ * What a narrow store substitute's slice-less read (undefined) means to the
+ * gate: no plugin state at all → records empty, plugin disabled, no tasks.
+ * Keeping the service constructible and fail-open there matches the previous
+ * per-slice reads (`metadata?.some`, `entries ?? []`).
+ */
+const NO_PLUGIN_STATE_INPUTS: BlockingInputs = {
+  taskState: undefined,
+  pluginUserData: NO_PLUGIN_USER_DATA,
+  isPluginEnabled: false,
+};
 
 /**
  * One decoded deps record. `null` blockers mark the pre-decode window of a
@@ -193,48 +259,63 @@ export class TaskBlockingService {
   }
 
   private _buildOpenBlockers$(): Observable<OpenBlockersSnapshot> {
-    const isPluginEnabled$ = this._store.select(selectPluginMetadataFeatureState).pipe(
-      // A narrow store substitute may hold no plugin state at all; read it
-      // as "plugin disabled" instead of throwing inside the gate.
-      map(
-        (metadata) =>
-          !!metadata?.some(
-            (entry) => entry.id === TASK_DEPENDENCIES_PLUGIN_ID && entry.isEnabled,
-          ),
-      ),
+    // ONE selector projects records, task state and the enable flag from one
+    // composed state, so a store change produces ONE inputs emission whose
+    // slices can never disagree.
+    const inputs$ = this._store.select(selectBlockingInputs).pipe(
+      // A narrow store substitute answers slice-less reads with undefined;
+      // read that as "no plugin state" instead of throwing inside the gate.
+      map((inputs) => inputs ?? NO_PLUGIN_STATE_INPUTS),
+      distinctUntilChanged(),
     );
 
-    // The enabled flag gates the records source itself, so a disabled gate
-    // never subscribes to — or decodes — the plugin's records. Re-enabling
-    // resubscribes and reads the committed records afresh. `switchMap` keys
-    // each records generation to the latest store emission: a newer
-    // generation replaces the inner pipeline, so only the latest
-    // generation's settle ever passes.
-    const recordsStage$ = isPluginEnabled$.pipe(
-      switchMap((isPluginEnabled) =>
-        isPluginEnabled
-          ? this._store
-              .select(selectPluginUserDataFeatureState)
-              .pipe(switchMap((entries) => this._decodeRecordsStage$(entries ?? [])))
-          : of(SETTLED_NO_RECORDS),
-      ),
+    // Decode generations keyed ONLY to the records part: a task-only change
+    // must not re-decode (and re-decompress) unchanged records, and must not
+    // reopen an unsettled window — the auto-complete suppression samples this
+    // stream at action time and would fail safe on every task change.
+    const stage$ = inputs$.pipe(
+      distinctUntilChanged(isSameRecordsGeneration),
+      switchMap((inputs) => {
+        const stage = inputs.isPluginEnabled
+          ? this._decodeRecordsStage$(inputs.pluginUserData)
+          : of(SETTLED_NO_RECORDS);
+        // Each stage emission carries the inputs generation it was keyed to,
+        // so the pairing below can tell whether the stage's records are the
+        // records CURRENTLY in state.
+        return stage.pipe(map((decoded) => ({ inputs, stage: decoded })));
+      }),
     );
 
-    return combineLatest([
-      isPluginEnabled$,
-      recordsStage$,
-      this._store.select(selectTaskFeatureState),
-    ]).pipe(
-      map(([isPluginEnabled, stage, taskState]) => {
-        if (!isPluginEnabled) return SETTLED(EMPTY_BLOCKERS);
-        // A record in state whose decode has not resolved: the graph must not
-        // be read, so the snapshot says unknown (fail-safe for consumers).
-        if (!stage.isSettled) return PENDING;
+    // `inputs$` is subscribed FIRST (combineLatest subscribes in array
+    // order), so within one store emission the inputs are updated before the
+    // stage re-keys. The pairing rule below then makes a settled stage escape
+    // only when it was keyed to the records generation currently in state:
+    //   - One dispatch replacing a record (and adding its blocker) first
+    //     pairs the NEW inputs with the OLD stage — a records-generation
+    //     mismatch, so the gate emits UNKNOWN instead of the old settled
+    //     graph; the re-keyed stage then settles pairing with the same
+    //     dispatch's task state.
+    //   - A task-only change keeps the records generation, so the settled
+    //     stage pairs with the fresh task state immediately — no re-decode,
+    //     no unsettled window.
+    //   - While a decode is in flight nothing settled escapes, exactly as
+    //     before.
+    return combineLatest([inputs$, stage$]).pipe(
+      map(([inputs, generation]) => {
+        if (
+          !isSameRecordsGeneration(generation.inputs, inputs) ||
+          !generation.stage.isSettled
+        ) {
+          // A record in state whose decode has not resolved, or a stage from
+          // an older records generation: the graph must not be read, so the
+          // snapshot says unknown (fail-safe for consumers).
+          return PENDING;
+        }
         const blockersByTaskId = new Map<string, readonly string[]>();
-        for (const [taskId, blockedBy] of stage.records) {
+        for (const [taskId, blockedBy] of generation.stage.records) {
           if (blockedBy.length) blockersByTaskId.set(taskId, blockedBy);
         }
-        return SETTLED(this._openBlockersOf(blockersByTaskId, taskState));
+        return SETTLED(this._openBlockersOf(blockersByTaskId, inputs.taskState));
       }),
     );
   }
@@ -272,7 +353,7 @@ export class TaskBlockingService {
 
   private _openBlockersOf(
     blockersByTaskId: ReadonlyMap<string, readonly string[]>,
-    taskState: TaskState,
+    taskState: TaskState | undefined,
   ): ReadonlyMap<string, readonly Task[]> {
     const entities = taskState?.entities ?? {};
     const openBlockers = new Map<string, readonly Task[]>();

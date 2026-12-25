@@ -30,6 +30,7 @@ import {
   selectTaskById,
   selectTaskFeatureState,
 } from '../../tasks/store/task.selectors';
+import { selectBlockingInputs } from '../../tasks/task-blocking.service';
 import { WorkContextService } from '../../work-context/work-context.service';
 import { ProjectService } from '../../project/project.service';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
@@ -983,6 +984,18 @@ describe('BoardPanelComponent - drop()', () => {
         if (selectorFn === selectAllTasksInActiveProjects) return of(tasks);
         if (selectorFn === selectTaskById)
           return of(tasks.find((task) => task.id === props?.id));
+        // The blocked-task gate reads ONE selector that projects the task
+        // state, the plugin's synced blocker records and the enable flag
+        // from one composed state.
+        if (selectorFn === selectBlockingInputs)
+          return of({
+            taskState: {
+              ids: tasks.map((task) => task.id),
+              entities: Object.fromEntries(tasks.map((task) => [task.id, task])),
+            },
+            pluginUserData: deps,
+            isPluginEnabled: true,
+          });
         if (selectorFn === selectTaskFeatureState)
           return of({
             ids: tasks.map((task) => task.id),

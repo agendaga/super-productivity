@@ -756,12 +756,18 @@ never writes blocker records: every change goes through the plugin's UI.
   interval before it commits; reads always reflect the last committed state,
   never the plugin's pending one. Latency beyond the interval is possible
   after the commit too: payloads past the plugin-data codec's compression
-  threshold are stored compressed and decode asynchronously, and dispatch
-  adds its own delay, so a committed record is not reflected in the gate's
-  graph until its decode resolves. The gate treats that in-flight window as
-  "graph unknown" and fails safe — completion confirmation waits it out and
-  the auto-complete suppression holds off, so the gate never silently
-  authorizes on a graph that predates a record already in state.
+  threshold are stored compressed and decode asynchronously, so a committed
+  record is not reflected in the gate's graph until its decode resolves. The
+  gate treats that in-flight window as "graph unknown" and fails safe —
+  completion confirmation waits it out and the auto-complete suppression
+  holds off. What the gate guarantees is snapshot consistency: records and
+  task state are projected by one selector, so a decision always pairs the
+  decoded record set with the task state of the same reducer pass, and a
+  graph keyed to a record that a newer state has replaced is never served —
+  within those bounds the gate does not authorize on a graph that predates a
+  record already committed in state. It makes no claim about the plugin's
+  uncommitted window: a blocker whose record is still pending in the plugin
+  stays invisible until it commits.
 - Core shows no blocker management UI; the plugin's own context-menu entry and
   detail block own that surface. If the plugin is removed upstream, the gate
   goes with it.
