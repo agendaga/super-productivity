@@ -113,6 +113,8 @@ const persistBlocker = async (
   // the store and the op-log before completing anything.
   await page.waitForTimeout(1500);
   await flushPendingWrites(page);
+  // Return to the work view: the task rows and done toggles live there.
+  await page.goto('/#/project/INBOX_PROJECT/tasks');
 };
 
 test.describe('Task blocking (via the Task Dependencies plugin)', () => {
@@ -124,6 +126,8 @@ test.describe('Task blocking (via the Task Dependencies plugin)', () => {
   }) => {
     await workViewPage.waitForTaskList();
     await enableTaskDependenciesPlugin(page);
+    // The plugin page leaves the app off the work view; task creation needs it.
+    await page.goto('/#/project/INBOX_PROJECT/tasks');
     await workViewPage.addTask('The blocker');
     await workViewPage.addTask('The blocked task');
     await expect(taskByTitle(page, 'The blocked task')).toBeVisible();
@@ -161,6 +165,8 @@ test.describe('Task blocking (via the Task Dependencies plugin)', () => {
   }) => {
     await workViewPage.waitForTaskList();
     await enableTaskDependenciesPlugin(page);
+    // The plugin page leaves the app off the work view; task creation needs it.
+    await page.goto('/#/project/INBOX_PROJECT/tasks');
     await workViewPage.addTask('Off blocker');
     await workViewPage.addTask('Off blocked task');
     await expect(taskByTitle(page, 'Off blocked task')).toBeVisible();
@@ -191,7 +197,7 @@ test.describe('Task blocking (via the Task Dependencies plugin)', () => {
     await page.waitForTimeout(1500);
     await flushPendingWrites(page);
 
-    await page.goto('/#/tag/TODAY/tasks');
+    await page.goto('/#/project/INBOX_PROJECT/tasks');
     await page.waitForLoadState('networkidle');
 
     await taskByTitle(page, 'Off blocked task').locator('done-toggle').first().click();
