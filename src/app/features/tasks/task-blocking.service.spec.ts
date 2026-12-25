@@ -1,10 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
-import { of } from 'rxjs';
-import { TaskBlockingService } from './task-blocking.service';
+import { BehaviorSubject, of } from 'rxjs';
+import { TaskBlockingService, OpenBlockersSnapshot } from './task-blocking.service';
 import { PluginUserData } from '../../plugins/plugin-persistence.model';
-import { TASK_DEPENDENCIES_PLUGIN_ID } from '../../plugins/util/task-dependencies-data.util';
+import {
+  TASK_DEPENDENCIES_PLUGIN_ID,
+  DEPS_STORE_KEY_PREFIX,
+} from '../../plugins/util/task-dependencies-data.util';
+import { encodeForPersist } from '../../plugins/util/plugin-data-codec';
 import { selectTaskFeatureState } from './store/task.selectors';
 import { selectPluginMetadataFeatureState } from '../../plugins/store/plugin-metadata.reducer';
 import { selectPluginUserDataFeatureState } from '../../plugins/store/plugin-user-data.reducer';
@@ -18,6 +22,37 @@ const depsEntry = (taskId: string, blockedBy: readonly string[]): PluginUserData
   id: `${TASK_DEPENDENCIES_PLUGIN_ID}:deps:${taskId}`,
   data: JSON.stringify({ v: 1, blockedBy: [...blockedBy] }),
 });
+
+/**
+ * One plugin record whose payload passes the codec's compression threshold,
+ * so it is stored `GZ1:`-compressed and decodes asynchronously.
+ */
+const compressedDepsEntry = async (
+  taskId: string,
+  blockedBy: readonly string[],
+): Promise<PluginUserData> => ({
+  id: `${TASK_DEPENDENCIES_PLUGIN_ID}:${DEPS_STORE_KEY_PREFIX}${taskId}`,
+  // Padding pushes the payload past the codec's compression threshold; the
+  // parser ignores unknown fields.
+  data: await encodeForPersist(
+    JSON.stringify({ v: 1, blockedBy: [...blockedBy], pad: 'x'.repeat(1100) }),
+  ),
+});
+
+/** Macrotask loop that outlasts a `GZ1:` decompression in the test browser. */
+const untilSettled = async (
+  read: () => OpenBlockersSnapshot | undefined,
+): Promise<void> => {
+  for (let i = 0; i < 50 && !read()?.isSettled; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+/** The settled graph of a snapshot, for assertions. */
+const settledBlockers = (
+  snapshot: OpenBlockersSnapshot | undefined,
+): ReadonlyMap<string, readonly Task[]> | undefined =>
+  snapshot?.isSettled === true ? snapshot.openBlockers : undefined;
 
 describe('TaskBlockingService', () => {
   let dialogOpen: jasmine.Spy;
@@ -253,8 +288,11 @@ describe('TaskBlockingService', () => {
   it('exposes the open blockers map for the auto-complete suppression', (done) => {
     setup(blockedPair(), { deps: waitingBlockedByBlocker });
 
-    service.openBlockersByTaskId$.subscribe((openBlockers) => {
-      expect(openBlockers.get('waiting')?.map((task) => task.id)).toEqual(['blocker']);
+    service.openBlockersByTaskId$.subscribe((snapshot) => {
+      if (!snapshot.isSettled) return;
+      expect(snapshot.openBlockers.get('waiting')?.map((task) => task.id)).toEqual([
+        'blocker',
+      ]);
       done();
     });
   });
@@ -262,9 +300,118 @@ describe('TaskBlockingService', () => {
   it('emits an empty map while the plugin is disabled', (done) => {
     setup(blockedPair(), { isPluginEnabled: false, deps: waitingBlockedByBlocker });
 
-    service.openBlockersByTaskId$.subscribe((openBlockers) => {
-      expect(openBlockers.size).toBe(0);
+    service.openBlockersByTaskId$.subscribe((snapshot) => {
+      if (!snapshot.isSettled) return;
+      expect(snapshot.openBlockers.size).toBe(0);
       done();
+    });
+  });
+
+  it('marks the graph unknown while a compressed record is decoding, then reflects it', (done) => {
+    // The live-subscriber shape of the external reproduction: with the
+    // pipeline hot and the graph settled empty, a compressed (`GZ1:`) blocker
+    // record lands in state. The snapshot must go UNKNOWN in the same tick —
+    // not keep serving the old graph — and only settle once the record has
+    // decoded.
+    const liveDialogOpen = jasmine.createSpy('open').and.returnValue({
+      afterClosed: () => of(true),
+    });
+    const deps$ = new BehaviorSubject<PluginUserData[]>([]);
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: Store,
+          useValue: {
+            select: (selector: unknown) => {
+              if (selector === selectTaskFeatureState) return of(stateOf(blockedPair()));
+              if (selector === selectPluginUserDataFeatureState) return deps$;
+              if (selector === selectPluginMetadataFeatureState)
+                return of([{ id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true }]);
+              throw new Error('Unexpected selector in TaskBlockingService');
+            },
+          },
+        },
+        { provide: MatDialog, useValue: { open: liveDialogOpen } },
+      ],
+    });
+    const live = TestBed.inject(TaskBlockingService);
+
+    let snapshot: OpenBlockersSnapshot | undefined;
+    live.openBlockersByTaskId$.subscribe((value) => (snapshot = value));
+    expect(snapshot?.isSettled).toBeTrue();
+    expect(settledBlockers(snapshot)?.size).toBe(0);
+
+    compressedDepsEntry('waiting', ['blocker']).then((entry) => {
+      deps$.next([entry]);
+
+      // The record is in state but still decoding: the graph must read as
+      // unknown right now, in the same tick.
+      expect(snapshot?.isSettled).toBeFalse();
+
+      untilSettled(() => snapshot).then(() => {
+        expect(snapshot?.isSettled).toBeTrue();
+        expect(
+          settledBlockers(snapshot)
+            ?.get('waiting')
+            ?.map((task) => task.id),
+        ).toEqual(['blocker']);
+        done();
+      });
+    });
+  });
+
+  it('does not authorize a confirmation arriving during a record’s decode window', async () => {
+    // Mirrors the external reproduction end to end: a live subscriber keeps
+    // the shared pipeline hot, the graph is settled and empty, a compressed
+    // blocker record lands, and confirmCompleteMany is called immediately.
+    // The stale graph must not authorize silently — the gate stays undecided
+    // until the decode resolves and then prompts, naming the blocker.
+    const confirmDialogOpen = jasmine.createSpy('open').and.returnValue({
+      afterClosed: () => of(true),
+    });
+    const deps$ = new BehaviorSubject<PluginUserData[]>([]);
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: Store,
+          useValue: {
+            select: (selector: unknown) => {
+              if (selector === selectTaskFeatureState) return of(stateOf(blockedPair()));
+              if (selector === selectPluginUserDataFeatureState) return deps$;
+              if (selector === selectPluginMetadataFeatureState)
+                return of([{ id: TASK_DEPENDENCIES_PLUGIN_ID, isEnabled: true }]);
+              throw new Error('Unexpected selector in TaskBlockingService');
+            },
+          },
+        },
+        { provide: MatDialog, useValue: { open: confirmDialogOpen } },
+      ],
+    });
+    const live = TestBed.inject(TaskBlockingService);
+
+    let snapshot: OpenBlockersSnapshot | undefined;
+    live.openBlockersByTaskId$.subscribe((value) => (snapshot = value));
+    expect(snapshot?.isSettled).toBeTrue();
+
+    const entry = await compressedDepsEntry('waiting', ['blocker']);
+    deps$.next([entry]);
+    expect(snapshot?.isSettled).toBeFalse();
+
+    let decided: boolean | undefined;
+    live.confirmCompleteMany(['waiting']).subscribe((isConfirmed) => {
+      decided = isConfirmed;
+    });
+
+    // Still inside the decode window: the decision has not been made, and in
+    // particular the OLD (empty) graph has not authorized it.
+    expect(decided).toBeUndefined();
+    expect(confirmDialogOpen).not.toHaveBeenCalled();
+
+    await untilSettled(() => snapshot);
+    expect(snapshot?.isSettled).toBeTrue();
+    expect(decided).toBeTrue();
+    expect(confirmDialogOpen).toHaveBeenCalledOnceWith(DialogBlockedTaskComponent, {
+      data: { blockers: ['The blocker'] },
     });
   });
 });
