@@ -7,7 +7,7 @@
     autofocus="autofocus"
     matInput
     required
-    (keydown.enter)="onEnter()"
+    (keydown)="onEnter($event)"
   />
   @if (!isCreate()) {
     <mat-icon matSuffix="">track_changes</mat-icon>

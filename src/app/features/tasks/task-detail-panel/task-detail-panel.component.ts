@@ -320,6 +320,9 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
       });
       return true;
     }
+    return this._handledSectionRequest !== undefined;
+  }
+
   // Constants
   IS_TOUCH_PRIMARY = IS_TOUCH_PRIMARY;
   ShowSubTasksMode = HideSubTasksMode;

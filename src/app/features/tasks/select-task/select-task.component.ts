@@ -43,6 +43,7 @@ import { IssueIconPipe } from '../../issue/issue-icon/issue-icon.pipe';
 import { TagComponent } from '../../tag/tag/tag.component';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { parseProjectChanges } from '../short-syntax';
+import { isImeKeyEvent } from '../../../util/is-ime-key-event';
 import { MatTooltip } from '@angular/material/tooltip';
 import { GlobalConfigService } from '../../config/global-config.service';
 
@@ -275,7 +276,10 @@ export class SelectTaskComponent {
     }
   }
 
-  onEnter(): void {
+  onEnter(ev: KeyboardEvent): void {
+    if (ev.key !== 'Enter' || isImeKeyEvent(ev)) {
+      return;
+    }
     const typed = this._typedText();
     if (
       !typed?.title ||
